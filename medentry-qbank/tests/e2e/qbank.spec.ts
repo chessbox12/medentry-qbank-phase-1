@@ -38,7 +38,12 @@ test('shell and all four QBank destinations render at desktop and mobile sizes',
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/ucat/qbank/practice/subtest');
   await expect(page.getByRole('button', { name: /Verbal Reasoning/ })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
   await page.screenshot({ path: resolve(evidence, 'practice-mobile.png'), fullPage: true });
+  for (const route of ['/ucat/qbank/subtest-mocks', '/ucat/qbank/full-exam-mocks', '/ucat/qbank/history']) {
+    await page.goto(route);
+    await expectNoHorizontalOverflow(page);
+  }
 });
 
 test('Practice preserves answers, flags, position and score across reload', async ({ page }) => {
@@ -104,6 +109,17 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await expect(page.getByRole('dialog')).toContainText('Mai is not connected');
   await page.getByRole('button', { name: 'CLOSE' }).click();
   await page.screenshot({ path: resolve(evidence, 'answer-review.png'), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoHorizontalOverflow(page);
+  await page.locator('.review-icon-rail button').first().click();
+  await expect(page).toHaveURL(/results/);
+  await expectNoHorizontalOverflow(page);
+  await page.getByRole('button', { name: 'Open QBank navigation' }).click();
+  await page.getByRole('navigation', { name: 'Mobile QBank navigation' }).getByRole('link', { name: 'History' }).click();
+  await expect(page).toHaveURL(/qbank\/history/);
+  await page.getByRole('button', { name: 'QUESTIONS', exact: true }).click();
+  await expect(page.locator('.question-history-row').first()).toBeVisible();
+  await expectNoHorizontalOverflow(page);
 });
 
 test('DM supports two five-statement renderers, correction, partial completion and single choice', async ({ page }) => {
@@ -237,4 +253,9 @@ async function endFullSection(page: Page, currentSection: string) {
   await page.getByRole('button', { name: 'END SECTION' }).click();
   await expect(page.getByRole('heading', { name: currentSection })).toBeVisible();
   await expect(page.getByText('SECTION COMPLETE')).toBeVisible();
+}
+
+async function expectNoHorizontalOverflow(page: Page) {
+  const overflow = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth));
+  expect(overflow).toBeLessThanOrEqual(1);
 }

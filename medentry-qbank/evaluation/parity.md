@@ -59,7 +59,7 @@ Reference was inspected at 1440 × 900 through the approved profile without star
 | Empty History/filter state | Choose unmatched filter | Honest empty state | Component/manual path | matched |
 | Back/direct link/refresh | Navigate routes and attempt URLs | State and selected navigation survive | BrowserRouter + E2E reload/direct routes | matched |
 | 1280 × 720 desktop | Run core UI | No clipped fixed controls | Manual integrated-browser pass | matched |
-| 390 × 844 mobile | Open Practice | Sidebar collapses; cards stack; horizontal clipping avoided | Mobile E2E screenshot | partial |
+| 390 × 844 mobile | Traverse Practice, mocks, results, review and question History | Sidebar becomes a top-bar QBank menu; cards stack; all tested routes avoid document-level horizontal clipping | Automated mobile navigation/overflow E2E plus screenshot | partial |
 
 ## Visual comparison notes
 

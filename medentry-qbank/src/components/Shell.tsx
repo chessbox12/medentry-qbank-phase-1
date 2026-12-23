@@ -3,7 +3,7 @@ import { NavLink } from 'react-router-dom';
 import {
   BarChart3, Bell, BookOpen, Bookmark, CalendarDays, ChevronDown, ChevronLeft,
   CircleHelp, GraduationCap, Home, MessageCircle, MessagesSquare,
-  SlidersHorizontal, Stethoscope, Users, Video, Archive, Clock3,
+  SlidersHorizontal, Stethoscope, Users, Video, Archive, Clock3, Menu, X,
 } from 'lucide-react';
 import { Brand } from './Brand';
 
@@ -21,13 +21,16 @@ function StaticItem({ item, tag }: { item: readonly [React.ComponentType<{ size?
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   return (
     <div className={`app-shell ${collapsed ? 'sidebar-collapsed' : ''}`}>
       <header className="topbar">
         <div className="topbar-brand"><Brand compact={collapsed} /></div>
         <button className="collapse-button" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed((value) => !value)}><ChevronLeft size={14} /></button>
+        <button className="mobile-menu-button" aria-label={mobileMenuOpen ? 'Close QBank navigation' : 'Open QBank navigation'} onClick={() => setMobileMenuOpen((value) => !value)}>{mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}</button>
         <div className="topbar-actions"><CircleHelp size={17} /><Bookmark size={17} /><Bell size={17} className="red-icon" /><div className="local-user"><span>Evaluation User</span><small>Student</small></div><ChevronDown size={13} /></div>
       </header>
+      {mobileMenuOpen && <nav className="mobile-qbank-menu" aria-label="Mobile QBank navigation"><strong>QBank</strong><NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/qbank/practice/subtest">Practice</NavLink><NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/qbank/subtest-mocks">Subtest Mocks</NavLink><NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/qbank/full-exam-mocks">Full Mocks</NavLink><NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/qbank/history">History</NavLink></nav>}
       <aside className="sidebar">
         <div className="home-row"><Home size={16} /><span>Home</span></div>
         <div className="side-scroll">
