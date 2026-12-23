@@ -1,0 +1,193 @@
+import { expect, test, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+test.describe.configure({ mode: 'serial' });
+const evidence = resolve(process.cwd(), 'evaluation/local');
+mkdirSync(evidence, { recursive: true });
+
+test.beforeAll(async ({ request }) => {
+  const response = await request.post('http://127.0.0.1:4173/api/test/reset');
+  expect(response.ok()).toBeTruthy();
+});
+
+test('shell and all four QBank destinations render at desktop and mobile sizes', async ({ page }) => {
+  await page.goto('/');
+  await expect(page).toHaveURL(/practice\/subtest/);
+  await expect(page.getByRole('heading', { name: 'Practice' })).toBeVisible();
+  for (const label of ['Calendar', 'Chat with Mai', 'Live Teaching', 'Learn', 'Practice', 'Subtest Mocks', 'Full Mocks', 'History', 'Analytics', 'Skill Trainers', 'Interviews', 'University Admissions', 'Community']) {
+    await expect(page.getByText(label, { exact: true }).first()).toBeVisible();
+  }
+  await page.screenshot({ path: resolve(evidence, 'practice-desktop.png'), fullPage: true });
+  await page.getByRole('link', { name: 'Subtest Mocks' }).click();
+  await expect(page.getByRole('heading', { name: 'Subtest Mocks' })).toBeVisible();
+  await page.screenshot({ path: resolve(evidence, 'subtest-mocks-desktop.png'), fullPage: true });
+  await page.getByRole('link', { name: 'Full Mocks' }).click();
+  await expect(page.getByRole('heading', { name: 'Full Mocks' })).toBeVisible();
+  await expect(page.getByText('Official Full Mock Definitions')).toBeVisible();
+  await page.screenshot({ path: resolve(evidence, 'full-mocks-desktop.png'), fullPage: true });
+  await page.getByRole('link', { name: 'History' }).click();
+  await expect(page.getByRole('heading', { name: 'History', exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await expect(page.getByRole('button', { name: /Verbal Reasoning/ })).toBeVisible();
+  await page.screenshot({ path: resolve(evidence, 'practice-mobile.png'), fullPage: true });
+});
+
+test('Practice preserves answers, flags, position and score across reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: /Verbal Reasoning/ }).click();
+  await page.getByRole('button', { name: /All Verbal Reasoning/ }).click();
+  await page.getByRole('button', { name: 'CONTINUE' }).click();
+  await page.getByRole('button', { name: /^8 4 mins$/ }).click();
+  await page.getByRole('button', { name: 'START PRACTICE' }).click();
+  await expect(page.getByText('Question 1', { exact: true })).toBeVisible();
+  await page.locator('.option-row', { hasText: 'A foundation pays part of the annual cost.' }).locator('input').check();
+  await page.getByRole('button', { name: 'Flag question' }).click();
+  await page.getByRole('button', { name: 'NEXT' }).click();
+  await page.reload();
+  await expect(page.getByText('Question 2', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'PREV' }).click();
+  await expect(page.locator('.option-row', { hasText: 'A foundation pays part of the annual cost.' }).locator('input')).toBeChecked();
+  await page.getByRole('button', { name: 'NAVIGATOR' }).click();
+  await page.locator('.navigator-grid button').nth(4).click();
+  await expect(page.getByText(/Researchers studying urban heat/)).toBeVisible();
+  await page.getByRole('button', { name: 'FINISH' }).click();
+  await page.getByRole('button', { name: 'END REVIEW' }).click();
+  await expect(page.getByText('You have 7 incomplete questions.')).toBeVisible();
+  await page.locator('.modal').getByRole('button', { name: 'CANCEL' }).click();
+  await expect(page.getByRole('heading', { name: 'Question Navigator' })).toBeVisible();
+  await page.getByRole('button', { name: 'END REVIEW' }).click();
+  await page.getByRole('button', { name: 'SUBMIT' }).click();
+  await expect(page).toHaveURL(/results/);
+  await expect(page.getByText('1 / 8')).toBeVisible();
+  await page.screenshot({ path: resolve(evidence, 'practice-results.png'), fullPage: true });
+  await page.getByRole('button', { name: 'REVIEW QUESTIONS' }).click();
+  await expect(page.getByText('Correct Answer', { exact: true })).toBeVisible();
+  await expect(page.getByText('84%')).toBeVisible();
+  await page.screenshot({ path: resolve(evidence, 'answer-review.png'), fullPage: true });
+});
+
+test('DM supports two five-statement renderers, correction, partial completion and single choice', async ({ page }) => {
+  await startPractice(page, 'Decision Making', 5, true);
+  const first = page.locator('.statement-row').first();
+  await first.getByText('Yes', { exact: true }).click();
+  await first.getByText('No', { exact: true }).click();
+  await page.locator('.statement-row').nth(1).getByText('Yes', { exact: true }).click();
+  await page.getByRole('button', { name: 'NAVIGATOR' }).click();
+  await expect(page.locator('.navigator-grid button').first()).toHaveClass(/incomplete/);
+  await page.getByRole('button', { name: 'CANCEL' }).click();
+  await page.getByRole('button', { name: 'NEXT' }).click();
+  await page.locator('.option-row', { hasText: 'Ali, Bea, Chen, Dia' }).locator('input').check();
+  await page.getByRole('button', { name: 'PREV' }).click();
+  await expect(first.locator('input').nth(1)).toBeChecked();
+  await page.getByRole('button', { name: 'NAVIGATOR' }).click();
+  await page.locator('.navigator-grid button').nth(4).click();
+  await expect(page.locator('.statement-row')).toHaveCount(5);
+  await page.getByRole('button', { name: 'FINISH' }).click();
+  await page.getByRole('button', { name: 'END REVIEW' }).click();
+  await page.getByRole('button', { name: 'SUBMIT' }).click();
+  await page.getByRole('button', { name: 'REVIEW QUESTIONS' }).click();
+  await page.getByRole('button', { name: '5' }).click();
+  await expect(page.locator('.review-statement')).toHaveCount(5);
+  await expect(page.locator('.review-statement').last()).toContainText('54 bus users is fewer than 72 train users');
+});
+
+test('QR renders tables, percentage text, scrolling, calculator and untimed mode', async ({ page }) => {
+  await startPractice(page, 'Quantitative Reasoning', 4, false);
+  await expect(page.getByRole('table', { name: 'Journeys by transport mode (thousands)' })).toBeVisible();
+  await page.getByRole('button', { name: 'Open calculator' }).click();
+  for (const value of ['4', '4', '-', '3', '1', '=']) await page.locator('.calculator-grid button', { hasText: new RegExp(`^${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }).click();
+  await expect(page.locator('.calculator-display')).toHaveText('13');
+  await page.locator('.calculator header button').click();
+  await page.getByRole('button', { name: 'NEXT' }).click();
+  await expect(page.getByText(/reduced by 25%/)).toBeVisible();
+  await page.locator('.option-row', { hasText: '$90' }).locator('input').check();
+  await finishOrdinary(page);
+  await expect(page.getByText('1 / 4')).toBeVisible();
+});
+
+test('Subtest Mocks submit manually and expire once with stable identity', async ({ page, request }) => {
+  await page.goto('/ucat/qbank/subtest-mocks');
+  await page.getByRole('button', { name: 'ATTEMPT', exact: true }).click();
+  await expect(page.getByText(/VR Subtest Mock 1 — Phase 1 Rehearsal/)).toBeVisible();
+  await finishOrdinary(page);
+  await expect(page.getByRole('heading', { name: /VR Subtest Mock 1/ })).toBeVisible();
+  await page.goto('/ucat/qbank/subtest-mocks');
+  await page.getByRole('button', { name: 'ATTEMPT', exact: true }).click();
+  await expect(page).toHaveURL(/\/attempt\//);
+  const id = page.url().split('/').pop()!;
+  expect((await request.post(`http://127.0.0.1:4173/api/test/expire/${id}`)).ok()).toBeTruthy();
+  await page.reload();
+  await expect(page).toHaveURL(/results/);
+  await expect(page.getByRole('heading', { name: /VR Subtest Mock 1/ })).toBeVisible();
+});
+
+test('Full Mock locks all four sections, survives transition refresh, finalises exactly once', async ({ page, request }) => {
+  await page.goto('/ucat/qbank/full-exam-mocks');
+  await page.getByRole('button', { name: 'ATTEMPT', exact: true }).first().click();
+  await expect(page).toHaveURL(/\/attempt\//);
+  const id = page.url().split('/').pop()!;
+  await endFullSection(page, 'Verbal Reasoning');
+  await page.reload();
+  await expect(page.getByText('Your answers are locked. Refreshing or using Back will not reopen this section.')).toBeVisible();
+  await page.getByRole('button', { name: 'START NEXT SECTION' }).click();
+  await expect(page.locator('.statement-row')).toHaveCount(5);
+  await endFullSection(page, 'Decision Making');
+  await page.getByRole('button', { name: 'START NEXT SECTION' }).click();
+  await expect(page.getByRole('table')).toBeVisible();
+  await endFullSection(page, 'Quantitative Reasoning');
+  await page.getByRole('button', { name: 'START NEXT SECTION' }).click();
+  await page.locator('.option-row', { hasText: 'A very appropriate thing to do' }).locator('input').check();
+  await page.getByRole('button', { name: 'FINISH' }).click();
+  await page.getByRole('button', { name: 'END REVIEW' }).click();
+  await expect(page.getByRole('heading', { name: 'Submit full mock?' })).toBeVisible();
+  await page.getByRole('button', { name: 'SUBMIT' }).click();
+  await expect(page).toHaveURL(/results/);
+  await expect(page.getByRole('heading', { name: 'Section breakdown' })).toBeVisible();
+  const first = await request.post(`http://127.0.0.1:4173/api/attempts/${id}/submit`);
+  const second = await request.post(`http://127.0.0.1:4173/api/attempts/${id}/submit`);
+  expect((await first.json()).submittedAt).toBe((await second.json()).submittedAt);
+  await page.screenshot({ path: resolve(evidence, 'full-mock-results.png'), fullPage: true });
+});
+
+test('History survives a new browser context and reopens every activity type', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const page = await context.newPage();
+  await page.goto('http://127.0.0.1:5173/ucat/qbank/history');
+  await expect(page.getByText(/Verbal Reasoning #1/)).toBeVisible();
+  await page.getByRole('button', { name: 'Subtest Mocks' }).click();
+  await expect(page.getByText(/VR Subtest Mock 1/).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Full Mocks' }).click();
+  await expect(page.getByText(/Full Diagnostic Mock/)).toBeVisible();
+  await page.getByRole('button', { name: 'REVIEW' }).click();
+  await expect(page.getByRole('heading', { name: /Full Diagnostic Mock/ })).toBeVisible();
+  await page.screenshot({ path: resolve(evidence, 'history-reopen.png'), fullPage: true });
+  await context.close();
+});
+
+async function startPractice(page: Page, section: string, count: number, timed: boolean) {
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: new RegExp(section) }).click();
+  await page.getByRole('button', { name: new RegExp(`All ${section}`) }).click();
+  await page.getByRole('button', { name: 'CONTINUE' }).click();
+  if (!timed) await page.getByRole('button', { name: /Untimed/ }).click();
+  await page.getByRole('button', { name: new RegExp(`^${count} `) }).click();
+  await page.getByRole('button', { name: 'START PRACTICE' }).click();
+}
+
+async function finishOrdinary(page: Page) {
+  await page.getByRole('button', { name: 'FINISH' }).click();
+  await page.getByRole('button', { name: 'END REVIEW' }).click();
+  await page.getByRole('button', { name: 'SUBMIT' }).click();
+  await expect(page).toHaveURL(/results/);
+}
+
+async function endFullSection(page: Page, currentSection: string) {
+  await page.getByRole('button', { name: 'FINISH' }).click();
+  await page.getByRole('button', { name: 'END REVIEW' }).click();
+  await page.getByRole('button', { name: 'END SECTION' }).click();
+  await expect(page.getByRole('heading', { name: currentSection })).toBeVisible();
+  await expect(page.getByText('SECTION COMPLETE')).toBeVisible();
+}

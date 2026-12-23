@@ -1,0 +1,66 @@
+{
+  "practice": {
+    "reference": [
+      1440,
+      1130
+    ],
+    "local": [
+      1440,
+      932
+    ],
+    "compared": [
+      1440,
+      900
+    ],
+    "mean_abs_difference": 4.21,
+    "changed_sample_percent": 5.84
+  },
+  "subtest-mocks": {
+    "reference": [
+      1440,
+      1940
+    ],
+    "local": [
+      1440,
+      932
+    ],
+    "compared": [
+      1440,
+      900
+    ],
+    "mean_abs_difference": 3.88,
+    "changed_sample_percent": 5.58
+  },
+  "full-mocks": {
+    "reference": [
+      1440,
+      4355
+    ],
+    "local": [
+      1440,
+      1005
+    ],
+    "compared": [
+      1440,
+      900
+    ],
+    "mean_abs_difference": 7.59,
+    "changed_sample_percent": 8.34
+  },
+  "answer-review": {
+    "reference": [
+      1440,
+      900
+    ],
+    "local": [
+      1440,
+      900
+    ],
+    "compared": [
+      1440,
+      900
+    ],
+    "mean_abs_difference": 18.81,
+    "changed_sample_percent": 29.5
+  }
+}

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+data/*.sqlite*
+test-results/
+playwright-report/
+evaluation/local/*.png
+evaluation/diffs/*.png
+*.tsbuildinfo
+.DS_Store
