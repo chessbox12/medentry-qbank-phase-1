@@ -31,10 +31,8 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
-      - run: npm run build
-        env:
-          GITHUB_PAGES: 'true'
-          VITE_STATIC_DEMO: 'true'
+      - run: npm run test:e2e
+      - run: npm run test:e2e:static
       - run: cp dist/index.html dist/404.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

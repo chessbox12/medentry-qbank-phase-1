@@ -22,6 +22,7 @@ npm run lint
 npm run test
 npm run build
 npm run test:e2e
+npm run test:e2e:static
 ```
 
 The browser suite uses its own `data/e2e.sqlite` database. Normal evaluation data is stored in `data/phase1.sqlite` and survives browser restarts.
@@ -35,6 +36,7 @@ The browser suite uses its own `data/e2e.sqlite` database. Normal evaluation dat
 - `server/scoring.ts` — server-only single-choice and partial five-statement scoring.
 - `src/demoApi.ts` — GitHub Pages-only localStorage adapter for the synthetic Phase 1 live preview; local development and Phase 2 keep using the server API and SQLite.
 - `tests/` — unit scoring tests and real-browser end-to-end workflows.
+- `playwright.static.config.ts` — separate production-build smoke test for the GitHub Pages/localStorage deployment path.
 - `evaluation/` — parity matrix plus redacted reference, local and visual-comparison evidence.
 
 The client only receives public question fields during an active attempt. Correct answers, explanations and scoring remain on the local server. Submission writes an immutable score and review snapshot, so later retries cannot alter an earlier result. Phase 2 can replace `server/fixtures.ts` with a schema adapter implementing the same stable question/definition contract; the attempt engine and renderers do not need to change.

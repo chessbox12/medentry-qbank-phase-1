@@ -4,7 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { Shell, sectionNames } from "../components/Shell";
 import { useAppState } from "../context";
-import type { Attempt } from "../types";
+import type { Attempt, ResponseValue, ReviewQuestion } from "../types";
 
 export function Results() {
   const { id } = useParams();
@@ -12,6 +12,7 @@ export function Results() {
   const { refresh } = useAppState();
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [error, setError] = useState("");
+  const [view, setView] = useState<"question" | "unit">("question");
   const load = useCallback(async () => {
     if (!id) return;
     try {
@@ -40,6 +41,15 @@ export function Results() {
   const percent = score.possible
     ? Math.round((score.earned / score.possible) * 100)
     : 0;
+  const outcomes = (attempt.review ?? []).map((question) => ({ question, ...responseOutcome(question, attempt.responses[question.id]) }));
+  const units = Array.from(outcomes.reduce((groups, outcome) => {
+    const key = `${sectionNames[outcome.question.section]} · ${outcome.question.category}`;
+    const current = groups.get(key) ?? { earned: 0, possible: 0 };
+    current.earned += outcome.earned;
+    current.possible += 1;
+    groups.set(key, current);
+    return groups;
+  }, new Map<string, { earned: number; possible: number }>()).entries());
   return (
     <Shell>
       <div className="page-card results-page">
@@ -121,27 +131,21 @@ export function Results() {
           </aside>
           <section className="result-detail">
             <div className="segmented result-segment">
-              <button className="selected">QUESTION</button>
-              <button>GROUP BY UNIT</button>
+              <button className={view === "question" ? "selected" : ""} onClick={() => setView("question")}>QUESTION</button>
+              <button className={view === "unit" ? "selected" : ""} onClick={() => setView("unit")}>GROUP BY UNIT</button>
             </div>
-            <div
-              className="timing-chart"
-              aria-label="Per-question performance chart"
-            >
-              {Array.from({ length: score.possible }, (_, index) => (
-                <div key={index}>
-                  <span style={{ height: `${20 + ((index * 17) % 70)}px` }} />
-                  <small>{index + 1}</small>
-                </div>
-              ))}
-            </div>
-            <div className="chart-legend">
-              <span className="correct-dot" />
-              Correct <span className="partial-dot" />
-              Partially Correct <span className="incorrect-dot" />
-              Incorrect <span className="average-dot" />
-              Average Time
-            </div>
+            {view === "question" ? <>
+              <div className="outcome-chart-heading"><strong>Question outcomes</strong><span>Per-question timing is unavailable for Phase 1 fixtures.</span></div>
+              <div className="timing-chart" aria-label="Per-question outcomes">
+                {outcomes.map((outcome, index) => (
+                  <div key={outcome.question.id} title={`Question ${index + 1}: ${outcome.state}`}>
+                    <span className={outcome.state} />
+                    <small>{index + 1}</small>
+                  </div>
+                ))}
+              </div>
+              <div className="chart-legend"><span className="correct-dot" />Correct <span className="partial-dot" />Partially Correct <span className="incorrect-dot" />Incorrect <span className="unanswered-dot" />Unanswered</div>
+            </> : <div className="unit-breakdown"><h2>Performance by unit</h2>{units.map(([unit, value]) => <div key={unit}><span>{unit}</span><strong>{Number(value.earned.toFixed(2))} / {value.possible}</strong></div>)}</div>}
             <h2>Performance</h2>
             <div className="performance-row">
               <span>My Performance</span>
@@ -151,11 +155,7 @@ export function Results() {
             </div>
             <div className="performance-row">
               <span>Average</span>
-              <i>
-                <b className="average" style={{ width: "53%" }}>
-                  Unavailable
-                </b>
-              </i>
+              <i><span className="unavailable-bar">Unavailable</span></i>
             </div>
             <p className="analytics-note">
             Cohort percentiles and official scaled marks are unavailable for
@@ -179,6 +179,16 @@ export function Results() {
       </div>
     </Shell>
   );
+}
+
+function responseOutcome(question: ReviewQuestion, response: ResponseValue | undefined) {
+  if (response === undefined || response === "" || (typeof response === "object" && Object.keys(response).length === 0)) return { state: "unanswered" as const, earned: 0 };
+  if (typeof question.correct === "string") return response === question.correct ? { state: "correct" as const, earned: 1 } : { state: "incorrect" as const, earned: 0 };
+  if (typeof response !== "object") return { state: "incorrect" as const, earned: 0 };
+  const correct = question.correct;
+  const keys = Object.keys(correct);
+  const hits = keys.filter((key) => response[key] === correct[key]).length;
+  return hits === keys.length ? { state: "correct" as const, earned: 1 } : hits ? { state: "partial" as const, earned: hits / keys.length } : { state: "incorrect" as const, earned: 0 };
 }
 
 function formatDuration(seconds: number) {

@@ -45,6 +45,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   const [section, setSection] = useState<Section>('VR');
   const [filter, setFilter] = useState<'all' | 'continue' | 'attempted' | 'unattempted'>('all');
   const [busy, setBusy] = useState('');
+  const [instructionsOpen, setInstructionsOpen] = useState(false);
   const fixtureDefinitions = useMemo(() => data?.definitions.filter((definition) => definition.type === kind && definition.available && (kind === 'full' || definition.section === section)) ?? [], [data, kind, section]);
   const definitions = useMemo(() => [...catalogDefinitions(kind, section), ...fixtureDefinitions], [fixtureDefinitions, kind, section]);
   const start = async (definition: Definition) => {
@@ -65,7 +66,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
       <aside className="mock-section-rail">{(['VR', 'DM', 'QR', 'SJT'] as Section[]).map((value) => <button key={value} className={section === value ? 'selected' : ''} onClick={() => setSection(value)}><SectionIcon section={value} size={17} /><span>{sectionNames[value]}<small>{data?.attempts.filter((a) => a.activityType === 'subtest' && a.section === value && a.status === 'submitted').length ?? 0}/{subtestTotals[value]}</small></span></button>)}</aside>
       <div className="mock-main"><h2>{sectionNames[section]}</h2><PerformancePanel /></div>
     </div> : <>
-      <button className="how-link"><Info size={14} />How to use mocks</button><PerformancePanel full />
+      <button className="how-link" onClick={() => setInstructionsOpen(true)}><Info size={14} />How to use mocks</button><PerformancePanel full />
       <div className="launch-panel"><span className="launch-icon"><ArrowRight /></span><strong>Ready for more?</strong><button className="button primary" onClick={() => fixtureDefinitions[0] && start(fixtureDefinitions[0])}>LAUNCH NEXT MOCK (P1FD)</button></div>
     </>}
     <div className={kind === 'subtest' ? 'mock-list offset' : 'mock-list'}>
@@ -78,9 +79,14 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
         </div></div>;
       })}
     </div>
+    {instructionsOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="How to use mocks"><div className="modal mock-instructions"><h2>How to use mocks</h2><p>Choose an available mock and complete each section under timed conditions. You can resume an unfinished rehearsal from this page or History.</p><p>Official mock shells are visible for layout parity but remain unavailable until their verified Phase 2 definitions are imported. The Phase 1 rehearsal uses only isolated temporary questions.</p><div className="modal-actions"><button className="button primary" onClick={() => setInstructionsOpen(false)}>GOT IT</button></div></div></div>}
   </div></Shell>;
 }
 
 function PerformancePanel({ full = false }: { full?: boolean }) {
-  return <div className={`performance-panel ${full ? 'full' : ''}`}><div className="performance-heading"><strong>Performance Over Time</strong>{full ? <div className="segmented"><button className="selected">Scaled Score</button><button>Percentile</button><button>Raw Score</button></div> : <div className="chart-skeleton-tabs" aria-hidden="true"><i /><i /><i /></div>}</div>{full && <div className="performance-subtabs"><button className="selected">Overall</button><button>Verbal Reasoning</button><button>Decision Making</button><button>Quantitative Reasoning</button><button>Situational Judgement</button></div>}<div className="chart-placeholder" aria-label="Performance chart"><span className="chart-axis" aria-hidden="true" /></div></div>;
+  const metrics = ['Scaled Score', 'Percentile', 'Raw Score'] as const;
+  const scopes = ['Overall', 'Verbal Reasoning', 'Decision Making', 'Quantitative Reasoning', 'Situational Judgement'] as const;
+  const [metric, setMetric] = useState<(typeof metrics)[number]>('Scaled Score');
+  const [scope, setScope] = useState<(typeof scopes)[number]>('Overall');
+  return <div className={`performance-panel ${full ? 'full' : ''}`}><div className="performance-heading"><strong>Performance Over Time</strong>{full ? <div className="segmented">{metrics.map((value) => <button key={value} className={metric === value ? 'selected' : ''} onClick={() => setMetric(value)}>{value}</button>)}</div> : <div className="chart-skeleton-tabs" aria-hidden="true"><i /><i /><i /></div>}</div>{full && <div className="performance-subtabs">{scopes.map((value) => <button key={value} className={scope === value ? 'selected' : ''} onClick={() => setScope(value)}>{value}</button>)}</div>}<div className="chart-placeholder" aria-label={`${scope} ${metric} performance chart`}><span className="chart-empty">{full ? `${scope} ${metric.toLowerCase()} data is unavailable until a verified official mock is completed.` : 'Performance data will appear after a completed rehearsal.'}</span></div></div>;
 }

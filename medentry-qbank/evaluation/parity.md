@@ -29,14 +29,18 @@ Reference was inspected at 1440 × 900 through the approved profile without star
 | Timer expiry | Force a deadline into the past | Exactly one result is finalised | Subtest E2E expiry hook | matched |
 | Untimed elapsed mode | Start untimed QR | Elapsed timer with periodic persistence | QR E2E | matched |
 | Practice results | Submit | Attempt Details, grade, timing chart, performance and actions | Practice E2E and local evidence | matched |
-| Attempt Details | Review live completion | Date, time, subtest, grade, chart and performance bars | `/results/:id`; manual and E2E | matched |
+| Attempt Details | Review live completion | Date, time, subtest, grade, chart and performance bars | `/results/:id`; outcome chart and details E2E | partial |
+| Result grouping | Switch Question / Group by Unit | Per-question chart changes to unit summaries | Result grouping E2E | matched |
+| Per-question timing | Inspect timing chart and review metadata | Live product reports measured question timing | Honest unavailable state; actual outcome states shown instead of fabricated timing | blocked |
 | Answer review shell | Review Questions | Compact rail, controls, 61/39 split panes, draggable divider and pagination | `/review/:id/:question`; [comparison](diffs/answer-review-side-by-side.png) | partial |
 | Answer review content | Review unanswered/correct item | Selected answer, Correct Answer badge, feedback, explanation, polls | Practice E2E | matched |
 | DM review explanations | Review five-statement item | Five independently aligned explanations including last below fold | DM E2E checks fifth explanation | matched |
 | Review notes/bookmark | Add note/bookmark and reload | Metadata survives without mutating submitted answers | Manual browser pass | matched |
+| Review controls | Use filters, calculator, Report and Ask Mai | Filters change pagination; calculator opens; external services open their flows | Filter/calculator E2E; isolated-service dialogs explicitly send nothing | partial |
 | Cohort analytics | Read poll/cohort values | Live product shows proprietary percentages and averages | Honest unavailable state for fixture averages; fixture-only polls labelled by context | blocked |
 | Official scaled marks | Read mock analytics | Live product shows proprietary scaled-score views | Explicit unavailable copy; no fabricated score | blocked |
 | Subtest Mocks catalogue | Open route | Subtest rail, observed 10/6/9/6 counts, performance panel, filters and catalog cards | `/ucat/qbank/subtest-mocks`; current 1440 px local evidence plus [earlier comparison](diffs/subtest-mocks-side-by-side.png) | partial |
+| Mock help and analytics controls | Open help; change metric and section | Help dialog and selected performance view change | Interaction E2E; unavailable proprietary data is labelled | partial |
 | Subtest manual submission | Start from own route and submit | Identity retained through results/History | Subtest E2E | matched |
 | Subtest expiry | Expire a second attempt | One reopenable result with same mock identity | Subtest E2E | matched |
 | Official subtest definitions | Compare live catalogue | Live account exposes multiple official mocks | Complete observed shell catalogue; official starts disabled, one labelled rehearsal per section remains functional | blocked |
@@ -51,6 +55,7 @@ Reference was inspected at 1440 × 900 through the approved profile without star
 | History list | Open History | Activity tabs, attempts/questions view, cards and right filter rail | `/ucat/qbank/history`; manual and E2E | matched |
 | History persistence | Open in a new browser context | Practice, Subtest and Full results reopen | History E2E | matched |
 | History retry | Retry completed non-full attempt | New attempt; old result stays immutable | API + manual pass | matched |
+| History Questions view | Switch to Questions; filter by date; reopen a row | Question outcomes appear and reopen the exact review question | History E2E | matched |
 | Empty History/filter state | Choose unmatched filter | Honest empty state | Component/manual path | matched |
 | Back/direct link/refresh | Navigate routes and attempt URLs | State and selected navigation survive | BrowserRouter + E2E reload/direct routes | matched |
 | 1280 × 720 desktop | Run core UI | No clipped fixed controls | Manual integrated-browser pass | matched |
@@ -72,6 +77,7 @@ The current local screenshots reproduce the observed mock counts and catalog den
 ## Verification summary
 
 - Browser E2E: **7 passed, 0 failed**.
+- Static GitHub Pages E2E: **1 passed, 0 failed**.
 - Unit scoring: **2 passed, 0 failed**.
 - TypeScript: passed.
 - ESLint: passed.
