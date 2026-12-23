@@ -6,6 +6,7 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: 5173,
+    allowedHosts: ['tender-suns-give-bymz.loca.lt'],
     proxy: { '/api': 'http://127.0.0.1:4173' },
   },
   preview: { host: '127.0.0.1', port: 5173 },

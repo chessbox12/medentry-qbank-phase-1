@@ -6,13 +6,47 @@ import { Shell, SectionIcon, sectionNames } from '../components/Shell';
 import { useAppState } from '../context';
 import type { Definition, Section } from '../types';
 
+const subtestTotals: Record<Section, number> = { VR: 10, DM: 6, QR: 9, SJT: 6 };
+const vrReferences = ['#V16', '#V15', '#V94', '#V03', '#V78', '#V09', '#V44', '#V72', '#V06', '#V10'];
+const fullReferences = ['#E15', '#E83', '#E67', '#E36', '#E80', '#E31', '#E72', '#E85', '#E42', '#E45', '#E20', '#E95', '#E63', '#E05', '#E99', '#E47', '#E19', '#E53', '#E01', '#E07', '#E50', '#E86', '#E87', '#E91', '#E90'];
+
+function catalogDefinitions(kind: 'subtest' | 'full', section: Section): Definition[] {
+  if (kind === 'subtest') {
+    return Array.from({ length: subtestTotals[section] - 1 }, (_, index) => ({
+      id: `catalog-${section}-${index + 2}`,
+      type: 'subtest' as const,
+      section,
+      label: `${section} Subtest Mock ${index + 2}`,
+      reference: section === 'VR' ? vrReferences[index + 1] : '#—',
+      description: 'Official mock shell; question definition arrives with the Phase 2 bank import.',
+      durationSeconds: 0,
+      available: false,
+      rehearsal: false,
+    }));
+  }
+  return [
+    { id: 'catalog-full-diagnostic', type: 'full' as const, label: 'Full Diagnostic Mock', reference: '#FD01', description: 'Official mock shell.', durationSeconds: 0, available: false, rehearsal: false },
+    ...Array.from({ length: 24 }, (_, index) => ({
+      id: `catalog-full-${index + 2}`,
+      type: 'full' as const,
+      label: `Full Mock ${index + 2}`,
+      reference: fullReferences[index + 1],
+      description: 'Official mock shell; question definition arrives with the Phase 2 bank import.',
+      durationSeconds: 0,
+      available: false,
+      rehearsal: false,
+    })),
+  ];
+}
+
 export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   const { data, refresh } = useAppState();
   const navigate = useNavigate();
   const [section, setSection] = useState<Section>('VR');
   const [filter, setFilter] = useState<'all' | 'continue' | 'attempted' | 'unattempted'>('all');
   const [busy, setBusy] = useState('');
-  const definitions = useMemo(() => data?.definitions.filter((definition) => definition.type === kind && (kind === 'full' || definition.section === section)) ?? [], [data, kind, section]);
+  const fixtureDefinitions = useMemo(() => data?.definitions.filter((definition) => definition.type === kind && definition.available && (kind === 'full' || definition.section === section)) ?? [], [data, kind, section]);
+  const definitions = useMemo(() => [...catalogDefinitions(kind, section), ...fixtureDefinitions], [fixtureDefinitions, kind, section]);
   const start = async (definition: Definition) => {
     if (!definition.available) return;
     setBusy(definition.id);
@@ -28,19 +62,19 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   return <Shell><div className={`page-card mocks-page ${kind}`}>
     <h1>{kind === 'subtest' ? 'Subtest Mocks' : 'Full Mocks'}</h1>
     {kind === 'subtest' ? <div className="mocks-layout">
-      <aside className="mock-section-rail">{(['VR', 'DM', 'QR', 'SJT'] as Section[]).map((value) => <button key={value} className={section === value ? 'selected' : ''} onClick={() => setSection(value)}><SectionIcon section={value} size={17} /><span>{sectionNames[value]}<small>{data?.attempts.filter((a) => a.activityType === 'subtest' && a.section === value && a.status === 'submitted').length ?? 0}/1</small></span></button>)}</aside>
+      <aside className="mock-section-rail">{(['VR', 'DM', 'QR', 'SJT'] as Section[]).map((value) => <button key={value} className={section === value ? 'selected' : ''} onClick={() => setSection(value)}><SectionIcon section={value} size={17} /><span>{sectionNames[value]}<small>{data?.attempts.filter((a) => a.activityType === 'subtest' && a.section === value && a.status === 'submitted').length ?? 0}/{subtestTotals[value]}</small></span></button>)}</aside>
       <div className="mock-main"><h2>{sectionNames[section]}</h2><PerformancePanel /></div>
     </div> : <>
       <button className="how-link"><Info size={14} />How to use mocks</button><PerformancePanel full />
-      <div className="launch-panel"><span className="launch-icon"><ArrowRight /></span><strong>Ready for more?</strong><button className="button primary" onClick={() => definitions.find((d) => d.available) && start(definitions.find((d) => d.available)!)}>LAUNCH NEXT MOCK (P1FD)</button></div>
+      <div className="launch-panel"><span className="launch-icon"><ArrowRight /></span><strong>Ready for more?</strong><button className="button primary" onClick={() => fixtureDefinitions[0] && start(fixtureDefinitions[0])}>LAUNCH NEXT MOCK (P1FD)</button></div>
     </>}
     <div className={kind === 'subtest' ? 'mock-list offset' : 'mock-list'}>
       <div className="filter-tabs">{(['all', 'continue', 'attempted', 'unattempted'] as const).map((value) => <button key={value} className={filter === value ? 'selected' : ''} onClick={() => setFilter(value)}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div>
       {definitions.filter(show).map((definition) => {
         const attempt = prior(definition);
-        return <div className={`mock-row ${!definition.available ? 'disabled' : ''}`} key={definition.id}><div><strong>{definition.label}</strong><span>Mock Ref. {definition.reference} <Info size={13} /></span><small>{definition.description}</small></div><div className="mock-actions">
+        return <div className={`mock-row ${!definition.available ? 'disabled' : ''}`} key={definition.id}><div><strong>{definition.label}</strong><span>Mock Ref. {definition.reference} <Info size={13} /></span></div><div className="mock-actions">
           {attempt?.status === 'submitted' && <><span className="score-label">Score: {attempt.score?.earned ?? 0}/{attempt.score?.possible ?? 0}</span><button onClick={() => navigate(`/results/${attempt.id}`)} className="text-button green">REVIEW</button></>}
-          {attempt && attempt.status !== 'submitted' ? <button className="button outline" onClick={() => navigate(`/attempt/${attempt.id}`)}>CONTINUE</button> : definition.available ? <button className="button outline" disabled={busy === definition.id} onClick={() => start(definition)}>ATTEMPT</button> : <span className="unavailable-pill">UNAVAILABLE</span>}
+          {attempt && attempt.status !== 'submitted' ? <button className="button outline" onClick={() => navigate(`/attempt/${attempt.id}`)}>CONTINUE</button> : definition.available ? <button className="button outline" disabled={busy === definition.id} onClick={() => start(definition)}>ATTEMPT</button> : <button className="button outline catalog-attempt" disabled aria-label={`${definition.label} unavailable until Phase 2`}>ATTEMPT</button>}
         </div></div>;
       })}
     </div>
@@ -48,5 +82,5 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
 }
 
 function PerformancePanel({ full = false }: { full?: boolean }) {
-  return <div className={`performance-panel ${full ? 'full' : ''}`}><div className="performance-heading"><strong>Performance Over Time</strong>{full && <div className="segmented"><button className="selected">Scaled Score</button><button>Percentile</button><button>Raw Score</button></div>}</div>{full && <div className="performance-subtabs">Overall · Verbal Reasoning · Decision Making · Quantitative Reasoning · Situational Judgement</div>}<div className="chart-placeholder"><span>Phase 1 results will appear here</span></div></div>;
+  return <div className={`performance-panel ${full ? 'full' : ''}`}><div className="performance-heading"><strong>Performance Over Time</strong>{full ? <div className="segmented"><button className="selected">Scaled Score</button><button>Percentile</button><button>Raw Score</button></div> : <div className="chart-skeleton-tabs" aria-hidden="true"><i /><i /><i /></div>}</div>{full && <div className="performance-subtabs"><button className="selected">Overall</button><button>Verbal Reasoning</button><button>Decision Making</button><button>Quantitative Reasoning</button><button>Situational Judgement</button></div>}<div className="chart-placeholder" aria-label="Performance chart"><span className="chart-axis" aria-hidden="true" /></div></div>;
 }

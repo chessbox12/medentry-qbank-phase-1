@@ -24,7 +24,7 @@ test('shell and all four QBank destinations render at desktop and mobile sizes',
   await page.screenshot({ path: resolve(evidence, 'subtest-mocks-desktop.png'), fullPage: true });
   await page.getByRole('link', { name: 'Full Mocks' }).click();
   await expect(page.getByRole('heading', { name: 'Full Mocks' })).toBeVisible();
-  await expect(page.getByText('Official Full Mock Definitions')).toBeVisible();
+  await expect(page.getByText('Full Diagnostic Mock', { exact: true })).toBeVisible();
   await page.screenshot({ path: resolve(evidence, 'full-mocks-desktop.png'), fullPage: true });
   await page.getByRole('link', { name: 'History' }).click();
   await expect(page.getByRole('heading', { name: 'History', exact: true })).toBeVisible();
@@ -39,8 +39,7 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await page.goto('/ucat/qbank/practice/subtest');
   await page.getByRole('button', { name: /Verbal Reasoning/ }).click();
   await page.getByRole('button', { name: /All Verbal Reasoning/ }).click();
-  await page.getByRole('button', { name: 'CONTINUE' }).click();
-  await page.getByRole('button', { name: /^8 4 mins$/ }).click();
+  await page.getByRole('button', { name: /4 mins, 0 seconds — 8 Questions/ }).click();
   await page.getByRole('button', { name: 'START PRACTICE' }).click();
   await expect(page.getByText('Question 1', { exact: true })).toBeVisible();
   await page.locator('.option-row', { hasText: 'A foundation pays part of the annual cost.' }).locator('input').check();
@@ -110,12 +109,12 @@ test('QR renders tables, percentage text, scrolling, calculator and untimed mode
 
 test('Subtest Mocks submit manually and expire once with stable identity', async ({ page, request }) => {
   await page.goto('/ucat/qbank/subtest-mocks');
-  await page.getByRole('button', { name: 'ATTEMPT', exact: true }).click();
+  await page.getByRole('button', { name: 'ATTEMPT', exact: true }).last().click();
   await expect(page.getByText(/VR Subtest Mock 1 — Phase 1 Rehearsal/)).toBeVisible();
   await finishOrdinary(page);
   await expect(page.getByRole('heading', { name: /VR Subtest Mock 1/ })).toBeVisible();
   await page.goto('/ucat/qbank/subtest-mocks');
-  await page.getByRole('button', { name: 'ATTEMPT', exact: true }).click();
+  await page.getByRole('button', { name: 'ATTEMPT', exact: true }).last().click();
   await expect(page).toHaveURL(/\/attempt\//);
   const id = page.url().split('/').pop()!;
   expect((await request.post(`http://127.0.0.1:4173/api/test/expire/${id}`)).ok()).toBeTruthy();
@@ -126,7 +125,7 @@ test('Subtest Mocks submit manually and expire once with stable identity', async
 
 test('Full Mock locks all four sections, survives transition refresh, finalises exactly once', async ({ page, request }) => {
   await page.goto('/ucat/qbank/full-exam-mocks');
-  await page.getByRole('button', { name: 'ATTEMPT', exact: true }).first().click();
+  await page.getByRole('button', { name: 'ATTEMPT', exact: true }).last().click();
   await expect(page).toHaveURL(/\/attempt\//);
   const id = page.url().split('/').pop()!;
   await endFullSection(page, 'Verbal Reasoning');
@@ -171,9 +170,8 @@ async function startPractice(page: Page, section: string, count: number, timed: 
   await page.goto('/ucat/qbank/practice/subtest');
   await page.getByRole('button', { name: new RegExp(section) }).click();
   await page.getByRole('button', { name: new RegExp(`All ${section}`) }).click();
-  await page.getByRole('button', { name: 'CONTINUE' }).click();
-  if (!timed) await page.getByRole('button', { name: /Untimed/ }).click();
-  await page.getByRole('button', { name: new RegExp(`^${count} `) }).click();
+  if (!timed) await page.getByRole('button', { name: /untimed/i }).click();
+  await page.getByRole('button', { name: new RegExp(`${count} Questions`) }).click();
   await page.getByRole('button', { name: 'START PRACTICE' }).click();
 }
 

@@ -12,7 +12,7 @@ export function Review() {
   const [hideAnswers, setHideAnswers] = useState(false);
   const [ucat, setUcat] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
-  const [leftWidth, setLeftWidth] = useState(51);
+  const [leftWidth, setLeftWidth] = useState(61);
   const index = Math.max(0, Number(questionNumber || '1') - 1);
   const load = useCallback(async () => { if (id) setAttempt(await api.attempt(id)); }, [id]);
   useEffect(() => { void load(); }, [load]);

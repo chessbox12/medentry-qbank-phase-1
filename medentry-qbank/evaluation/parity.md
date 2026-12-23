@@ -12,8 +12,8 @@ Reference was inspected at 1440 × 900 through the approved profile without star
 | Sidebar collapse | Press round chevron | Sidebar contracts while content remains usable | Manual browser pass | matched |
 | Non-QBank destinations | Observe chrome | Icons, labels, chevrons and Free Trial badge | Static shell controls | matched |
 | Practice: Subtest | Open Practice | Four progress cards, setup rail, prior-attempt link, optional unfinished banner | Practice E2E and [comparison](diffs/practice-side-by-side.png) | matched |
-| Practice: Category | Select a subtest | Rail advances; All and category cards; selection gates Continue | Practice and DM/QR E2E | matched |
-| Practice: Time | Continue with categories | Timed/untimed choice and supported sizes | Timed 8 VR and untimed 4 QR E2E | matched |
+| Practice: Category | Select a subtest | Rail advances; All and category cards move directly to Time | Practice and DM/QR E2E | matched |
+| Practice: Time | Choose a category | Compact timed/untimed control; VR shells from 4–44 in steps of four | Timed 8 VR and untimed 4 QR E2E | matched |
 | Practice unfinished banner | Leave an active local attempt | Count, Continue and Clear with confirmation | Manual browser pass; delete API guarded | matched |
 | Active VR question | Start eight VR questions | Blue fixed header/footer, split independent panes, controls and timer | Eight-question Practice E2E | matched |
 | VR passage grouping | Jump from question 1 to 5 | Passage changes at question 5 | Practice E2E assertion | matched |
@@ -30,18 +30,18 @@ Reference was inspected at 1440 × 900 through the approved profile without star
 | Untimed elapsed mode | Start untimed QR | Elapsed timer with periodic persistence | QR E2E | matched |
 | Practice results | Submit | Attempt Details, grade, timing chart, performance and actions | Practice E2E and local evidence | matched |
 | Attempt Details | Review live completion | Date, time, subtest, grade, chart and performance bars | `/results/:id`; manual and E2E | matched |
-| Answer review shell | Review Questions | Compact rail, controls, split panes, draggable divider and pagination | `/review/:id/:question`; [comparison](diffs/answer-review-side-by-side.png) | partial |
+| Answer review shell | Review Questions | Compact rail, controls, 61/39 split panes, draggable divider and pagination | `/review/:id/:question`; [comparison](diffs/answer-review-side-by-side.png) | partial |
 | Answer review content | Review unanswered/correct item | Selected answer, Correct Answer badge, feedback, explanation, polls | Practice E2E | matched |
 | DM review explanations | Review five-statement item | Five independently aligned explanations including last below fold | DM E2E checks fifth explanation | matched |
 | Review notes/bookmark | Add note/bookmark and reload | Metadata survives without mutating submitted answers | Manual browser pass | matched |
 | Cohort analytics | Read poll/cohort values | Live product shows proprietary percentages and averages | Honest unavailable state for fixture averages; fixture-only polls labelled by context | blocked |
 | Official scaled marks | Read mock analytics | Live product shows proprietary scaled-score views | Explicit unavailable copy; no fabricated score | blocked |
-| Subtest Mocks catalogue | Open route | Subtest rail, performance panel, filters and mock cards | `/ucat/qbank/subtest-mocks`; [comparison](diffs/subtest-mocks-side-by-side.png) | partial |
+| Subtest Mocks catalogue | Open route | Subtest rail, observed 10/6/9/6 counts, performance panel, filters and catalog cards | `/ucat/qbank/subtest-mocks`; current 1440 px local evidence plus [earlier comparison](diffs/subtest-mocks-side-by-side.png) | partial |
 | Subtest manual submission | Start from own route and submit | Identity retained through results/History | Subtest E2E | matched |
 | Subtest expiry | Expire a second attempt | One reopenable result with same mock identity | Subtest E2E | matched |
-| Official subtest definitions | Compare live catalogue | Live account exposes multiple official mocks | One labelled rehearsal per section until Phase 2 | blocked |
-| Full Mocks catalogue | Open route | Performance tabs, chart/launch panel, filters and mock cards | `/ucat/qbank/full-exam-mocks`; [comparison](diffs/full-mocks-side-by-side.png) | partial |
-| Missing official data | Read catalogue | Official definitions exist live | Explicit Phase 2 unavailable card before start | matched |
+| Official subtest definitions | Compare live catalogue | Live account exposes multiple official mocks | Complete observed shell catalogue; official starts disabled, one labelled rehearsal per section remains functional | blocked |
+| Full Mocks catalogue | Open route | Performance tabs, two-part chart/launch panel, filters and 25 numbered catalog cards plus diagnostic | `/ucat/qbank/full-exam-mocks`; current 1440 px local evidence plus [earlier comparison](diffs/full-mocks-side-by-side.png) | partial |
+| Missing official data | Read catalogue | Official definitions exist live | Observed official shells are visible but disabled; rehearsal is explicitly separate | matched |
 | Full Mock parent attempt | Start rehearsal | One attempt holds ordered VR → DM → QR → SJT | Full Mock E2E | matched |
 | Section handoff | End VR/DM/QR | Section locks and transition names next section | Full Mock E2E | matched |
 | Transition recovery | Refresh transition | Locked section stays locked; transition persists | Full Mock E2E | matched |
@@ -58,7 +58,7 @@ Reference was inspected at 1440 × 900 through the approved profile without star
 
 ## Visual comparison notes
 
-Equal-width 1440 px comparisons are in `evaluation/diffs/`. The top 900 px pixel samples measured:
+Equal-width 1440 px baseline comparisons are in `evaluation/diffs/`. Those metrics predate the latest catalog-density and review-split corrections, so they are retained as the reproducible baseline rather than presented as final measurements:
 
 | State | Mean absolute RGB difference | Pixels sampled above 20-level difference |
 | --- | ---: | ---: |
@@ -67,7 +67,7 @@ Equal-width 1440 px comparisons are in `evaluation/diffs/`. The top 900 px pixel
 | Full Mocks | 7.59 | 8.34% |
 | Answer review | 18.81 | 29.50% |
 
-Practice/mock differences are primarily dynamic user progress, the intentionally smaller rehearsal catalogue and icon substitutions. Answer-review difference is larger because the reference uses a long authorised review item while the local screen uses synthetic fixture text and different answer length. No masks were applied to local images; the retained live top-bar identity region was masked.
+The current local screenshots reproduce the observed mock counts and catalog density; official cards stay disabled because their Phase 2 definitions are not present. Remaining mock differences are dynamic user progress, graph data, icon substitutions and the separately labelled rehearsal. Answer-review difference is larger because the reference uses a long authorised review item while the local screen uses synthetic fixture text and different answer length. No masks were applied to local images; the retained live top-bar identity region was masked.
 
 ## Verification summary
 
@@ -76,5 +76,6 @@ Practice/mock differences are primarily dynamic user progress, the intentionally
 - TypeScript: passed.
 - ESLint: passed.
 - Production build: passed.
+- Full `npm run test:all`: passed on 23 Dec 2026.
 - Dependency audit: 0 known vulnerabilities.
 - Existing question databases: **not opened, imported, transformed or modified**.

@@ -1,6 +1,6 @@
 # MedEntry QBank Phase 1 replica
 
-Private localhost reproduction of the signed-in MedEntry UCAT ANZ shell and the four QBank workflows. Phase 1 deliberately uses a small isolated fixture bank; no existing question database is imported, modified or processed.
+Phase 1 reproduction of the signed-in MedEntry UCAT ANZ shell and the four QBank workflows. The repository is public at the owner’s request, while the app and API still bind to localhost by default. Phase 1 deliberately uses a small isolated fixture bank; no existing question database is imported, modified or processed.
 
 ## Run locally
 
@@ -45,4 +45,4 @@ The client only receives public question fields during an active attempt. Correc
 | QR | 4 | Tables, large tabular chart, ratios, genuine percentage text |
 | SJT | 3 | Appropriateness and importance scales |
 
-Mocks: four subtest rehearsals (one per section) and one four-section full rehearsal. Official mock definitions and proprietary cohort/scaled-score services are intentionally shown as unavailable until Phase 2.
+Mocks: four subtest rehearsals (one per section) and one four-section full rehearsal. The observed 10/6/9/6 subtest catalog counts and full-mock catalog shells are reproduced, but official starts remain disabled until Phase 2 imports their definitions. Proprietary cohort/scaled-score services are shown as unavailable rather than fabricated.

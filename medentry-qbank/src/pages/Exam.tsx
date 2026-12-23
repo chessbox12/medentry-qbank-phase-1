@@ -96,9 +96,9 @@ export function Exam() {
   if (!attempt) return <div className="center-message">Loading attempt…</div>;
   if (attempt.status === 'transition') {
     const next = sectionOrder[Math.min(attempt.currentSection + 1, 3)];
-    return <div className="transition-screen"><Brand /><div className="transition-card"><span>SECTION COMPLETE</span><h1>{sectionNames[sectionOrder[attempt.currentSection]]}</h1><p>Your answers are locked. Refreshing or using Back will not reopen this section.</p><div className="transition-next">Next section<h2>{sectionNames[next]}</h2><p>{attempt.questionIds[next].length} Phase 1 fixture questions · 3 minutes</p></div><button className="button primary" onClick={beginNext}>START NEXT SECTION</button></div></div>;
+    return <div className="transition-screen"><Brand /><div className="transition-card"><span>SECTION COMPLETE</span><h1>{sectionNames[sectionOrder[attempt.currentSection]]}</h1><p>Your answers are locked. Refreshing or using Back will not reopen this section.</p><div className="transition-next">Next section<h2>{sectionNames[next]}</h2><p>{attempt.questionIds[next].length} rehearsal questions · 3 minutes</p></div><button className="button primary" onClick={beginNext}>START NEXT SECTION</button></div></div>;
   }
-  if (!currentSection || !question) return <div className="center-message">The active section has no available fixture questions.</div>;
+  if (!currentSection || !question) return <div className="center-message">The active section has no available questions.</div>;
   const incomplete = ids.filter((questionId) => !isComplete(attempt.questions.find((item) => item.id === questionId), attempt.responses[questionId])).length;
   const isLastFullSection = attempt.activityType === 'full' && attempt.currentSection === sectionOrder.length - 1;
 
