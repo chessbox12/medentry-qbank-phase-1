@@ -12,12 +12,15 @@ test.beforeAll(async ({ request }) => {
 });
 
 test('shell and all four QBank destinations render at desktop and mobile sizes', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');
   await expect(page).toHaveURL(/practice\/subtest/);
   await expect(page.getByRole('heading', { name: 'Practice' })).toBeVisible();
   for (const label of ['Calendar', 'Chat with Mai', 'Live Teaching', 'Learn', 'Practice', 'Subtest Mocks', 'Full Mocks', 'History', 'Analytics', 'Skill Trainers', 'Interviews', 'University Admissions', 'Community']) {
     await expect(page.getByText(label, { exact: true }).first()).toBeVisible();
   }
+  await expect(page.locator('.subtest-grid button')).toHaveCount(4);
+  expect(await page.locator('.subtest-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(2);
   await page.screenshot({ path: resolve(evidence, 'practice-desktop.png'), fullPage: true });
   await page.getByRole('link', { name: 'Subtest Mocks' }).click();
   await expect(page.getByRole('heading', { name: 'Subtest Mocks' })).toBeVisible();
@@ -47,10 +50,24 @@ test('shell and all four QBank destinations render at desktop and mobile sizes',
 });
 
 test('Practice preserves answers, flags, position and score across reload', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/ucat/qbank/practice/subtest');
   await page.getByRole('button', { name: /Verbal Reasoning/ }).click();
   await page.getByRole('button', { name: /All Verbal Reasoning/ }).click();
+  await expect(page.getByRole('tab', { name: 'TIMED', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.size-grid button')).toHaveCount(11);
+  const timedGrid = await page.locator('.size-grid').evaluate((element) => ({ columns: getComputedStyle(element).gridTemplateColumns.split(' ').length }));
+  expect(timedGrid.columns).toBe(4);
+  await expect.poll(async () => Math.round((await page.locator('.size-grid button').first().boundingBox())?.height ?? 0)).toBe(102);
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: resolve(evidence, 'practice-time.png'), fullPage: true });
+  await page.getByRole('tab', { name: 'UNTIMED', exact: true }).click();
+  await expect(page.getByText('How many questions / units would you like to practice?')).toBeVisible();
+  await expect(page.getByLabel('Number of units')).toHaveValue('1');
+  await expect(page.getByText('4 Questions', { exact: true })).toBeVisible();
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: resolve(evidence, 'practice-untimed.png'), fullPage: true });
+  await page.getByRole('tab', { name: 'TIMED', exact: true }).click();
   await page.getByRole('button', { name: /4 mins, 0 seconds — 8 Questions/ }).click();
   await page.getByRole('button', { name: 'START PRACTICE' }).click();
   await expect(page.getByText('Question 1', { exact: true })).toBeVisible();
@@ -235,8 +252,12 @@ async function startPractice(page: Page, section: string, count: number, timed: 
   await page.goto('/ucat/qbank/practice/subtest');
   await page.getByRole('button', { name: new RegExp(section) }).click();
   await page.getByRole('button', { name: new RegExp(`All ${section}`) }).click();
-  if (!timed) await page.getByRole('button', { name: /untimed/i }).click();
-  await page.getByRole('button', { name: new RegExp(`${count} Questions`) }).click();
+  if (!timed) {
+    await page.getByRole('tab', { name: /untimed/i }).click();
+    await expect(page.getByText(`${count} Questions`, { exact: true })).toBeVisible();
+  } else {
+    await page.getByRole('button', { name: new RegExp(`${count} Questions`) }).click();
+  }
   await page.getByRole('button', { name: 'START PRACTICE' }).click();
 }
 

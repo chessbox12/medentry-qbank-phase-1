@@ -9,6 +9,7 @@ import type { Section } from '../types';
 type Step = 'subtest' | 'category' | 'time';
 const practiceRoot = '/ucat/qbank/practice';
 const timedVrChoices = Array.from({ length: 11 }, (_, index) => ({ questions: (index + 1) * 4, minutes: (index + 1) * 2 }));
+const questionsPerUnit: Record<Section, number> = { VR: 4, DM: 5, QR: 4, SJT: 4 };
 const categories: Record<Section, string[]> = {
   VR: ['Reading Comprehension', 'T/F/CT'],
   DM: ['Syllogisms', 'Logical Puzzles', 'Probability', 'Venn Diagrams'],
@@ -30,14 +31,18 @@ export function Practice() {
   });
   const [mode, setMode] = useState<'timed' | 'untimed'>('timed');
   const [count, setCount] = useState(4);
+  const [units, setUnits] = useState(1);
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState(false);
   const incomplete = useMemo(() => data?.attempts.filter((attempt) => attempt.activityType === 'practice' && attempt.status !== 'submitted') ?? [], [data]);
 
   const chooseSection = (value: Section) => {
+    const fixtureCount = data?.fixtureCounts[value] ?? questionsPerUnit[value];
     setSection(value);
     setSelectedCategories([]);
-    setCount(Math.min(4, data?.fixtureCounts[value] ?? 4));
+    setMode('timed');
+    setUnits(1);
+    setCount(value === 'VR' ? Math.min(4, fixtureCount) : fixtureCount);
     sessionStorage.setItem('practice-section', value);
     sessionStorage.removeItem('practice-categories');
     navigate(`${practiceRoot}/category`);
@@ -60,12 +65,31 @@ export function Practice() {
     try { await Promise.all(incomplete.map((attempt) => api.remove(attempt.id))); await refresh(); setDialog(false); }
     finally { setBusy(false); }
   };
+  const fixtureCount = data?.fixtureCounts[activeSection] ?? questionsPerUnit[activeSection];
+  const unitSize = Math.max(1, Math.min(questionsPerUnit[activeSection], fixtureCount));
+  const maxUnits = Math.max(1, Math.floor(fixtureCount / unitSize));
+  const chooseMode = (value: 'timed' | 'untimed') => {
+    setMode(value);
+    if (value === 'untimed') {
+      setUnits(1);
+      setCount(unitSize);
+    } else {
+      setCount(activeSection === 'VR' ? Math.min(4, fixtureCount) : fixtureCount);
+    }
+  };
+  const updateUnits = (value: number) => {
+    const nextUnits = Math.max(1, Math.min(maxUnits, Number.isFinite(value) ? value : 1));
+    setUnits(nextUnits);
+    setCount(nextUnits * unitSize);
+  };
 
   return (
     <Shell>
       <div className="page-card practice-page">
-        <div className="practice-heading"><h1>Practice</h1></div>
-        {incomplete.length > 0 && <div className="incomplete-banner"><span>You have {incomplete.length} incomplete QBank practice {incomplete.length === 1 ? 'attempt' : 'attempts'}.</span><div><button className="button primary" onClick={() => navigate(`/attempt/${incomplete[0].id}`)}>CONTINUE</button><button className="button outline" onClick={() => setDialog(true)}>CLEAR</button></div></div>}
+        <div className="practice-heading">
+          <h1>Practice</h1>
+          {incomplete.length > 0 && <div className="incomplete-banner"><span>You have {incomplete.length} incomplete QBank practice {incomplete.length === 1 ? 'attempt' : 'attempts'}.</span><div><button className="button primary" onClick={() => navigate(`/attempt/${incomplete[0].id}`)}>CONTINUE</button><button className="button outline" onClick={() => setDialog(true)}>CLEAR</button></div></div>}
+        </div>
         <div className="practice-layout">
           <aside className="setup-rail">
             <div className={`setup-step ${step === 'subtest' ? 'current' : ''} ${section ? 'done' : ''}`} onClick={() => navigate(`${practiceRoot}/subtest`)}><span>1</span><div><small>{step !== 'subtest' ? 'Subtest' : ''}</small>{step !== 'subtest' ? sectionNames[activeSection] : 'Subtest'}</div></div>
@@ -92,15 +116,23 @@ export function Practice() {
             </>}
             {step === 'time' && data && <>
               <h2>Time</h2>
-              <p>Would you like this attempt to be timed<br />(recommended) or untimed?</p>
-              <div className="choice-row"><button className={mode === 'timed' ? 'selected' : ''} onClick={() => setMode('timed')}>TIMED</button><button className={mode === 'untimed' ? 'selected' : ''} onClick={() => setMode('untimed')}>UNTIMED</button></div>
-              <p className="time-prompt">How much time would you like to spend<br />(approximately)?</p>
-              <div className="size-grid">{(activeSection === 'VR' ? timedVrChoices : [{ questions: data.fixtureCounts[activeSection], minutes: Math.max(1, Math.ceil(data.fixtureCounts[activeSection] / 2)) }]).map(({ questions, minutes }) => {
-                const unavailable = questions > data.fixtureCounts[activeSection];
-                return <button key={questions} className={count === questions ? 'selected' : ''} disabled={unavailable} aria-label={`${minutes} mins, 0 seconds — ${questions} Questions${unavailable ? ' (unavailable)' : ''}`} title={unavailable ? 'This size will be available when the complete bank is integrated.' : undefined} onClick={() => setCount(questions)}><strong>{minutes} mins, 0 seconds</strong><span>{questions} Questions</span></button>;
-              })}</div>
-              <p className="practice-recommendation">If you would like to do longer timed practice, we recommend<br />you do a <button onClick={() => navigate('/ucat/qbank/subtest-mocks')}>Subtest Mock</button> or a <button onClick={() => navigate('/ucat/qbank/full-exam-mocks')}>Full Mock</button>.</p>
-              <button className="button primary start-practice" disabled={busy} onClick={start}>START PRACTICE <Play size={18} /></button>
+              <p>Would you like this attempt to be timed (recommended) or untimed?</p>
+              <div className="choice-row" role="tablist" aria-label="Practice timing"><button role="tab" aria-selected={mode === 'timed'} className={mode === 'timed' ? 'selected' : ''} onClick={() => chooseMode('timed')}>TIMED</button><button role="tab" aria-selected={mode === 'untimed'} className={mode === 'untimed' ? 'selected' : ''} onClick={() => chooseMode('untimed')}>UNTIMED</button></div>
+              {mode === 'timed' ? <div className="mode-panel" role="tabpanel" aria-label="TIMED" key="timed">
+                <p className="time-prompt">How much time would you like to spend (approximately)?</p>
+                <div className="size-grid">{(activeSection === 'VR' ? timedVrChoices : [{ questions: data.fixtureCounts[activeSection], minutes: Math.max(1, Math.ceil(data.fixtureCounts[activeSection] / 2)) }]).map(({ questions, minutes }) => {
+                  const unavailable = questions > data.fixtureCounts[activeSection];
+                  return <button key={questions} className={count === questions ? 'selected' : ''} disabled={unavailable} aria-label={`${minutes} mins, 0 seconds — ${questions} Questions${unavailable ? ' (unavailable)' : ''}`} title={unavailable ? 'This size will be available when the complete bank is integrated.' : undefined} onClick={() => setCount(questions)}><strong>{minutes} mins, 0 seconds</strong><span>{questions} Questions</span></button>;
+                })}</div>
+                <p className="practice-recommendation">If you would like to do longer timed practice, we recommend you do a <button onClick={() => navigate('/ucat/qbank/subtest-mocks')}>Subtest Mock</button> or a <button onClick={() => navigate('/ucat/qbank/full-exam-mocks')}>Full Mock</button>.</p>
+                <button className="button primary start-practice" disabled={busy} onClick={start}>START PRACTICE <Play size={18} /></button>
+              </div> : <div className="mode-panel untimed-panel" role="tabpanel" aria-label="UNTIMED" key="untimed">
+                <div className="untimed-advice"><Info size={15} /><p>We recommend that you select timed practice to simulate the live UCAT and so more accurate feedback can be provided.</p></div>
+                <h3>How many questions / units would you like to practice?</h3>
+                <label className="unit-input"><span>Number of units</span><input aria-label="Number of units" type="number" min={1} max={maxUnits} value={units} onChange={(event) => updateUnits(event.currentTarget.valueAsNumber)} /></label>
+                <p className="untimed-question-count">{units * unitSize} Questions</p>
+                <button className="button primary start-practice" disabled={busy} onClick={start}>START PRACTICE <Play size={18} /></button>
+              </div>}
             </>}
           </section>
         </div>
