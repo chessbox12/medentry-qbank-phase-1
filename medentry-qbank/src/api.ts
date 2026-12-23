@@ -1,4 +1,5 @@
 import type { Attempt, Bootstrap, ResponseValue, Section } from './types';
+import { demoApi } from './demoApi';
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
@@ -12,7 +13,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return response.status === 204 ? (undefined as T) : response.json();
 }
 
-export const api = {
+const serverApi = {
   bootstrap: () => request<Bootstrap>('/api/bootstrap'),
   attempt: (id: string) => request<Attempt>(`/api/attempts/${id}`),
   start: (data: { activityType: 'practice' | 'subtest' | 'full'; section?: Section; questionCount?: number; mode?: 'timed' | 'untimed'; definitionId?: string; retryQuestionIds?: string[] }) =>
@@ -25,3 +26,5 @@ export const api = {
   retry: (id: string) => request<Attempt>(`/api/attempts/${id}/retry`, { method: 'POST' }),
   remove: (id: string) => request<void>(`/api/attempts/${id}`, { method: 'DELETE' }),
 };
+
+export const api = import.meta.env.VITE_STATIC_DEMO === 'true' ? demoApi : serverApi;

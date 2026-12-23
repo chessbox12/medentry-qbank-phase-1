@@ -2,6 +2,8 @@
 
 Phase 1 reproduction of the signed-in MedEntry UCAT ANZ shell and the four QBank workflows. The repository is public at the owner’s request, while the app and API still bind to localhost by default. Phase 1 deliberately uses a small isolated fixture bank; no existing question database is imported, modified or processed.
 
+Live Phase 1 preview: <https://chessbox12.github.io/medentry-qbank-phase-1/ucat/qbank/practice/subtest>
+
 ## Run locally
 
 ```bash
@@ -31,6 +33,7 @@ The browser suite uses its own `data/e2e.sqlite` database. Normal evaluation dat
 - `server/db.ts` — SQLite schema with versioned question order, responses, flags, section locks, deadlines, score snapshots and review metadata.
 - `server/fixtures.ts` — the only Phase 1 question source: 20 synthetic fixtures and five explicitly labelled rehearsal definitions.
 - `server/scoring.ts` — server-only single-choice and partial five-statement scoring.
+- `src/demoApi.ts` — GitHub Pages-only localStorage adapter for the synthetic Phase 1 live preview; local development and Phase 2 keep using the server API and SQLite.
 - `tests/` — unit scoring tests and real-browser end-to-end workflows.
 - `evaluation/` — parity matrix plus redacted reference, local and visual-comparison evidence.
 
