@@ -147,6 +147,9 @@ h2 { font-size: 20px; line-height: 1.3; font-weight: 600; }
 .untimed-panel .start-practice { margin-top: 40px; }
 
 @media (min-width: 901px) and (max-width: 1100px) {
+  .practice-heading.has-incomplete { height: 134px; display: block; }
+  .practice-heading.has-incomplete h1 { height: 64px; display: flex; align-items: center; padding: 0 24px; }
+  .practice-heading.has-incomplete .incomplete-banner { margin: 0 16px; }
   .subtest-grid { grid-template-columns: minmax(0, 256px); }
   .size-grid { grid-template-columns: repeat(2, minmax(0, 196px)); }
 }

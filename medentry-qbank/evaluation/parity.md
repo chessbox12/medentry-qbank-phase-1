@@ -15,7 +15,7 @@ Reference was inspected at 1440 × 900 through the approved profile without star
 | Practice: Category | Select a subtest | Rail advances; All and category cards move directly to Time | Practice and DM/QR E2E | matched |
 | Practice: Time | Choose a category | Compact timed/untimed tabs; four-column 4–44 VR timing grid; untimed unit-count form | Exact grid/height assertions, timed 8 VR and untimed 4 QR E2E; settled screenshots | matched |
 | Practice transitions | Move between setup steps and timing modes | Main content fades in; the start action follows the mode content | 300/280 ms opacity transitions with reduced-motion fallback | matched |
-| Practice unfinished banner | Leave an active local attempt | Count, Continue and Clear with confirmation | Manual browser pass; delete API guarded | matched |
+| Practice unfinished banner | Leave an active local attempt | Count, responsive inline/stacked placement, Continue and Clear with confirmation | 1000 px layout/Continue E2E; delete API guarded | matched |
 | Active VR question | Start eight VR questions | Blue fixed header/footer, split independent panes, controls and timer | Eight-question Practice E2E | matched |
 | VR passage grouping | Jump from question 1 to 5 | Passage changes at question 5 | Practice E2E assertion | matched |
 | Answer/flag persistence | Answer, flag, Next, reload, Previous | Exact position, response, flag and absolute timer recover | Practice E2E | matched |

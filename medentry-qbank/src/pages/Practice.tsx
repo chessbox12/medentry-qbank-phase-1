@@ -86,7 +86,7 @@ export function Practice() {
   return (
     <Shell>
       <div className="page-card practice-page">
-        <div className="practice-heading">
+        <div className={`practice-heading ${incomplete.length > 0 ? 'has-incomplete' : ''}`}>
           <h1>Practice</h1>
           {incomplete.length > 0 && <div className="incomplete-banner"><span>You have {incomplete.length} incomplete QBank practice {incomplete.length === 1 ? 'attempt' : 'attempts'}.</span><div><button className="button primary" onClick={() => navigate(`/attempt/${incomplete[0].id}`)}>CONTINUE</button><button className="button outline" onClick={() => setDialog(true)}>CLEAR</button></div></div>}
         </div>

@@ -71,6 +71,13 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await page.getByRole('button', { name: /4 mins, 0 seconds — 8 Questions/ }).click();
   await page.getByRole('button', { name: 'START PRACTICE' }).click();
   await expect(page.getByText('Question 1', { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await expect(page.locator('.incomplete-banner')).toContainText('You have 1 incomplete QBank practice attempt.');
+  await expect.poll(async () => Math.round((await page.locator('.practice-heading').boundingBox())?.height ?? 0)).toBe(134);
+  await page.getByRole('button', { name: 'CONTINUE' }).click();
+  await expect(page.getByText('Question 1', { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole('button', { name: 'My notes' }).click();
   await page.getByPlaceholder('Add a note for this question').fill('Review the supporting sentence.');
   await page.getByRole('button', { name: 'SAVE NOTE' }).click();
