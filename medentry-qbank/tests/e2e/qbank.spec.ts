@@ -242,6 +242,11 @@ test('History survives a new browser context and reopens every activity type', a
   const page = await context.newPage();
   await page.goto('http://127.0.0.1:5173/ucat/qbank/history');
   await expect(page.getByText(/Verbal Reasoning #1/)).toBeVisible();
+  await expect(page.getByLabel('From date')).toBeVisible();
+  await expect(page.getByLabel('To date')).toBeVisible();
+  await expect.poll(async () => Math.round((await page.locator('.history-filter').boundingBox())?.width ?? 0)).toBe(262);
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: resolve(evidence, 'history-desktop.png'), fullPage: true });
   await page.getByRole('button', { name: 'QUESTIONS' }).click();
   await expect(page.getByText('Which statement is supported by the passage?').first()).toBeVisible();
   await expect(page.locator('.question-state.correct').first()).toBeVisible();
