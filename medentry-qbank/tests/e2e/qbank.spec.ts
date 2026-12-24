@@ -21,13 +21,17 @@ test('shell and all four QBank destinations render at desktop and mobile sizes',
   }
   await expect(page.locator('.subtest-grid button')).toHaveCount(4);
   expect(await page.locator('.subtest-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(2);
+  await page.waitForTimeout(350);
   await page.screenshot({ path: resolve(evidence, 'practice-desktop.png'), fullPage: true });
   await page.getByRole('link', { name: 'Subtest Mocks' }).click();
   await expect(page.getByRole('heading', { name: 'Subtest Mocks' })).toBeVisible();
+  await expect(page.getByText('VR Subtest Mock 1', { exact: true })).toBeVisible();
+  await page.waitForTimeout(350);
   await page.screenshot({ path: resolve(evidence, 'subtest-mocks-desktop.png'), fullPage: true });
   await page.getByRole('link', { name: 'Full Mocks' }).click();
   await expect(page.getByRole('heading', { name: 'Full Mocks' })).toBeVisible();
   await expect(page.getByText('Full Diagnostic Mock', { exact: true })).toBeVisible();
+  await expect(page.getByText('Full Mock 1', { exact: true })).toBeVisible();
   await expect(page.locator('.catalog-attempt').first()).toBeDisabled();
   await page.getByRole('button', { name: 'How to use mocks' }).click();
   await expect(page.getByRole('dialog', { name: 'How to use mocks' })).toContainText('isolated temporary questions');
@@ -35,6 +39,10 @@ test('shell and all four QBank destinations render at desktop and mobile sizes',
   await page.getByRole('button', { name: 'Percentile' }).click();
   await expect(page.getByLabel('Overall Percentile performance chart')).toContainText('unavailable');
   await page.getByRole('button', { name: 'Scaled Score' }).click();
+  await expect(page.getByRole('heading', { name: 'Official VUE Practice Tests' })).toBeVisible();
+  await expect(page.locator('.vue-row')).toHaveCount(4);
+  await expect(page.locator('.vue-row').first().getByRole('button', { name: 'ATTEMPT' })).toBeDisabled();
+  await page.waitForTimeout(350);
   await page.screenshot({ path: resolve(evidence, 'full-mocks-desktop.png'), fullPage: true });
   await page.getByRole('link', { name: 'History' }).click();
   await expect(page.getByRole('heading', { name: 'History', exact: true })).toBeVisible();
@@ -203,7 +211,7 @@ test('Subtest Mocks submit manually and expire once with stable identity', async
 
 test('Full Mock locks all four sections, survives transition refresh, finalises exactly once', async ({ page, request }) => {
   await page.goto('/ucat/qbank/full-exam-mocks');
-  await page.getByRole('button', { name: 'ATTEMPT', exact: true }).last().click();
+  await page.locator('.mock-row', { hasText: 'Full Diagnostic Mock — Phase 1 Rehearsal' }).getByRole('button', { name: 'ATTEMPT', exact: true }).click();
   await expect(page).toHaveURL(/\/attempt\//);
   const id = page.url().split('/').pop()!;
   await endFullSection(page, 'Verbal Reasoning');

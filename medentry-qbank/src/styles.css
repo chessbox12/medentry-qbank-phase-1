@@ -58,8 +58,8 @@ h2 { font-size: 20px; line-height: 1.3; font-weight: 600; }
 .sidebar-collapsed .home-row span, .sidebar-collapsed .side-label, .sidebar-collapsed .nav-static span, .sidebar-collapsed .nav-static small, .sidebar-collapsed .nav-chevron, .sidebar-collapsed .qbank-heading span, .sidebar-collapsed .qbank-links { display: none; }
 .sidebar-collapsed .nav-static, .sidebar-collapsed .qbank-heading, .sidebar-collapsed .home-row { justify-content: center; padding: 0; }
 .shell-workspace { grid-column: 2; grid-row: 2; padding: 32px; min-width: 0; }
-.page-card { background: #fff; min-height: calc(100vh - 88px); max-width: 1280px; margin: 0 auto; padding: 26px 24px 40px; animation: page-enter .18s ease-out both; }
-@keyframes page-enter { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+.page-card { background: #fff; min-height: calc(100vh - 88px); max-width: 1280px; margin: 0 auto; padding: 26px 24px 40px; animation: page-enter .3s cubic-bezier(.4,0,.2,1) both; }
+@keyframes page-enter { from { opacity: 0; } to { opacity: 1; } }
 
 .button { min-height: 48px; border-radius: 6px; padding: 0 24px; border: 1px solid var(--red); background: #fff; font-weight: 600; letter-spacing: 1.4px; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 12px; cursor: pointer; }
 .button.primary { background: var(--red); color: white; }
@@ -207,6 +207,14 @@ h2 { font-size: 20px; line-height: 1.3; font-weight: 600; }
 .launch-panel { height: 210px; margin: -282px 0 72px 266px; position: relative; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; pointer-events: none; }
 .launch-panel button { pointer-events: auto; }
 .launch-icon { background: #fee9e7; color: var(--red); width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; }
+.vue-practice { margin-top: 28px; }
+.vue-practice h2 { margin: 0 0 18px; font-size: 20px; }
+.vue-row { min-height: 100px; border: 1px solid #dddfe2; border-radius: 7px; padding: 20px 24px 20px 76px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.vue-row + .vue-row { margin-top: 16px; }
+.vue-actions { display: flex; gap: 16px; }
+.vue-actions .button { min-width: 97px; }
+.vue-actions .button.outline { min-width: 140px; }
+.vue-actions .button:disabled { opacity: 1; }
 
 /* History */
 .history-page > h1 { margin-bottom: 24px; }
@@ -511,6 +519,8 @@ h2 { font-size: 20px; line-height: 1.3; font-weight: 600; }
   .question-history-row .question-state { grid-column: 1 / -1; justify-self: start; min-width: 90px; }
   .mock-row { align-items: flex-start; }
   .mock-actions { flex-direction: column; }
+  .vue-row { padding: 18px; align-items: flex-start; flex-direction: column; }
+  .vue-actions { width: 100%; flex-wrap: wrap; }
   .performance-heading { align-items: flex-start; flex-direction: column; gap: 14px; }
   .performance-heading .segmented { max-width: 100%; overflow-x: auto; }
   .launch-panel { margin-left: 0; }
@@ -531,5 +541,5 @@ h2 { font-size: 20px; line-height: 1.3; font-weight: 600; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .setup-content, .mode-panel, .start-practice { animation: none; }
+  .page-card, .setup-content, .mode-panel, .start-practice { animation: none; }
 }

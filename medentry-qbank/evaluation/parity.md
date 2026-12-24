@@ -45,7 +45,7 @@ Reference was inspected at 1440 × 900 through the approved profile without star
 | Subtest manual submission | Start from own route and submit | Identity retained through results/History | Subtest E2E | matched |
 | Subtest expiry | Expire a second attempt | One reopenable result with same mock identity | Subtest E2E | matched |
 | Official subtest definitions | Compare live catalogue | Live account exposes multiple official mocks | Complete observed shell catalogue; official starts disabled, one labelled rehearsal per section remains functional | blocked |
-| Full Mocks catalogue | Open route | Performance tabs, two-part chart/launch panel, filters and 25 numbered catalog cards plus diagnostic | `/ucat/qbank/full-exam-mocks`; current 1440 px local evidence plus [earlier comparison](diffs/full-mocks-side-by-side.png) | partial |
+| Full Mocks catalogue | Open route | Performance tabs, two-part chart/launch panel, filters, diagnostic, 25 numbered mocks and four Official VUE Practice Test rows | `/ucat/qbank/full-exam-mocks`; row-count/action E2E and current local evidence | partial |
 | Missing official data | Read catalogue | Official definitions exist live | Observed official shells are visible but disabled; rehearsal is explicitly separate | matched |
 | Full Mock parent attempt | Start rehearsal | One attempt holds ordered VR → DM → QR → SJT | Full Mock E2E | matched |
 | Section handoff | End VR/DM/QR | Section locks and transition names next section | Full Mock E2E | matched |

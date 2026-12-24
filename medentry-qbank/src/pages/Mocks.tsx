@@ -12,7 +12,7 @@ const fullReferences = ['#E15', '#E83', '#E67', '#E36', '#E80', '#E31', '#E72', 
 
 function catalogDefinitions(kind: 'subtest' | 'full', section: Section): Definition[] {
   if (kind === 'subtest') {
-    return Array.from({ length: subtestTotals[section] - 1 }, (_, index) => ({
+    const laterMocks = Array.from({ length: subtestTotals[section] - 1 }, (_, index) => ({
       id: `catalog-${section}-${index + 2}`,
       type: 'subtest' as const,
       section,
@@ -23,6 +23,17 @@ function catalogDefinitions(kind: 'subtest' | 'full', section: Section): Definit
       available: false,
       rehearsal: false,
     }));
+    return [...laterMocks, {
+      id: `catalog-${section}-1`,
+      type: 'subtest' as const,
+      section,
+      label: `${section} Subtest Mock 1`,
+      reference: section === 'VR' ? vrReferences[0] : '#—',
+      description: 'Official mock shell; question definition arrives with the Phase 2 bank import.',
+      durationSeconds: 0,
+      available: false,
+      rehearsal: false,
+    }];
   }
   return [
     { id: 'catalog-full-diagnostic', type: 'full' as const, label: 'Full Diagnostic Mock', reference: '#FD01', description: 'Official mock shell.', durationSeconds: 0, available: false, rehearsal: false },
@@ -36,6 +47,7 @@ function catalogDefinitions(kind: 'subtest' | 'full', section: Section): Definit
       available: false,
       rehearsal: false,
     })),
+    { id: 'catalog-full-1', type: 'full' as const, label: 'Full Mock 1', reference: fullReferences[0], description: 'Official mock shell; question definition arrives with the Phase 2 bank import.', durationSeconds: 0, available: false, rehearsal: false },
   ];
 }
 
@@ -79,6 +91,10 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
         </div></div>;
       })}
     </div>
+    {kind === 'full' && <section className="vue-practice" aria-labelledby="vue-practice-title">
+      <h2 id="vue-practice-title">Official VUE Practice Tests</h2>
+      {['A', 'B', 'C', 'D'].map((label) => <div className="vue-row" key={label}><span>Practice Test {label}</span><div className="vue-actions"><button className="button primary" disabled title="Available after the verified Phase 2 definition is imported">ATTEMPT</button><button className="button outline" disabled title="No official result has been imported">ENTER RESULTS</button></div></div>)}
+    </section>}
     {instructionsOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="How to use mocks"><div className="modal mock-instructions"><h2>How to use mocks</h2><p>Choose an available mock and complete each section under timed conditions. You can resume an unfinished rehearsal from this page or History.</p><p>Official mock shells are visible for layout parity but remain unavailable until their verified Phase 2 definitions are imported. The Phase 1 rehearsal uses only isolated temporary questions.</p><div className="modal-actions"><button className="button primary" onClick={() => setInstructionsOpen(false)}>GOT IT</button></div></div></div>}
   </div></Shell>;
 }
