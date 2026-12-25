@@ -101,10 +101,11 @@ export function Practice() {
           <section className="setup-content" key={step}>
             {loading && <p>Loading QBank…</p>}{error && <p className="error-text">{error}</p>}
             {step === 'subtest' && data && <>
-              <div className="setup-title-row"><div><h2>Subtest</h2><p>Which subtest would you like to practice?</p></div><button className="text-button" onClick={() => navigate('/ucat/qbank/history')}>View previous attempts</button></div>
+              <div className="setup-title-row"><h2>Subtest</h2><button className="text-button" onClick={() => navigate('/ucat/qbank/history')}>View previous attempts</button></div>
+              <p className="setup-prompt">Which subtest would you like to practice?</p>
               <div className="subtest-grid">
                 {(['VR', 'DM', 'QR', 'SJT'] as Section[]).map((value, index) => <button key={value} className={`subtest-card ${section === value ? 'selected' : ''}`} onClick={() => chooseSection(value)}>
-                  <div className="subtest-card-top"><span className="section-bubble"><SectionIcon section={value} size={25} /></span><strong>{sectionNames[value]}</strong></div>
+                  <div className="subtest-card-top"><span className="section-bubble"><SectionIcon section={value} size={24} /></span><strong>{sectionNames[value]}</strong></div>
                   <div className="progress-line"><i style={{ width: `${index === 3 ? 0 : [98, 97, 100][index]}%` }} /><span>{index === 3 ? 0 : [98, 97, 100][index]}%</span></div>
                 </button>)}
               </div>

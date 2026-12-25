@@ -20,7 +20,8 @@ test('shell and all four QBank destinations render at desktop and mobile sizes',
     await expect(page.getByText(label, { exact: true }).first()).toBeVisible();
   }
   await expect(page.locator('.subtest-grid button')).toHaveCount(4);
-  expect(await page.locator('.subtest-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(2);
+  expect(await page.locator('.subtest-grid').evaluate((element) => getComputedStyle(element).display)).toBe('flex');
+  expect((await practiceCardBoxes(page)).filter((card, _index, cards) => Math.abs(card.y - cards[0].y) < 2)).toHaveLength(2);
   await page.waitForTimeout(350);
   await page.screenshot({ path: resolve(evidence, 'practice-desktop.png'), fullPage: true });
   await page.getByRole('link', { name: 'Subtest Mocks' }).click();
@@ -57,7 +58,41 @@ test('shell and all four QBank destinations render at desktop and mobile sizes',
   }
 });
 
+test('Practice reflows at the live MedEntry breakpoints without a refresh', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  const cases = [
+    { width: 1920, height: 1080, pageX: 288, pageWidth: 1600, columns: 4, cardWidth: 256 },
+    { width: 1440, height: 900, pageX: 288, pageWidth: 1120, columns: 3, cardWidth: 256 },
+    { width: 1280, height: 800, pageX: 288, pageWidth: 960, columns: 2, cardWidth: 256 },
+    { width: 1024, height: 768, pageX: 288, pageWidth: 704, columns: 1, cardWidth: 256 },
+    { width: 800, height: 700, pageX: 288, pageWidth: 480, columns: 1, cardWidth: 256 },
+    { width: 768, height: 700, pageX: 16, pageWidth: 736, columns: 2, cardWidth: 256 },
+    { width: 640, height: 700, pageX: 16, pageWidth: 608, columns: 2, cardWidth: 256 },
+    { width: 500, height: 700, pageX: 16, pageWidth: 468, columns: 1, cardWidth: 420 },
+    { width: 390, height: 844, pageX: 16, pageWidth: 358, columns: 1, cardWidth: 310 },
+  ];
+
+  for (const expected of cases) {
+    await page.setViewportSize({ width: expected.width, height: expected.height });
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(expected.width);
+    const pageBox = await page.locator('.practice-page').boundingBox();
+    expect(Math.round(pageBox?.x ?? -1)).toBe(expected.pageX);
+    expect(Math.round(pageBox?.width ?? -1)).toBe(expected.pageWidth);
+    const cards = await practiceCardBoxes(page);
+    expect(cards.filter((card) => Math.abs(card.y - cards[0].y) < 2)).toHaveLength(expected.columns);
+    expect(Math.round(cards[0].width)).toBe(expected.cardWidth);
+    expect(Math.round(cards[0].height)).toBe(158);
+    await expectNoHorizontalOverflow(page);
+  }
+
+  expect(await page.locator('.practice-page').evaluate((element) => getComputedStyle(element).fontSize)).toBe('16px');
+  expect(await page.locator('.home-row span').evaluate((element) => getComputedStyle(element).fontSize)).toBe('14px');
+  await expect(page.locator('.section-bubble svg')).toHaveCount(4);
+});
+
 test('Practice preserves answers, flags, position and score across reload', async ({ page }) => {
+  test.setTimeout(60_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/ucat/qbank/practice/subtest');
   await page.getByRole('button', { name: /Verbal Reasoning/ }).click();
@@ -123,6 +158,36 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await page.screenshot({ path: resolve(evidence, 'practice-results.png'), fullPage: true });
   await page.getByRole('button', { name: 'REVIEW QUESTIONS' }).click();
   await expect(page.getByText('Correct Answer', { exact: true })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Compact navigation' }).locator('svg')).toHaveCount(11);
+  await page.locator('.toggle-control', { hasText: 'UCAT View' }).click();
+  await expect(page.getByLabel('UCAT View')).toBeChecked();
+  await expect(page.locator('.review-heading')).toBeVisible();
+  await expect(page.locator('.review-heading h1')).toBeHidden();
+  await page.locator('.toggle-control', { hasText: 'UCAT View' }).click();
+  await expect(page.getByLabel('UCAT View')).not.toBeChecked();
+  await expect(page.locator('.review-heading')).toBeVisible();
+  await page.getByRole('button', { name: 'Hide Answers' }).click();
+  await expect(page.getByText('Correct Answer', { exact: true })).toBeHidden();
+  await page.getByRole('button', { name: 'Show Answers' }).click();
+  await page.getByRole('button', { name: 'Bookmark question' }).click();
+  await expect(page.getByRole('button', { name: 'Bookmark question' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'My Notes' }).click();
+  await page.getByPlaceholder('Add a note for this question').fill('Compare the final sentence with option C.');
+  await page.getByRole('button', { name: 'ADD NOTE' }).click();
+  await page.reload();
+  await page.getByRole('button', { name: 'My Notes' }).click();
+  await expect(page.getByPlaceholder('Add a note for this question')).toHaveValue('Compare the final sentence with option C.');
+  await page.getByRole('button', { name: 'Close notes' }).click();
+  await expect(page.getByRole('button', { name: 'Bookmark question' })).toHaveAttribute('aria-pressed', 'true');
+  const divider = await page.locator('.review-divider').boundingBox();
+  const stimulusBefore = await page.locator('.review-stimulus').boundingBox();
+  expect(divider).not.toBeNull();
+  expect(stimulusBefore).not.toBeNull();
+  await page.mouse.move(divider!.x + divider!.width / 2, divider!.y + 80);
+  await page.mouse.down();
+  await page.mouse.move(700, divider!.y + 80);
+  await page.mouse.up();
+  await expect.poll(async () => (await page.locator('.review-stimulus').boundingBox())?.width ?? 0).toBeLessThan(stimulusBefore!.width);
   await expect(page.getByText('84%')).toBeVisible();
   await page.getByRole('button', { name: 'Filters (0)' }).click();
   await page.locator('.review-filter-popover').getByRole('button', { name: /Correct/ }).click();
@@ -299,4 +364,11 @@ async function endFullSection(page: Page, currentSection: string) {
 async function expectNoHorizontalOverflow(page: Page) {
   const overflow = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth));
   expect(overflow).toBeLessThanOrEqual(1);
+}
+
+async function practiceCardBoxes(page: Page) {
+  return page.locator('.subtest-card').evaluateAll((cards) => cards.map((card) => {
+    const box = card.getBoundingClientRect();
+    return { x: box.x, y: box.y, width: box.width, height: box.height };
+  }));
 }

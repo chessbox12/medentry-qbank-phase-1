@@ -2,7 +2,7 @@
 
 Status vocabulary: **matched** = observed and tested; **partial** = working Phase 1 equivalent with a documented data/analytics difference; **unverified** = implemented from supplied evidence but not observed live in the same state; **blocked** = requires Phase 2 data or a proprietary service.
 
-Reference was inspected at 1440 × 900 through the approved profile without starting or changing a real attempt. Personal account details were masked in retained images. Local responsive checks used 1440 × 900, 1280 × 720 and 390 × 844.
+Reference was inspected through the approved profile without starting or changing a real attempt. Practice layout measurements were captured at 1920 × 1080, 1440 × 900, 1280 × 800, 1024 × 768, 900 × 700, 800 × 700, 769/768/767 × 700, 640 × 700, 500 × 700 and 390 × 700. The local resize-without-refresh regression covers the corresponding desktop, breakpoint and small-window states. Personal account details were masked in retained images.
 
 | Screen/state | Action | Observed reference outcome | Local route/test | Status |
 | --- | --- | --- | --- | --- |
@@ -11,7 +11,7 @@ Reference was inspected at 1440 × 900 through the approved profile without star
 | Sidebar selected state | Move among four QBank routes | Red text and right-edge red indicator | Route navigation E2E | matched |
 | Sidebar collapse | Press round chevron | Sidebar contracts while content remains usable | Manual browser pass | matched |
 | Non-QBank destinations | Observe chrome | Icons, labels, chevrons and Free Trial badge | Static shell controls | matched |
-| Practice: Subtest | Open Practice | Four progress cards, setup rail, prior-attempt link, optional unfinished banner | Practice E2E and [comparison](diffs/practice-side-by-side.png) | matched |
+| Practice: Subtest | Open Practice | Four 256 × 158 progress cards wrap 4/3/2/1 across the measured desktop widths; 256/160 px setup rail, prior-attempt link and optional unfinished banner | Dynamic nine-viewport Practice E2E and [comparison](diffs/practice-side-by-side.png) | matched |
 | Practice: Category | Select a subtest | Rail advances; All and category cards move directly to Time | Practice and DM/QR E2E | matched |
 | Practice: Time | Choose a category | Compact timed/untimed tabs; four-column 4–44 VR timing grid; untimed unit-count form | Exact grid/height assertions, timed 8 VR and untimed 4 QR E2E; settled screenshots | matched |
 | Practice transitions | Move between setup steps and timing modes | Main content fades in; the start action follows the mode content | 300/280 ms opacity transitions with reduced-motion fallback | matched |
@@ -33,10 +33,10 @@ Reference was inspected at 1440 × 900 through the approved profile without star
 | Attempt Details | Review live completion | Date, time, subtest, grade, chart and performance bars | `/results/:id`; outcome chart and details E2E | partial |
 | Result grouping | Switch Question / Group by Unit | Per-question chart changes to unit summaries | Result grouping E2E | matched |
 | Per-question timing | Inspect timing chart and review metadata | Live product reports measured question timing | Honest unavailable state; actual outcome states shown instead of fabricated timing | blocked |
-| Answer review shell | Review Questions | Compact rail, controls, 61/39 split panes, draggable divider and pagination | `/review/:id/:question`; [comparison](diffs/answer-review-side-by-side.png) | partial |
+| Answer review shell | Review Questions | Complete compact navigation rail, header controls, 61/39 split panes, draggable divider and pagination | `/review/:id/:question`; rail-count/interaction E2E and [comparison](diffs/answer-review-side-by-side.png) | partial |
 | Answer review content | Review unanswered/correct item | Selected answer, Correct Answer badge, feedback, explanation, polls | Practice E2E | matched |
 | DM review explanations | Review five-statement item | Five independently aligned explanations including last below fold | DM E2E checks fifth explanation | matched |
-| Review notes/bookmark | Add note/bookmark and reload | Metadata survives without mutating submitted answers | Manual browser pass | matched |
+| Review notes/bookmark | Add note/bookmark and reload | Metadata survives without mutating submitted answers | Reload persistence E2E | matched |
 | Review controls | Use filters, calculator, Report and Ask Mai | Filters change pagination; calculator opens; external services open their flows | Filter/calculator E2E; isolated-service dialogs explicitly send nothing | partial |
 | Cohort analytics | Read poll/cohort values | Live product shows proprietary percentages and averages | Honest unavailable state for fixture averages; fixture-only polls labelled by context | blocked |
 | Official scaled marks | Read mock analytics | Live product shows proprietary scaled-score views | Explicit unavailable copy; no fabricated score | blocked |
@@ -59,8 +59,9 @@ Reference was inspected at 1440 × 900 through the approved profile without star
 | History Questions view | Switch to Questions; filter by date; reopen a row | Question outcomes appear and reopen the exact review question | History E2E | matched |
 | Empty History/filter state | Choose unmatched filter | Honest empty state | Component/manual path | matched |
 | Back/direct link/refresh | Navigate routes and attempt URLs | State and selected navigation survive | BrowserRouter + E2E reload/direct routes | matched |
-| 1280 × 720 desktop | Run core UI | No clipped fixed controls | Manual integrated-browser pass | matched |
-| 390 × 844 mobile | Traverse Practice, mocks, results, review and question History | Sidebar becomes a top-bar QBank menu; cards stack; all tested routes avoid document-level horizontal clipping | Automated mobile navigation/overflow E2E plus screenshot | partial |
+| Responsive desktop shell | Resize through 1920, 1440, 1280, 1024 and 800 widths without refresh | Content remains fluid with 32 px workspace gutters; sidebar stays 256 px; setup rail changes from 256 to 160 px below 1024 | Exact page/card geometry and zero-overflow E2E | matched |
+| 768 px shell breakpoint | Resize from 769 to 768 px without refresh | Sidebar disappears, workspace becomes 16 px, setup rail becomes a horizontal step row and cards reflow to two columns | Exact breakpoint E2E | matched |
+| 640/500/390 px small windows | Continue resizing without refresh | Two 256 px cards fit at 640; below 640 cards fill the inner content width; all QBank routes avoid document-level clipping | Dynamic geometry, navigation and overflow E2E plus screenshot | matched |
 
 ## Visual comparison notes
 
@@ -77,7 +78,7 @@ The current local screenshots reproduce the observed mock counts and catalog den
 
 ## Verification summary
 
-- Browser E2E: **7 passed, 0 failed**.
+- Browser E2E: **8 passed, 0 failed**.
 - Static GitHub Pages E2E: **1 passed, 0 failed**.
 - Unit scoring: **2 passed, 0 failed**.
 - TypeScript: passed.
