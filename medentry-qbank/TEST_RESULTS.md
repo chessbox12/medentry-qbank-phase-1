@@ -1,7 +1,7 @@
 # Latest verification results
 
 Date: 26 Dec 2026  
-Commit under test: current worktree after `2dcdb77`
+Commit under test: `a16f3a0`
 
 ## Complete local gate
 
@@ -40,13 +40,13 @@ New regression coverage in this cycle also proves:
 ## CI and deployment
 
 - Workflow: `Deploy live preview`
-- Run: `51805685842`
+- Run: `51892401590`
 - Build/test job: passed
 - GitHub Pages deploy job: passed
 - Deployed geometry verification at 1280 × 720: passed
 - Deployed horizontal overflow: 0 px
 
-The new worktree gate is complete locally; its CI/deployment run is pending the next push.
+The build/test and GitHub Pages deployment jobs both passed. The deployed Practice route was then verified in the in-app browser: current asset loaded, four cards rendered, the new Phase 1 AI boundary was present and document overflow was 0 px.
 
 ## Known evidence limitations
 

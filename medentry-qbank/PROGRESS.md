@@ -5,11 +5,11 @@ Updated: 26 Dec 2026
 ## Current deployed checkpoint
 
 - Branch: `main`
-- Commit: `2dcdb77` — Match responsive QBank shell and review controls
+- Commit: `a16f3a0` — Rebuild active QBank workflows and integrity guards
 - Repository: https://github.com/chessbox12/medentry-qbank-phase-1
 - Live site: https://chessbox12.github.io/medentry-qbank-phase-1/ucat/qbank/practice/subtest
-- GitHub Pages deployment run: `51805685842` — passed
-- Worktree at checkpoint: clean before creation of the persistent tracking files required by the master directive.
+- GitHub Pages deployment run: `51892401590` — passed
+- Deployed route verified in-browser with four cards, disabled Phase 1 AI control, current CSS asset and zero horizontal overflow.
 
 ## Latest completed cycle
 
@@ -43,11 +43,10 @@ Updated: 26 Dec 2026
 
 ## Immediate next actions
 
-1. Commit, push and verify this tested cycle on GitHub Pages.
-2. Inspect remaining active DM/SJT and navigator/keyboard states against authorised reference evidence.
-3. Add visible error/recovery handling to the remaining History, Results, Mock and Review API mutations.
-4. Regenerate matched-state Results/Review comparisons after deployment.
-5. Continue the next highest-evidence open item in `BUG_QUEUE.json`.
+1. Inspect remaining active DM/SJT and navigator/keyboard states against authorised reference evidence.
+2. Add visible error/recovery handling to the remaining History, Results, Mock and Review API mutations.
+3. Regenerate matched-state Results/Review comparisons after deployment.
+4. Continue the next highest-evidence open item in `BUG_QUEUE.json`.
 
 ## Safety state
 
