@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAppState } from '../context';
 import { Shell, SectionIcon, sectionNames } from '../components/Shell';
-import type { Section } from '../types';
+import type { ResponseValue, ReviewQuestion, Section } from '../types';
 
 type Step = 'subtest' | 'category' | 'time';
 const practiceRoot = '/ucat/qbank/practice';
@@ -12,7 +12,7 @@ const timedVrChoices = Array.from({ length: 11 }, (_, index) => ({ questions: (i
 const questionsPerUnit: Record<Section, number> = { VR: 4, DM: 5, QR: 4, SJT: 4 };
 const categories: Record<Section, string[]> = {
   VR: ['Reading Comprehension', 'T/F/CT'],
-  DM: ['Syllogisms', 'Logical Puzzles', 'Probability', 'Venn Diagrams'],
+  DM: ['Syllogisms', 'Logical Puzzles', 'Probability', 'Venn Diagrams', 'Interpreting Information'],
   QR: ['Tables', 'Percentages', 'Charts', 'Ratios'],
   SJT: ['Appropriateness', 'Importance'],
 };
@@ -34,6 +34,8 @@ export function Practice() {
   const [units, setUnits] = useState(1);
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState(false);
+  const [retryIncorrect, setRetryIncorrect] = useState(false);
+  const [actionError, setActionError] = useState('');
   const incomplete = useMemo(() => data?.attempts.filter((attempt) => attempt.activityType === 'practice' && attempt.status !== 'submitted') ?? [], [data]);
 
   const chooseSection = (value: Section) => {
@@ -55,9 +57,19 @@ export function Practice() {
   const start = async () => {
     if (!section) setSection(activeSection);
     setBusy(true);
+    setActionError('');
     try {
-      const attempt = await api.start({ activityType: 'practice', section: activeSection, questionCount: count, mode });
+      let retryQuestionIds: string[] | undefined;
+      if (retryIncorrect) {
+        const completed = data?.attempts.filter((attempt) => attempt.activityType === 'practice' && attempt.section === activeSection && attempt.status === 'submitted') ?? [];
+        const attempts = await Promise.all(completed.map((attempt) => api.attempt(attempt.id)));
+        retryQuestionIds = Array.from(new Set(attempts.flatMap((attempt) => (attempt.review ?? []).filter((question) => !isCorrect(question, attempt.responses[question.id])).map((question) => question.id))));
+        if (!retryQuestionIds.length) throw new Error(`There are no incorrect ${sectionNames[activeSection]} questions to retry.`);
+      }
+      const attempt = await api.start({ activityType: 'practice', section: activeSection, categories: selectedCategories, questionCount: count, mode, retryQuestionIds });
       await refresh(); navigate(`/attempt/${attempt.id}`);
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'Practice could not be started.');
     } finally { setBusy(false); }
   };
   const clear = async () => {
@@ -95,11 +107,11 @@ export function Practice() {
             <div className={`setup-step ${step === 'subtest' ? 'current' : ''} ${section ? 'done' : ''}`} onClick={() => navigate(`${practiceRoot}/subtest`)}><span>1</span><div><small>{step !== 'subtest' ? 'Subtest' : ''}</small>{step !== 'subtest' ? sectionNames[activeSection] : 'Subtest'}</div></div>
             <div className={`setup-step ${step === 'category' ? 'current' : ''} ${selectedCategories.length ? 'done' : ''}`} onClick={() => step === 'time' && navigate(`${practiceRoot}/category`)}><span>2</span><div><small>{step === 'time' ? 'Category' : ''}</small>{step === 'time' ? (selectedCategories.length === categories[activeSection].length ? 'All Question Types' : selectedCategories.join(', ')) : 'Category'}</div></div>
             <div className={`setup-step ${step === 'time' ? 'current' : ''}`}><span>3</span><div>Time</div></div>
-            <label className="switch-row"><input type="checkbox" /><i /><span><Sparkles size={16} />Power Up with AI</span><Info size={14} /></label>
-            <label className="switch-row"><input type="checkbox" /><i /><span><RotateCcw size={16} />Retry incorrect</span><Info size={14} /></label>
+            <label className="switch-row" title="Power Up with AI is unavailable in the isolated Phase 1 build"><input type="checkbox" disabled aria-label="Power Up with AI (unavailable in Phase 1)" /><i /><span><Sparkles size={16} />Power Up with AI</span><Info size={14} /></label>
+            <label className="switch-row"><input type="checkbox" checked={retryIncorrect} onChange={(event) => setRetryIncorrect(event.target.checked)} /><i /><span><RotateCcw size={16} />Retry incorrect</span><Info size={14} /></label>
           </aside>
           <section className="setup-content" key={step}>
-            {loading && <p>Loading QBank…</p>}{error && <p className="error-text">{error}</p>}
+            {loading && <p>Loading QBank…</p>}{(error || actionError) && <p className="error-text">{error || actionError}</p>}
             {step === 'subtest' && data && <>
               <div className="setup-title-row"><h2>Subtest</h2><button className="text-button" onClick={() => navigate('/ucat/qbank/history')}>View previous attempts</button></div>
               <p className="setup-prompt">Which subtest would you like to practice?</p>
@@ -141,4 +153,12 @@ export function Practice() {
       {dialog && <div className="modal-backdrop" role="dialog" aria-modal="true"><div className="modal"><h2>Clear unfinished attempts?</h2><p>This removes {incomplete.length} unfinished attempt{incomplete.length === 1 ? '' : 's'}. Completed results are not affected.</p><div className="modal-actions"><button className="button outline" onClick={() => setDialog(false)}>CANCEL</button><button className="button primary" disabled={busy} onClick={clear}>CLEAR</button></div></div></div>}
     </Shell>
   );
+}
+
+function isCorrect(question: ReviewQuestion, response: ResponseValue | undefined) {
+  if (response === undefined || response === '') return false;
+  const correct = question.correct;
+  if (typeof correct === 'string') return response === correct;
+  if (typeof response !== 'object') return false;
+  return Object.keys(correct).every((key) => response[key] === correct[key]);
 }

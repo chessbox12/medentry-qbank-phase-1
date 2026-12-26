@@ -1,0 +1,154 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-26",
+  "statusValues": ["open", "in_progress", "blocked", "verified"],
+  "items": [
+    {
+      "id": "P0-QS-001",
+      "priority": "P0",
+      "area": "question-interface",
+      "title": "Build a complete live-reference inventory for VR, DM, QR and SJT renderers",
+      "status": "in_progress",
+      "owner": "reference_question_ui",
+      "evidence": ["evaluation/workstreams/reference-question-ui.md"],
+      "acceptance": "Every observable renderer and intermediate state has exact reference evidence and an implementation/test mapping."
+    },
+    {
+      "id": "P0-QS-002",
+      "priority": "P0",
+      "area": "question-interface",
+      "title": "Verify and reproduce live keyboard shortcuts, panel resizing and scroll behaviour",
+      "status": "in_progress",
+      "owner": "root",
+      "dependsOn": ["P0-QS-001"],
+      "acceptance": "Observed shortcuts and panel/scroll behaviours work in browser tests for each applicable renderer."
+    },
+    {
+      "id": "P0-QS-004",
+      "priority": "P0",
+      "area": "attempt-integrity",
+      "title": "Drain response writes and persist elapsed state before finalisation",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/e2e/qbank.spec.ts", "src/pages/Exam.tsx"],
+      "acceptance": "A delayed final answer PATCH is included in the immutable result and untimed elapsed seconds are persisted before submit."
+    },
+    {
+      "id": "P0-QS-003",
+      "priority": "P0",
+      "area": "question-interface",
+      "title": "Match live finish, quit, navigator and submission interaction sequence",
+      "status": "open",
+      "owner": "root",
+      "dependsOn": ["P0-QS-001"],
+      "acceptance": "All observed dialogs, incomplete states, cancellations and final navigation match and are covered by E2E."
+    },
+    {
+      "id": "P0-REV-001",
+      "priority": "P0",
+      "area": "results-review",
+      "title": "Replace remaining Results and Review visual approximations with same-state reference parity",
+      "status": "in_progress",
+      "owner": "root",
+      "evidence": ["evaluation/diffs/answer-review-side-by-side.png", "evaluation/parity.md"],
+      "acceptance": "Post-submit sequence, summary and question review pass matching-state visual and functional comparison."
+    },
+    {
+      "id": "P0-PRA-001",
+      "priority": "P0",
+      "area": "practice",
+      "title": "Verify Category and timed/untimed intermediate states across measured breakpoints",
+      "status": "open",
+      "owner": "root",
+      "evidence": ["evaluation/local/practice-time.png", "evaluation/local/practice-untimed.png"],
+      "acceptance": "Same-state reference/local comparisons cover Category, timed, untimed and Start transitions at desktop and mobile."
+    },
+    {
+      "id": "P1-MOCK-001",
+      "priority": "P1",
+      "area": "subtest-mocks",
+      "title": "Inspect and match complete Subtest Mock instructions, restrictions and completed review flow",
+      "status": "open",
+      "owner": "root",
+      "acceptance": "Observed catalogue-to-review path is independently verified without consuming official attempts."
+    },
+    {
+      "id": "P1-PRA-002",
+      "priority": "P1",
+      "area": "practice",
+      "title": "Make Category and Retry Incorrect affect attempt composition",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/e2e/qbank.spec.ts#Practice category and Retry Incorrect controls constrain the fixture query"],
+      "acceptance": "Selected categories filter at the API boundary and Retry Incorrect starts only missed questions from immutable submitted attempts."
+    },
+    {
+      "id": "P1-REV-002",
+      "priority": "P1",
+      "area": "results-review",
+      "title": "Prevent Review child clipping during no-refresh resize",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/e2e/qbank.spec.ts#expectReviewWithinViewport"],
+      "acceptance": "Review heading, toolbar, content and pagination remain within the main surface at 640 and 390 pixels."
+    },
+    {
+      "id": "P1-FULL-002",
+      "priority": "P1",
+      "area": "full-mocks",
+      "title": "Prevent duplicate active attempts for one full-mock definition",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/e2e/qbank.spec.ts#Full Mock locks all four sections"],
+      "acceptance": "The launch banner and direct API starts return the existing active attempt."
+    },
+    {
+      "id": "P1-FULL-001",
+      "priority": "P1",
+      "area": "full-mocks",
+      "title": "Verify official full-mock instructions, breaks and section transition screens",
+      "status": "open",
+      "owner": "root",
+      "acceptance": "Every accessible transition/break state is documented and the fixture flow matches it."
+    },
+    {
+      "id": "P1-SHELL-001",
+      "priority": "P1",
+      "area": "shell",
+      "title": "Finish logo, font, top-bar avatar and remaining navigation icon parity",
+      "status": "open",
+      "owner": "root",
+      "evidence": ["evaluation/reference/practice-subtest-live.png", "evaluation/local/practice-desktop.png"],
+      "acceptance": "Same-state shell overlays no longer show material branding, typography or icon substitutions."
+    },
+    {
+      "id": "P1-VIS-001",
+      "priority": "P1",
+      "area": "visual-regression",
+      "title": "Regenerate visual baselines after responsive commit 2dcdb77",
+      "status": "open",
+      "owner": "root",
+      "acceptance": "Reference/local screenshots use matching viewport/data state and current deployed code for every QBank route."
+    },
+    {
+      "id": "P2-DATA-001",
+      "priority": "P2",
+      "area": "phase-2-data",
+      "title": "Import official question bank and analytics",
+      "status": "blocked",
+      "owner": "phase-2",
+      "blocker": "Explicitly outside Phase 1; existing user databases must remain untouched.",
+      "acceptance": "Phase 2 authorisation and validated data adapter inputs are available."
+    },
+    {
+      "id": "P2-STATIC-001",
+      "priority": "P2",
+      "area": "deployment-architecture",
+      "title": "Move production question scoring off the static GitHub Pages client before Phase 2",
+      "status": "blocked",
+      "owner": "phase-2",
+      "blocker": "GitHub Pages has no server runtime; the current static adapter contains only disposable Phase 1 fixtures. Real bank content must use the existing server API or another protected backend.",
+      "acceptance": "Production bundles contain no correct answers or explanations and scoring is performed by the protected API."
+    }
+  ]
+}

@@ -16,7 +16,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 const serverApi = {
   bootstrap: () => request<Bootstrap>('/api/bootstrap'),
   attempt: (id: string) => request<Attempt>(`/api/attempts/${id}`),
-  start: (data: { activityType: 'practice' | 'subtest' | 'full'; section?: Section; questionCount?: number; mode?: 'timed' | 'untimed'; definitionId?: string; retryQuestionIds?: string[] }) =>
+  start: (data: { activityType: 'practice' | 'subtest' | 'full'; section?: Section; categories?: string[]; questionCount?: number; mode?: 'timed' | 'untimed'; definitionId?: string; retryQuestionIds?: string[] }) =>
     request<Attempt>('/api/attempts', { method: 'POST', body: JSON.stringify(data) }),
   save: (id: string, data: { response?: { questionId: string; value: ResponseValue }; toggleFlag?: string; currentIndex?: number; elapsedSeconds?: number; reviewMeta?: { questionId: string; note?: string; bookmarked?: boolean; mistakeReason?: string } }) =>
     request<Attempt>(`/api/attempts/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),

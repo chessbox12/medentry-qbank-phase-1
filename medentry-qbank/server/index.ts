@@ -93,7 +93,14 @@ function attemptCount(activityType: ActivityType, section: Section | null) {
   return Number(result.count) + 1;
 }
 
-function createAttempt(input: { activityType: ActivityType; section?: Section; questionCount?: number; mode?: 'timed' | 'untimed'; definitionId?: string; retryQuestionIds?: string[] }) {
+function createAttempt(input: { activityType: ActivityType; section?: Section; categories?: string[]; questionCount?: number; mode?: 'timed' | 'untimed'; definitionId?: string; retryQuestionIds?: string[] }) {
+  if (input.activityType !== 'practice' && input.definitionId) {
+    const existingRow = db.prepare("SELECT * FROM attempts WHERE definition_id=? AND status!='submitted' ORDER BY datetime(updated_at) DESC LIMIT 1").get(input.definitionId) as Row | undefined;
+    if (existingRow) {
+      const current = expireIfNeeded(existingRow);
+      if (current.status !== 'submitted') return attemptFromRow(current);
+    }
+  }
   const id = randomUUID();
   const now = new Date();
   const ids = emptyQuestionMap();
@@ -105,7 +112,8 @@ function createAttempt(input: { activityType: ActivityType; section?: Section; q
 
   if (input.activityType === 'practice') {
     if (!section || !sections.includes(section)) throw new Error('Choose a valid subtest');
-    const available = input.retryQuestionIds?.length ? input.retryQuestionIds.filter((id) => questionById(id)?.section === section) : questionIds(section);
+    const sectionQuestions = input.retryQuestionIds?.length ? input.retryQuestionIds.filter((id) => questionById(id)?.section === section) : questionIds(section);
+    const available = input.categories?.length ? sectionQuestions.filter((id) => input.categories?.includes(questionById(id)?.category ?? '')) : sectionQuestions;
     const count = Math.max(1, Math.min(input.questionCount ?? available.length, available.length));
     if (!available.length) throw new Error('No eligible Phase 1 fixture questions are available');
     ids[section] = available.slice(0, count);

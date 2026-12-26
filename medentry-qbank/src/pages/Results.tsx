@@ -92,7 +92,7 @@ export function Results() {
             <div>
               <CalendarDays size={19} />
               <span>
-                Activity
+                {attempt.activityType === "practice" ? "Subtest" : "Activity"}
                 <strong>
                   {attempt.activityType === "practice"
                     ? sectionNames[attempt.section ?? "VR"]

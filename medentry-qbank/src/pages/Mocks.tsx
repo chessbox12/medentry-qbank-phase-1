@@ -71,6 +71,13 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
     const attempt = prior(definition);
     return filter === 'all' || (filter === 'continue' && attempt && attempt.status !== 'submitted') || (filter === 'attempted' && attempt?.status === 'submitted') || (filter === 'unattempted' && !attempt);
   };
+  const launchNextFullMock = () => {
+    const definition = fixtureDefinitions[0];
+    if (!definition) return;
+    const active = data?.attempts.find((attempt) => attempt.definitionId === definition.id && attempt.status !== 'submitted');
+    if (active) navigate(`/attempt/${active.id}`);
+    else void start(definition);
+  };
 
   return <Shell><div className={`page-card mocks-page ${kind}`}>
     <h1>{kind === 'subtest' ? 'Subtest Mocks' : 'Full Mocks'}</h1>
@@ -79,7 +86,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
       <div className="mock-main"><h2>{sectionNames[section]}</h2><PerformancePanel /></div>
     </div> : <>
       <button className="how-link" onClick={() => setInstructionsOpen(true)}><Info size={14} />How to use mocks</button><PerformancePanel full />
-      <div className="launch-panel"><span className="launch-icon"><ArrowRight /></span><strong>Ready for more?</strong><button className="button primary" onClick={() => fixtureDefinitions[0] && start(fixtureDefinitions[0])}>LAUNCH NEXT MOCK (P1FD)</button></div>
+      <div className="launch-panel"><span className="launch-icon"><ArrowRight /></span><strong>Ready for more?</strong><button className="button primary" onClick={launchNextFullMock}>LAUNCH NEXT MOCK (P1FD)</button></div>
     </>}
     <div className={kind === 'subtest' ? 'mock-list offset' : 'mock-list'}>
       <div className="filter-tabs">{(['all', 'continue', 'attempted', 'unattempted'] as const).map((value) => <button key={value} className={filter === value ? 'selected' : ''} onClick={() => setFilter(value)}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div>

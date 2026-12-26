@@ -113,35 +113,54 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await page.getByRole('tab', { name: 'TIMED', exact: true }).click();
   await page.getByRole('button', { name: /4 mins, 0 seconds — 8 Questions/ }).click();
   await page.getByRole('button', { name: 'START PRACTICE' }).click();
-  await expect(page.getByText('Question 1', { exact: true })).toBeVisible();
+  await expect(page.locator('.exam-status')).toContainText('1 of 8');
   await page.setViewportSize({ width: 1000, height: 900 });
   await page.goto('/ucat/qbank/practice/subtest');
   await expect(page.locator('.incomplete-banner')).toContainText('You have 1 incomplete QBank practice attempt.');
   await expect.poll(async () => Math.round((await page.locator('.practice-heading').boundingBox())?.height ?? 0)).toBe(134);
   await page.getByRole('button', { name: 'CONTINUE' }).click();
-  await expect(page.getByText('Question 1', { exact: true })).toBeVisible();
+  await expect(page.locator('.exam-status')).toContainText('1 of 8');
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.getByRole('button', { name: 'My notes' }).click();
-  await page.getByPlaceholder('Add a note for this question').fill('Review the supporting sentence.');
-  await page.getByRole('button', { name: 'SAVE NOTE' }).click();
-  await page.reload();
-  await page.getByRole('button', { name: 'My notes' }).click();
-  await expect(page.getByPlaceholder('Add a note for this question')).toHaveValue('Review the supporting sentence.');
-  await page.getByRole('button', { name: 'Close notes' }).click();
-  await page.getByRole('button', { name: 'Report' }).click();
-  await expect(page.getByRole('dialog')).toContainText('No report has been sent');
+  await expectExamChrome(page);
+  await expect(page.locator('.exam-title')).toContainText('MedEntry QBank');
+  await expect(page.locator('.question-divider')).toHaveCount(1);
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.screenshot({ path: resolve(evidence, 'active-vr-1600.png'), fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const activeDivider = await page.locator('.question-divider').boundingBox();
+  const activeStimulus = await page.locator('.stimulus-pane').boundingBox();
+  expect(activeDivider).not.toBeNull();
+  expect(activeStimulus).not.toBeNull();
+  await page.mouse.move(activeDivider!.x + 4, activeDivider!.y + 120);
+  await page.mouse.down();
+  await page.mouse.move(700, activeDivider!.y + 120);
+  await page.mouse.up();
+  await expect.poll(async () => (await page.locator('.stimulus-pane').boundingBox())?.width ?? 0).toBeLessThan(activeStimulus!.width);
+  await page.getByRole('button', { name: 'Chat with Mai' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Mai is not connected');
   await page.getByRole('button', { name: 'CLOSE' }).click();
   await page.locator('.option-row', { hasText: 'A foundation pays part of the annual cost.' }).locator('input').check();
-  await page.getByRole('button', { name: 'Flag question' }).click();
-  await page.getByRole('button', { name: 'NEXT' }).click();
+  await page.getByRole('button', { name: 'Flag for review' }).click();
+  await page.getByRole('button', { name: /Next/i }).click();
   await page.reload();
-  await expect(page.getByText('Question 2', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'PREV' }).click();
+  await expect(page.locator('.exam-status')).toContainText('2 of 8');
+  await page.getByRole('button', { name: /Prev/i }).click();
   await expect(page.locator('.option-row', { hasText: 'A foundation pays part of the annual cost.' }).locator('input')).toBeChecked();
-  await page.getByRole('button', { name: 'NAVIGATOR' }).click();
+  await page.setViewportSize({ width: 768, height: 700 });
+  await expect(page.locator('.question-divider')).toBeHidden();
+  const mobilePanes = await page.locator('.question-layout').evaluate((element) => ({
+    columns: getComputedStyle(element).gridTemplateColumns,
+    width: element.getBoundingClientRect().width,
+  }));
+  expect(mobilePanes.columns.split(' ')).toHaveLength(1);
+  expect(Math.round(Number.parseFloat(mobilePanes.columns))).toBe(Math.round(mobilePanes.width));
+  await expectNoHorizontalOverflow(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.locator('.question-divider')).toBeVisible();
+  await page.getByRole('button', { name: /Navigator/i }).click();
   await page.locator('.navigator-grid button').nth(4).click();
   await expect(page.getByText(/Researchers studying urban heat/)).toBeVisible();
-  await page.getByRole('button', { name: 'FINISH' }).click();
+  await page.getByRole('button', { name: /Quit Question Bank/i }).click();
   await page.getByRole('button', { name: 'END REVIEW' }).click();
   await expect(page.getByText('You have 7 incomplete questions.')).toBeVisible();
   await page.locator('.modal').getByRole('button', { name: 'CANCEL' }).click();
@@ -206,8 +225,11 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await expect(page.getByRole('dialog')).toContainText('Mai is not connected');
   await page.getByRole('button', { name: 'CLOSE' }).click();
   await page.screenshot({ path: resolve(evidence, 'answer-review.png'), fullPage: true });
+  await page.setViewportSize({ width: 640, height: 800 });
+  await expectReviewWithinViewport(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await expectNoHorizontalOverflow(page);
+  await expectReviewWithinViewport(page);
   await page.locator('.review-icon-rail button').first().click();
   await expect(page).toHaveURL(/results/);
   await expectNoHorizontalOverflow(page);
@@ -219,23 +241,38 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await expectNoHorizontalOverflow(page);
 });
 
+test('Practice category and Retry Incorrect controls constrain the fixture query', async ({ page, request }) => {
+  await page.goto('/ucat/qbank/practice/subtest');
+  await expect(page.getByLabel('Power Up with AI (unavailable in Phase 1)')).toBeDisabled();
+  await page.locator('.switch-row', { hasText: 'Retry incorrect' }).click();
+  await expect(page.getByLabel('Retry incorrect')).toBeChecked();
+  await page.getByRole('button', { name: /Verbal Reasoning/ }).click();
+  await page.getByRole('button', { name: 'T/F/CT', exact: true }).click();
+  await page.getByRole('button', { name: 'START PRACTICE' }).click();
+  await expect(page.getByText('The programme had more than twice as many members after two years as it had when it began.')).toBeVisible();
+  const id = page.url().split('/').pop()!;
+  const attempt = await (await request.get(`http://127.0.0.1:4173/api/attempts/${id}`)).json();
+  expect(attempt.questionIds.VR).toEqual(['fx-vr-02', 'fx-vr-04', 'fx-vr-06', 'fx-vr-08']);
+  expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${id}`)).ok()).toBeTruthy();
+});
+
 test('DM supports two five-statement renderers, correction, partial completion and single choice', async ({ page }) => {
   await startPractice(page, 'Decision Making', 5, true);
   const first = page.locator('.statement-row').first();
   await first.getByText('Yes', { exact: true }).click();
   await first.getByText('No', { exact: true }).click();
   await page.locator('.statement-row').nth(1).getByText('Yes', { exact: true }).click();
-  await page.getByRole('button', { name: 'NAVIGATOR' }).click();
+  await page.getByRole('button', { name: /Navigator/i }).click();
   await expect(page.locator('.navigator-grid button').first()).toHaveClass(/incomplete/);
   await page.getByRole('button', { name: 'CANCEL' }).click();
-  await page.getByRole('button', { name: 'NEXT' }).click();
+  await page.getByRole('button', { name: /Next/i }).click();
   await page.locator('.option-row', { hasText: 'Ali, Bea, Chen, Dia' }).locator('input').check();
-  await page.getByRole('button', { name: 'PREV' }).click();
+  await page.getByRole('button', { name: /Prev/i }).click();
   await expect(first.locator('input').nth(1)).toBeChecked();
-  await page.getByRole('button', { name: 'NAVIGATOR' }).click();
+  await page.getByRole('button', { name: /Navigator/i }).click();
   await page.locator('.navigator-grid button').nth(4).click();
   await expect(page.locator('.statement-row')).toHaveCount(5);
-  await page.getByRole('button', { name: 'FINISH' }).click();
+  await page.getByRole('button', { name: /Quit Question Bank/i }).click();
   await page.getByRole('button', { name: 'END REVIEW' }).click();
   await page.getByRole('button', { name: 'SUBMIT' }).click();
   await page.getByRole('button', { name: 'REVIEW QUESTIONS' }).click();
@@ -244,18 +281,29 @@ test('DM supports two five-statement renderers, correction, partial completion a
   await expect(page.locator('.review-statement').last()).toContainText('54 bus users is fewer than 72 train users');
 });
 
-test('QR renders tables, percentage text, scrolling, calculator and untimed mode', async ({ page }) => {
+test('QR renders tables, percentage text, scrolling, calculator and untimed mode', async ({ page, request }) => {
   await startPractice(page, 'Quantitative Reasoning', 4, false);
   await expect(page.getByRole('table', { name: 'Journeys by transport mode (thousands)' })).toBeVisible();
+  await expect(page.locator('.question-layout')).not.toHaveClass(/split/);
+  await expect(page.locator('.question-divider')).toHaveCount(0);
+  await expectExamChrome(page);
   await page.getByRole('button', { name: 'Open calculator' }).click();
   for (const value of ['4', '4', '-', '3', '1', '=']) await page.locator('.calculator-grid button', { hasText: new RegExp(`^${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }).click();
   await expect(page.locator('.calculator-display')).toHaveText('13');
   await page.locator('.calculator header button').click();
-  await page.getByRole('button', { name: 'NEXT' }).click();
+  await page.getByRole('button', { name: /Next/i }).click();
   await expect(page.getByText(/reduced by 25%/)).toBeVisible();
+  await page.route('**/api/attempts/**', async (route) => {
+    if (route.request().method() === 'PATCH') await new Promise((resolveDelay) => setTimeout(resolveDelay, 600));
+    await route.continue();
+  });
   await page.locator('.option-row', { hasText: '$90' }).locator('input').check();
+  await page.waitForTimeout(1100);
   await finishOrdinary(page);
   await expect(page.getByText('1 / 4')).toBeVisible();
+  const resultId = page.url().split('/').pop()!;
+  const submitted = await (await request.get(`http://127.0.0.1:4173/api/attempts/${resultId}`)).json();
+  expect(submitted.elapsedSeconds).toBeGreaterThanOrEqual(1);
 });
 
 test('Subtest Mocks submit manually and expire once with stable identity', async ({ page, request }) => {
@@ -279,6 +327,11 @@ test('Full Mock locks all four sections, survives transition refresh, finalises 
   await page.locator('.mock-row', { hasText: 'Full Diagnostic Mock — Phase 1 Rehearsal' }).getByRole('button', { name: 'ATTEMPT', exact: true }).click();
   await expect(page).toHaveURL(/\/attempt\//);
   const id = page.url().split('/').pop()!;
+  await page.goto('/ucat/qbank/full-exam-mocks');
+  await page.getByRole('button', { name: 'LAUNCH NEXT MOCK (P1FD)' }).click();
+  await expect(page).toHaveURL(new RegExp(`/attempt/${id}$`));
+  const duplicateStart = await request.post('http://127.0.0.1:4173/api/attempts', { data: { activityType: 'full', definitionId: 'phase1-full-rehearsal' } });
+  expect((await duplicateStart.json()).id).toBe(id);
   await endFullSection(page, 'Verbal Reasoning');
   await page.reload();
   await expect(page.getByText('Your answers are locked. Refreshing or using Back will not reopen this section.')).toBeVisible();
@@ -290,7 +343,7 @@ test('Full Mock locks all four sections, survives transition refresh, finalises 
   await endFullSection(page, 'Quantitative Reasoning');
   await page.getByRole('button', { name: 'START NEXT SECTION' }).click();
   await page.locator('.option-row', { hasText: 'A very appropriate thing to do' }).locator('input').check();
-  await page.getByRole('button', { name: 'FINISH' }).click();
+  await page.getByRole('button', { name: /Quit Question Bank/i }).click();
   await page.getByRole('button', { name: 'END REVIEW' }).click();
   await expect(page.getByRole('heading', { name: 'Submit full mock?' })).toBeVisible();
   await page.getByRole('button', { name: 'SUBMIT' }).click();
@@ -347,23 +400,48 @@ async function startPractice(page: Page, section: string, count: number, timed: 
 }
 
 async function finishOrdinary(page: Page) {
-  await page.getByRole('button', { name: 'FINISH' }).click();
+  await page.getByRole('button', { name: /Quit Question Bank/i }).click();
   await page.getByRole('button', { name: 'END REVIEW' }).click();
   await page.getByRole('button', { name: 'SUBMIT' }).click();
   await expect(page).toHaveURL(/results/);
 }
 
 async function endFullSection(page: Page, currentSection: string) {
-  await page.getByRole('button', { name: 'FINISH' }).click();
+  await page.getByRole('button', { name: /Quit Question Bank/i }).click();
   await page.getByRole('button', { name: 'END REVIEW' }).click();
   await page.getByRole('button', { name: 'END SECTION' }).click();
   await expect(page.getByRole('heading', { name: currentSection })).toBeVisible();
   await expect(page.getByText('SECTION COMPLETE')).toBeVisible();
 }
 
+async function expectExamChrome(page: Page) {
+  for (const [selector, expected] of [['.exam-header', 52], ['.exam-toolbar', 35], ['.exam-footer', 35]] as const) {
+    await expect.poll(async () => Math.round((await page.locator(selector).boundingBox())?.height ?? 0)).toBe(expected);
+  }
+  const body = await page.locator('.exam-body').boundingBox();
+  expect(Math.round(body?.y ?? 0)).toBe(87);
+  expect(Math.round((page.viewportSize()?.height ?? 0) - (body?.y ?? 0) - (body?.height ?? 0))).toBe(35);
+}
+
 async function expectNoHorizontalOverflow(page: Page) {
   const overflow = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth));
   expect(overflow).toBeLessThanOrEqual(1);
+}
+
+async function expectReviewWithinViewport(page: Page) {
+  const metrics = await page.locator('.review-main').evaluate((main) => {
+    const parent = main.getBoundingClientRect();
+    const children = Array.from(main.children).map((child) => {
+      const box = child.getBoundingClientRect();
+      return { left: box.left, right: box.right };
+    });
+    return { parent: { left: parent.left, right: parent.right }, children, scrollWidth: main.scrollWidth, clientWidth: main.clientWidth };
+  });
+  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
+  for (const child of metrics.children) {
+    expect(child.left).toBeGreaterThanOrEqual(metrics.parent.left - 1);
+    expect(child.right).toBeLessThanOrEqual(metrics.parent.right + 1);
+  }
 }
 
 async function practiceCardBoxes(page: Page) {

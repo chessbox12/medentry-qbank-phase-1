@@ -14,7 +14,7 @@ test('GitHub Pages build completes and persists the Phase 1 Practice workflow', 
   await page.reload();
   await expect(page.locator('.option-row', { hasText: 'A foundation pays part of the annual cost.' }).locator('input')).toBeChecked();
 
-  await page.getByRole('button', { name: 'FINISH' }).click();
+  await page.getByRole('button', { name: /Quit Question Bank/i }).click();
   await page.getByRole('button', { name: 'END REVIEW' }).click();
   await page.getByRole('button', { name: 'SUBMIT' }).click();
   await expect(page.getByText('1 / 4')).toBeVisible();

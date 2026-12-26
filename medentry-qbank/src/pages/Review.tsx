@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Archive, BarChart3, Bell, BookOpen, Bookmark, Calculator, CalendarDays, ChevronLeft, ChevronRight, CircleHelp, Eye, Filter, Flag, GraduationCap, Home, Maximize2, MessageCircle, MessagesSquare, SlidersHorizontal, Users, Video } from 'lucide-react';
+import { Archive, BarChart3, Bell, BookOpen, Bookmark, Calculator, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Eye, Flag, GraduationCap, Home, Maximize2, MessageCircle, MessagesSquare, SlidersHorizontal, Users, Video } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
-import { Brand } from '../components/Brand';
 import { CalculatorPanel } from '../components/CalculatorPanel';
 import type { Attempt, ResponseValue, ReviewQuestion } from '../types';
 
-type ReviewFilter = 'all' | 'correct' | 'incorrect' | 'unanswered';
+type ReviewFilter = 'all' | 'correct' | 'partial' | 'incorrect' | 'unanswered';
 
 export function Review() {
   const { id, questionNumber } = useParams();
@@ -33,7 +32,7 @@ export function Review() {
   const filterCounts = review.reduce((counts, item) => {
     counts[reviewState(item, attempt?.responses[item.id])] += 1;
     return counts;
-  }, { correct: 0, incorrect: 0, unanswered: 0 });
+  }, { correct: 0, partial: 0, incorrect: 0, unanswered: 0 });
   const go = (next: number) => navigate(`/review/${id}/${Math.max(0, Math.min(review.length - 1, next)) + 1}`);
   const applyFilter = (value: ReviewFilter) => {
     setFilter(value);
@@ -54,9 +53,9 @@ export function Review() {
   };
   if (!attempt || !question) return <div className="center-message">Loading answer review…</div>;
   return <div className={`review-screen ${ucat ? 'review-ucat' : ''}`}>
-    <header className="review-topbar"><Brand compact /><div className="review-top-actions"><CircleHelp size={17} /><Bookmark size={17} /><Bell size={17} className="red-icon" /><div><span>Evaluation User</span><small>Student</small></div><ChevronRight size={13} /></div></header>
+    <header className="review-topbar"><div className="review-session-mark" aria-label="MedEntry session"><span><Clock3 size={16} /><i /></span><ChevronRight size={12} /></div><div className="review-top-actions"><CircleHelp size={17} /><Bookmark size={17} /><Bell size={17} className="red-icon" /><div><span>Evaluation User</span><small>Student</small></div><ChevronRight size={13} /></div></header>
     <aside className="review-icon-rail" aria-label="Compact navigation"><button aria-label="Back to results" onClick={() => navigate(`/results/${attempt.id}`)}><Home /></button><CalendarDays /><MessageCircle /><Video /><BookOpen /><Archive className="active" /><BarChart3 /><SlidersHorizontal /><MessagesSquare /><GraduationCap /><Users /></aside>
-    <main className="review-main"><div className="review-heading"><div><div className="breadcrumb">History / {attempt.activityType === 'practice' ? 'Practice Review' : 'Mock Review'} / <span>{attempt.label}</span></div><h1>{attempt.label} - {review.length} Questions</h1></div><div className="review-controls"><label className="toggle-control"><input type="checkbox" checked={ucat} onChange={(event) => setUcat(event.target.checked)} /><i />UCAT View</label><button onClick={() => setHideAnswers((value) => !value)}><Eye size={16} />{hideAnswers ? 'Show Answers' : 'Hide Answers'}</button><button className={filter !== 'all' ? 'active' : ''} onClick={() => setFilterOpen((value) => !value)}><Filter size={15} />Filters ({filter === 'all' ? 0 : 1})<ChevronRight size={13} /></button></div>{filterOpen && <div className="review-filter-popover"><strong>Question result</strong>{(['all', 'correct', 'incorrect', 'unanswered'] as ReviewFilter[]).map((value) => { const count = value === 'all' ? review.length : filterCounts[value]; return <button key={value} disabled={count === 0} className={filter === value ? 'selected' : ''} onClick={() => applyFilter(value)}><span>{value[0].toUpperCase() + value.slice(1)}</span><small>{count}</small></button>; })}</div>}</div>
+    <main className="review-main"><div className="review-heading"><div><div className="breadcrumb">History / {attempt.activityType === 'practice' ? 'Practice Review' : 'Mock Review'} / <span>{attempt.label}</span></div><h1>{attempt.label} - {review.length} Questions</h1></div><div className="review-controls"><label className="toggle-control"><input type="checkbox" checked={ucat} onChange={(event) => setUcat(event.target.checked)} /><i />UCAT View</label><button onClick={() => setHideAnswers((value) => !value)}><Eye size={16} />{hideAnswers ? 'Show Answers' : 'Hide Answers'}</button><button className={filter !== 'all' ? 'active' : ''} onClick={() => setFilterOpen((value) => !value)}>Filters ({filter === 'all' ? 0 : 1})<ChevronDown size={13} /></button></div>{filterOpen && <div className="review-filter-popover"><strong>Question result</strong>{(['all', 'correct', 'partial', 'incorrect', 'unanswered'] as ReviewFilter[]).map((value) => { const count = value === 'all' ? review.length : filterCounts[value]; return <button key={value} disabled={count === 0} className={filter === value ? 'selected' : ''} onClick={() => applyFilter(value)}><span>{value[0].toUpperCase() + value.slice(1)}</span><small>{count}</small></button>; })}</div>}</div>
       <div className="review-questionbar"><div><strong>Question {index + 1}</strong><button aria-label="Bookmark question" aria-pressed={Boolean(meta?.bookmarked)} className={meta?.bookmarked ? 'active' : ''} onClick={() => saveMeta({ bookmarked: !meta?.bookmarked })}><Bookmark size={17} /></button><button onClick={() => setCalculatorOpen(true)} aria-label="Open calculator"><Calculator size={17} /></button></div><div><button onClick={() => setNotesOpen((value) => !value)}>My Notes</button><span /> <button className="report-button" onClick={() => setReportOpen(true)}>Report</button><span /><Maximize2 size={16} /></div></div>
       <div className="review-content"><section className="review-stimulus" style={{ width: `${leftWidth}%` }}>{question.stimulus ? question.stimulus.split('\n').map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>) : question.table ? <ReviewTable question={question} /> : <div className="review-prompt-only"><Flag size={24} /><p>{question.category}</p></div>}</section><button className="review-divider" onPointerDown={drag} aria-label="Resize review columns">Ⅱ</button><section className="review-answer" style={{ width: `${100 - leftWidth}%` }}><h2>{question.prompt}</h2><AnswerReview question={question} response={response} hideAnswers={hideAnswers} />{!hideAnswers && <ReviewExplanation question={question} response={response} onAskMai={() => setMaiOpen(true)} />}<div className="review-metadata"><h3>Timing</h3><div><span>My Timing<strong>Unavailable</strong></span><span>Fixture Average<strong>Unavailable</strong></span></div><h3>Why do you think you made a mistake?</h3><select value={meta?.mistakeReason ?? ''} onChange={(event) => saveMeta({ mistakeReason: event.target.value })}><option value="">Select</option><option>Misread the question</option><option>Knowledge gap</option><option>Ran out of time</option><option>Calculation error</option></select></div></section></div>
       <footer className="review-pagination"><button disabled={filteredPosition <= 0} onClick={() => go(filteredIndexes[filteredPosition - 1])}><ChevronLeft size={15} /> PREV</button><div>{filteredIndexes.map((value) => <button key={value} className={value === index ? 'selected' : ''} onClick={() => go(value)}>{value + 1}</button>)}</div><button disabled={filteredPosition < 0 || filteredPosition === filteredIndexes.length - 1} onClick={() => go(filteredIndexes[filteredPosition + 1])}>NEXT <ChevronRight size={15} /></button></footer>
@@ -75,13 +74,13 @@ function AnswerReview({ question, response, hideAnswers }: { question: ReviewQue
     return <div className="review-statements">{question.statements.map((statement) => <div className="review-statement" key={statement.id}><strong>{statement.text}</strong><div>{['Yes', 'No'].map((value) => <span className={values[statement.id] === value ? 'chosen' : ''} key={value}><i />{value}{!hideAnswers && correct[statement.id] === value && <b>Correct Answer</b>}</span>)}</div>{!hideAnswers && <>{values[statement.id] ? <p className={values[statement.id] === correct[statement.id] ? 'correct-feedback' : 'incorrect-feedback'}>{values[statement.id] === correct[statement.id] ? 'You answered correctly' : `You selected ${values[statement.id]}`}</p> : <p className="incorrect-feedback">You did not answer this statement</p>}<h4>Explanation:</h4><p>{question.statementExplanations?.[statement.id]}</p></>}</div>)}</div>;
   }
   const correct = typeof question.correct === 'string' ? question.correct : '';
-  return <div className="review-options">{question.options?.map((option) => <div className={`review-option ${response === option.id ? 'chosen' : ''}`} key={option.id}><i /><span>{option.id}. {option.text}</span>{!hideAnswers && correct === option.id && <b>Correct Answer</b>}{!hideAnswers && question.polls && <em><small style={{ width: `${question.polls[option.id] ?? 0}%` }} />{question.polls[option.id] ?? 0}%</em>}</div>)}</div>;
+  return <div className="review-options">{question.options?.map((option) => <div className={`review-option ${response === option.id ? 'chosen' : ''}`} key={option.id}><i /><span className="review-option-copy"><span>{option.id}. {option.text}</span>{!hideAnswers && correct === option.id && <b>Correct Answer</b>}</span>{!hideAnswers && question.polls && <em><small style={{ width: `${question.polls[option.id] ?? 0}%` }} />{question.polls[option.id] ?? 0}%</em>}</div>)}</div>;
 }
 
 function ReviewExplanation({ question, response, onAskMai }: { question: ReviewQuestion; response?: ResponseValue; onAskMai: () => void }) {
   const correct = typeof question.correct === 'string' ? question.correct : null;
   const state = response === undefined ? 'You did not answer the question' : correct && response === correct ? 'You answered correctly' : 'Your answer was incorrect';
-  return <div className="explanation-block"><p className={state.includes('correctly') ? 'correct-feedback' : 'incorrect-feedback'}>{state}</p><div className="mai-card"><span>Need help with this question or solution?</span><button onClick={onAskMai}>ASK MAI</button></div><h3>Explain Answer</h3><p>{question.explanation}</p>{correct && <p>The correct answer is: <strong>{correct}</strong></p>}</div>;
+  return <div className="explanation-block"><p className={state.includes('correctly') ? 'correct-feedback' : 'incorrect-feedback'}>{state}</p><div className="mai-card"><div><span className="mai-avatar" aria-hidden="true">M</span><strong>Need help with this question or solution?</strong></div><button onClick={onAskMai}>ASK MAI</button></div><h3>Explain Answer</h3><p>{question.explanation}</p>{correct && <p>The correct answer is: <strong>{correct}</strong></p>}</div>;
 }
 
 function reviewState(question: ReviewQuestion | undefined, response: ResponseValue | undefined): Exclude<ReviewFilter, 'all'> {
@@ -89,7 +88,8 @@ function reviewState(question: ReviewQuestion | undefined, response: ResponseVal
   if (typeof question.correct === 'string') return response === question.correct ? 'correct' : 'incorrect';
   if (typeof response !== 'object') return 'incorrect';
   const correct = question.correct;
-  return Object.keys(correct).every((key) => response[key] === correct[key]) ? 'correct' : 'incorrect';
+  const hits = Object.keys(correct).filter((key) => response[key] === correct[key]).length;
+  return hits === Object.keys(correct).length ? 'correct' : hits ? 'partial' : 'incorrect';
 }
 
 function InfoModal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {

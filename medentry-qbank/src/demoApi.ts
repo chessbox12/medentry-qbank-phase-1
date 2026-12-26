@@ -14,6 +14,7 @@ const storageKey = 'medentry-qbank-phase1-attempts';
 type StartInput = {
   activityType: 'practice' | 'subtest' | 'full';
   section?: Section;
+  categories?: string[];
   questionCount?: number;
   mode?: 'timed' | 'untimed';
   definitionId?: string;
@@ -142,6 +143,15 @@ function historyAttempt(attempt: Attempt): Bootstrap['attempts'][number] {
 }
 
 function createAttempt(input: StartInput) {
+  if (input.activityType !== 'practice' && input.definitionId) {
+    const attempts = readAttempts();
+    const index = attempts.findIndex((attempt) => attempt.definitionId === input.definitionId && attempt.status !== 'submitted');
+    if (index >= 0) {
+      const current = expire(attempts[index]);
+      if (current !== attempts[index]) saveAttempt(attempts, index, current);
+      if (current.status !== 'submitted') return structuredClone(current);
+    }
+  }
   const now = new Date();
   const ids = emptyQuestionMap();
   let label: string;
@@ -151,9 +161,12 @@ function createAttempt(input: StartInput) {
 
   if (input.activityType === 'practice') {
     if (!section || !sections.includes(section)) throw new Error('Choose a valid subtest');
-    const available = input.retryQuestionIds?.length
+    const sectionQuestions = input.retryQuestionIds?.length
       ? input.retryQuestionIds.filter((id) => questionById(id)?.section === section)
       : questionIds(section);
+    const available = input.categories?.length
+      ? sectionQuestions.filter((id) => input.categories?.includes(questionById(id)?.category ?? ''))
+      : sectionQuestions;
     if (!available.length) throw new Error('No eligible Phase 1 fixture questions are available');
     const count = Math.max(1, Math.min(input.questionCount ?? available.length, available.length));
     ids[section] = available.slice(0, count);

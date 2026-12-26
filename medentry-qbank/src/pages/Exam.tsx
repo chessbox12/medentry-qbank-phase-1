@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Calculator as CalculatorIcon, ChevronLeft, ChevronRight, Flag, Grid3X3, LogOut, Maximize2, StickyNote, X } from 'lucide-react';
+import { Calculator as CalculatorIcon, ChevronLeft, ChevronRight, CircleHelp, Clock3, Flag, Grid3X3, LogOut, X } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { Brand } from '../components/Brand';
@@ -19,20 +19,21 @@ export function Exam() {
   const [navigatorOpen, setNavigatorOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [calculatorOpen, setCalculatorOpen] = useState(false);
-  const [notesOpen, setNotesOpen] = useState(false);
-  const [reportOpen, setReportOpen] = useState(false);
+  const [maiOpen, setMaiOpen] = useState(false);
   const [transitionBusy, setTransitionBusy] = useState(false);
   const [remaining, setRemaining] = useState(0);
   const [elapsed, setElapsed] = useState(0);
+  const elapsedRef = useRef(0);
   const autoRef = useRef(false);
-  const saveQueue = useRef<Promise<Attempt | void>>(Promise.resolve());
+  const saveQueue = useRef<Promise<void>>(Promise.resolve());
+  const saveFailed = useRef(false);
 
   const load = useCallback(async () => {
     if (!id) return;
     try {
       const value = await api.attempt(id);
       if (value.status === 'submitted') { navigate(`/results/${value.id}`, { replace: true }); return; }
-      setAttempt(value); setElapsed(value.elapsedSeconds);
+      setAttempt(value); setElapsed(value.elapsedSeconds); elapsedRef.current = value.elapsedSeconds;
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Attempt could not be loaded'); }
   }, [id, navigate]);
   useEffect(() => { void load(); }, [load]);
@@ -41,10 +42,19 @@ export function Exam() {
   const ids = useMemo(() => currentSection && attempt ? attempt.questionIds[currentSection] : [], [attempt, currentSection]);
   const currentId = ids[attempt?.currentIndex ?? 0];
   const question = attempt?.questions.find((item) => item.id === currentId);
+  const attemptId = attempt?.id;
+  const attemptMode = attempt?.mode;
+  const attemptStatus = attempt?.status;
 
   const completeSection = useCallback(async () => {
     if (!attempt) return;
     try {
+      await saveQueue.current;
+      if (saveFailed.current) throw new Error('An answer could not be saved. Reload the attempt and try again before submitting.');
+      await api.save(attempt.id, {
+        currentIndex: attempt.currentIndex,
+        elapsedSeconds: attempt.mode === 'untimed' ? elapsedRef.current : undefined,
+      });
       const value = attempt.activityType === 'full' ? await api.endSection(attempt.id) : await api.submit(attempt.id);
       await refresh();
       if (value.status === 'submitted') navigate(`/results/${value.id}`); else { setAttempt(value); setNavigatorOpen(false); setConfirmOpen(false); autoRef.current = false; }
@@ -52,11 +62,17 @@ export function Exam() {
   }, [attempt, navigate, refresh]);
 
   useEffect(() => {
-    if (!attempt || attempt.status !== 'active') return;
-    if (attempt.mode === 'untimed') {
-      const timer = window.setInterval(() => setElapsed((value) => value + 1), 1000);
-      return () => window.clearInterval(timer);
-    }
+    if (!attemptId || attemptStatus !== 'active' || attemptMode !== 'untimed') return;
+    const timer = window.setInterval(() => setElapsed((value) => {
+      const next = value + 1;
+      elapsedRef.current = next;
+      return next;
+    }), 1000);
+    return () => window.clearInterval(timer);
+  }, [attemptId, attemptMode, attemptStatus]);
+
+  useEffect(() => {
+    if (!attempt || attempt.status !== 'active' || attempt.mode !== 'timed') return;
     const update = () => {
       const value = Math.max(0, Math.ceil(((attempt.deadline ?? Date.now()) - Date.now()) / 1000));
       setRemaining(value);
@@ -67,10 +83,10 @@ export function Exam() {
   }, [attempt, completeSection]);
 
   useEffect(() => {
-    if (!attempt || attempt.mode !== 'untimed' || attempt.status !== 'active') return;
-    const timer = window.setInterval(() => { void api.save(attempt.id, { elapsedSeconds: elapsed }); }, 10000);
+    if (!attemptId || attemptMode !== 'untimed' || attemptStatus !== 'active') return;
+    const timer = window.setInterval(() => { void api.save(attemptId, { elapsedSeconds: elapsedRef.current }); }, 10000);
     return () => window.clearInterval(timer);
-  }, [attempt, elapsed]);
+  }, [attemptId, attemptMode, attemptStatus]);
 
   const saveResponse = (value: ResponseValue) => {
     if (!attempt || !question) return;
@@ -78,9 +94,15 @@ export function Exam() {
     const questionId = question.id;
     setAttempt((current) => current ? { ...current, responses: { ...current.responses, [questionId]: value } } : current);
     saveQueue.current = saveQueue.current
-      .then(() => api.save(attemptId, { response: { questionId, value } }))
-      .then((saved) => { setAttempt((current) => current ? { ...current, responses: saved.responses, updatedAt: saved.updatedAt } : current); return saved; })
-      .catch((cause) => { setError(cause instanceof Error ? cause.message : 'Answer was not saved'); });
+      .then(async () => {
+        try {
+          const saved = await api.save(attemptId, { response: { questionId, value } });
+          setAttempt((current) => current ? { ...current, responses: saved.responses, updatedAt: saved.updatedAt } : current);
+        } catch (cause) {
+          saveFailed.current = true;
+          setError(cause instanceof Error ? cause.message : 'Answer was not saved');
+        }
+      });
   };
   const move = async (index: number) => {
     if (!attempt) return;
@@ -101,6 +123,7 @@ export function Exam() {
       const value = await api.beginSection(attempt.id);
       setAttempt(value);
       setElapsed(value.elapsedSeconds);
+      elapsedRef.current = value.elapsedSeconds;
       autoRef.current = false;
       setError('');
     } catch (cause) {
@@ -121,23 +144,33 @@ export function Exam() {
   const isLastFullSection = attempt.activityType === 'full' && attempt.currentSection === sectionOrder.length - 1;
 
   return <div className="exam-screen">
-    <header className="exam-header"><div><strong>Question {attempt.currentIndex + 1}</strong><button className={attempt.flags.includes(question.id) ? 'active' : ''} onClick={toggleFlag} aria-label="Flag question"><Flag size={16} /></button><button onClick={() => setCalculatorOpen(true)} aria-label="Open calculator"><CalculatorIcon size={16} /></button></div><div className="exam-title">{attempt.label}</div><div><span className="exam-timer">{attempt.mode === 'timed' ? formatTime(remaining) : `Elapsed ${formatTime(elapsed)}`}</span><button aria-label="My notes" onClick={() => setNotesOpen(true)}><StickyNote size={16} /> My Notes</button><button className="report-button" onClick={() => setReportOpen(true)}>Report</button><Maximize2 size={16} /></div></header>
+    <header className="exam-header"><div className="exam-title">MedEntry QBank ({attempt.label}) - {ids.length} Questions - Evaluation User</div><div className="exam-status"><span className="exam-timer"><Clock3 size={17} />{attempt.mode === 'timed' ? `Time remaining ${formatTime(remaining)}` : `Time elapsed ${formatTime(elapsed)}`}</span><span><Grid3X3 size={17} />{attempt.currentIndex + 1} of {ids.length}</span></div></header>
+    <div className="exam-toolbar"><button onClick={() => setCalculatorOpen(true)} aria-label="Open calculator"><CalculatorIcon size={19} />Calculator</button><button className={attempt.flags.includes(question.id) ? 'active' : ''} onClick={toggleFlag} aria-label="Flag for review"><Flag size={19} />Flag for review</button></div>
     {error && <div className="save-error">{error}</div>}
     <main className="exam-body"><QuestionView question={question} response={attempt.responses[question.id]} onChange={saveResponse} /></main>
-    <footer className="exam-footer"><button disabled={attempt.currentIndex === 0} onClick={() => move(attempt.currentIndex - 1)}><ChevronLeft size={16} /> PREV</button><button className="navigator-button" onClick={() => setNavigatorOpen(true)}><Grid3X3 size={17} /> NAVIGATOR</button><div className="footer-position">{attempt.currentIndex + 1} of {ids.length}</div><button className="exit-button" onClick={() => setNavigatorOpen(true)}><LogOut size={15} /> FINISH</button><button disabled={attempt.currentIndex === ids.length - 1} onClick={() => move(attempt.currentIndex + 1)}>NEXT <ChevronRight size={16} /></button></footer>
+    <button className="exam-mai" aria-label="Chat with Mai" onClick={() => setMaiOpen(true)}><CircleHelp size={24} /></button>
+    <footer className="exam-footer"><button className="exit-button" onClick={() => setNavigatorOpen(true)}><LogOut size={18} />Quit Question Bank</button><div><button disabled={attempt.currentIndex === 0} onClick={() => move(attempt.currentIndex - 1)}><ChevronLeft size={18} />Prev</button><button className="navigator-button" onClick={() => setNavigatorOpen(true)}><Grid3X3 size={18} />Navigator</button><button disabled={attempt.currentIndex === ids.length - 1} onClick={() => move(attempt.currentIndex + 1)}>Next <ChevronRight size={18} /></button></div></footer>
     {navigatorOpen && <Navigator attempt={attempt} ids={ids} current={attempt.currentIndex} onJump={(index) => { void move(index); setNavigatorOpen(false); }} onClose={() => setNavigatorOpen(false)} onEnd={() => setConfirmOpen(true)} />}
     {confirmOpen && <div className="modal-backdrop"><div className="modal"><h2>{isLastFullSection ? 'Submit full mock?' : attempt.activityType === 'full' ? 'End this section?' : 'End review?'}</h2><p>You have {incomplete} incomplete {incomplete === 1 ? 'question' : 'questions'}. {isLastFullSection ? 'All sections will remain locked and the final result will be created once.' : attempt.activityType === 'full' ? 'This section will be locked and cannot be reopened.' : 'Submitting reveals answers and makes this result immutable.'}</p><div className="modal-actions"><button className="button outline" onClick={() => setConfirmOpen(false)}>CANCEL</button><button className="button primary" onClick={completeSection}>{isLastFullSection ? 'SUBMIT' : attempt.activityType === 'full' ? 'END SECTION' : 'SUBMIT'}</button></div></div></div>}
     {calculatorOpen && <CalculatorPanel onClose={() => setCalculatorOpen(false)} />}
-    {notesOpen && <AttemptNotesPanel attemptId={attempt.id} questionId={question.id} onClose={() => setNotesOpen(false)} />}
-    {reportOpen && <div className="modal-backdrop" role="dialog" aria-modal="true"><div className="modal"><h2>Report a question</h2><p>External reporting is unavailable in this isolated Phase 1 rehearsal. No report has been sent and your attempt is unchanged.</p><div className="modal-actions"><button className="button primary" onClick={() => setReportOpen(false)}>CLOSE</button></div></div></div>}
+    {maiOpen && <div className="modal-backdrop" role="dialog" aria-modal="true"><div className="modal"><h2>Chat with Mai</h2><p>Mai is not connected to this isolated Phase 1 evaluation build. Your attempt is unchanged.</p><div className="modal-actions"><button className="button primary" onClick={() => setMaiOpen(false)}>CLOSE</button></div></div></div>}
   </div>;
 }
 
 function QuestionView({ question, response, onChange }: { question: PublicQuestion; response?: ResponseValue; onChange: (value: ResponseValue) => void }) {
-  const split = Boolean(question.stimulus || question.table);
-  return <div className={`question-layout ${split ? 'split' : ''}`}>
-    {split && <section className="stimulus-pane">{question.stimulus && question.stimulus.split('\n').map((paragraph, index) => <p key={index}>{paragraph}</p>)}{question.table && <QuestionTable table={question.table} />}</section>}
-    <section className="answer-pane"><h2>{question.prompt}</h2>
+  const split = Boolean(question.stimulus);
+  const [leftWidth, setLeftWidth] = useState(60);
+  const startResize = (event: React.PointerEvent<HTMLButtonElement>) => {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const moveDivider = (pointer: PointerEvent) => setLeftWidth(Math.max(35, Math.min(75, (pointer.clientX / window.innerWidth) * 100)));
+    const stopResize = () => { window.removeEventListener('pointermove', moveDivider); window.removeEventListener('pointerup', stopResize); };
+    window.addEventListener('pointermove', moveDivider);
+    window.addEventListener('pointerup', stopResize);
+  };
+  return <div className={`question-layout ${split ? 'split' : ''}`} style={split ? { gridTemplateColumns: `${leftWidth}% 8px minmax(0, 1fr)` } : undefined}>
+    {split && <section className="stimulus-pane">{question.stimulus?.split('\n').map((paragraph, index) => <p key={index}>{paragraph}</p>)}</section>}
+    {split && <button className="question-divider" aria-label="Resize question panels" onPointerDown={startResize}>Ⅱ</button>}
+    <section className="answer-pane">{question.table && <QuestionTable table={question.table} />}<h2>{question.prompt}</h2>
       {question.renderer === 'yesno' && question.statements ? <div className="statement-list">{question.statements.map((statement, index) => {
         const values = typeof response === 'object' ? response : {};
         return <div className="statement-row" key={statement.id}><div><span>{index + 1}</span><strong>{statement.text}</strong></div><div className="yesno-options">{['Yes', 'No'].map((value) => <label key={value}><input type="radio" name={statement.id} checked={values[statement.id] === value} onChange={() => onChange({ ...values, [statement.id]: value })} /><i />{value}</label>)}</div></div>;
@@ -160,13 +193,6 @@ function isComplete(question: PublicQuestion | undefined, response: ResponseValu
   if (!question || response === undefined || response === '') return false;
   if (question.renderer === 'yesno') return typeof response === 'object' && question.statements?.every((statement) => response[statement.id]);
   return true;
-}
-
-function AttemptNotesPanel({ attemptId, questionId, onClose }: { attemptId: string; questionId: string; onClose: () => void }) {
-  const storageKey = `medentry-attempt-note:${attemptId}:${questionId}`;
-  const [note, setNote] = useState(() => localStorage.getItem(storageKey) ?? '');
-  const save = () => { localStorage.setItem(storageKey, note); onClose(); };
-  return <div className="notes-panel"><header><strong>My Notes · Question</strong><button onClick={onClose} aria-label="Close notes">×</button></header><textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add a note for this question" /><button className="button primary" onClick={save}>SAVE NOTE</button></div>;
 }
 
 function formatTime(total: number) {
