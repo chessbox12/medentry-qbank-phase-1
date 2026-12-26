@@ -1,7 +1,7 @@
 # Latest verification results
 
 Date: 26 Dec 2026  
-Commit under test: `a16f3a0`
+Commit under test: focus-containment worktree based on `f3b80cd`
 
 ## Complete local gate
 
@@ -37,12 +37,13 @@ New regression coverage in this cycle also proves:
 - Review children remain inside their clipped surface at 640 and 390 px;
 - UI and direct API duplicate Full Mock starts reuse the same active attempt.
 - forced Mock-start failure displays an alert, restores the button and succeeds on retry;
-- the named Question Navigator dialog closes with Escape and reopens normally.
+- the named Question Navigator dialog traps focus, wraps in both directions, closes with Escape and restores focus to its trigger;
+- the stacked finish confirmation receives initial focus and restores focus to the Navigator action when cancelled.
 
 ## CI and deployment
 
 - Workflow: `Deploy live preview`
-- Run: `51892401590`
+- Run: `51893284070`
 - Build/test job: passed
 - GitHub Pages deploy job: passed
 - Deployed geometry verification at 1280 × 720: passed

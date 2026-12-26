@@ -165,7 +165,7 @@
       "priority": "P3",
       "area": "accessibility",
       "title": "Give navigator and confirmation overlays dialog semantics and truthful control states",
-      "status": "in_progress",
+      "status": "verified",
       "owner": "root",
       "evidence": ["tests/e2e/qbank.spec.ts", "src/pages/Exam.tsx"],
       "acceptance": "Named dialogs support Escape, focus containment/restoration and every decorative control is exposed as unavailable rather than actionable."

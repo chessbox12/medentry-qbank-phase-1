@@ -145,6 +145,10 @@ export function Exam() {
     return () => window.removeEventListener('keydown', closeOverlay);
   }, [confirmOpen, maiOpen, navigatorOpen]);
 
+  useDialogFocus(navigatorOpen, '.navigator-overlay[role="dialog"]');
+  useDialogFocus(confirmOpen, '.modal-backdrop[aria-labelledby="finish-attempt-title"]');
+  useDialogFocus(maiOpen, '.modal-backdrop[aria-labelledby="mai-dialog-title"]');
+
   if (error && !attempt) return <div className="center-message"><h1>Attempt unavailable</h1><p>{error}</p><button className="button primary" onClick={() => navigate('/ucat/qbank/practice/subtest')}>RETURN TO QBANK</button></div>;
   if (!attempt) return <div className="center-message">Loading attempt…</div>;
   if (attempt.status === 'transition') {
@@ -165,8 +169,37 @@ export function Exam() {
     {navigatorOpen && <Navigator attempt={attempt} ids={ids} current={attempt.currentIndex} onJump={(index) => { void move(index); setNavigatorOpen(false); }} onClose={() => setNavigatorOpen(false)} onEnd={() => setConfirmOpen(true)} />}
     {confirmOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="finish-attempt-title"><div className="modal"><h2 id="finish-attempt-title">{isLastFullSection ? 'Submit full mock?' : attempt.activityType === 'full' ? 'End this section?' : 'End review?'}</h2><p>You have {incomplete} incomplete {incomplete === 1 ? 'question' : 'questions'}. {isLastFullSection ? 'All sections will remain locked and the final result will be created once.' : attempt.activityType === 'full' ? 'This section will be locked and cannot be reopened.' : 'Submitting reveals answers and makes this result immutable.'}</p><div className="modal-actions"><button className="button outline" onClick={() => setConfirmOpen(false)}>CANCEL</button><button className="button primary" onClick={completeSection}>{isLastFullSection ? 'SUBMIT' : attempt.activityType === 'full' ? 'END SECTION' : 'SUBMIT'}</button></div></div></div>}
     {calculatorOpen && <CalculatorPanel onClose={() => setCalculatorOpen(false)} />}
-    {maiOpen && <div className="modal-backdrop" role="dialog" aria-modal="true"><div className="modal"><h2>Chat with Mai</h2><p>Mai is not connected to this isolated Phase 1 evaluation build. Your attempt is unchanged.</p><div className="modal-actions"><button className="button primary" onClick={() => setMaiOpen(false)}>CLOSE</button></div></div></div>}
+    {maiOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="mai-dialog-title"><div className="modal"><h2 id="mai-dialog-title">Chat with Mai</h2><p>Mai is not connected to this isolated Phase 1 evaluation build. Your attempt is unchanged.</p><div className="modal-actions"><button className="button primary" onClick={() => setMaiOpen(false)}>CLOSE</button></div></div></div>}
   </div>;
+}
+
+function useDialogFocus(open: boolean, selector: string) {
+  const returnFocus = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const frame = window.requestAnimationFrame(() => {
+      const overlay = document.querySelector<HTMLElement>(selector);
+      overlay?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')?.focus();
+    });
+    const trapFocus = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return;
+      const overlay = document.querySelector<HTMLElement>(selector);
+      if (!overlay) return;
+      const focusable = Array.from(overlay.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')).filter((element) => element.offsetParent !== null);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable.at(-1)!;
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    window.addEventListener('keydown', trapFocus);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('keydown', trapFocus);
+      returnFocus.current?.focus();
+    };
+  }, [open, selector]);
 }
 
 function QuestionView({ question, response, onChange }: { question: PublicQuestion; response?: ResponseValue; onChange: (value: ResponseValue) => void }) {

@@ -5,10 +5,10 @@ Updated: 26 Dec 2026
 ## Current deployed checkpoint
 
 - Branch: `main`
-- Commit: `a16f3a0` — Rebuild active QBank workflows and integrity guards
+- Commit: `f3b80cd` — Add QBank failure recovery and dialog semantics
 - Repository: https://github.com/chessbox12/medentry-qbank-phase-1
 - Live site: https://chessbox12.github.io/medentry-qbank-phase-1/ucat/qbank/practice/subtest
-- GitHub Pages deployment run: `51892401590` — passed
+- GitHub Pages deployment run: `51893284070` — passed
 - Deployed route verified in-browser with four cards, disabled Phase 1 AI control, current CSS asset and zero horizontal overflow.
 
 ## Latest completed cycle
@@ -36,6 +36,7 @@ Updated: 26 Dec 2026
 - Added visible recovery paths for failed History, Results, Review and Mock requests; a forced 503 regression proves the launch control recovers without an unhandled rejection.
 - Added named dialog semantics and Escape dismissal for the active-question navigator/confirmation flow.
 - Converted QBank-adjacent shell and Review controls without implemented Phase 1 destinations into truthful disabled controls.
+- Added independent focus containment/restoration for the Navigator, finish confirmation and Mai dialogs; stacked cancellation returns focus to the Navigator action and closing Navigator returns focus to its original trigger.
 - Latest local gate: 2 unit, 10 server browser E2E and 1 static Pages E2E.
 
 ## Completed evaluation workstreams
@@ -48,9 +49,8 @@ Updated: 26 Dec 2026
 ## Immediate next actions
 
 1. Inspect remaining active DM/SJT and navigator/keyboard states against authorised reference evidence.
-2. Complete focus containment/restoration for the active-question dialogs.
-3. Regenerate matched-state Results/Review comparisons after deployment.
-4. Continue the next highest-evidence open item in `BUG_QUEUE.json`.
+2. Regenerate matched-state Results/Review comparisons after deployment.
+3. Continue the next highest-evidence open item in `BUG_QUEUE.json`.
 
 ## Safety state
 
