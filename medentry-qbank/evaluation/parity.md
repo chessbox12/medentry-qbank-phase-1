@@ -30,7 +30,7 @@ Reference was inspected through the approved profile without starting or changin
 | Timer expiry | Force a deadline into the past | Exactly one result is finalised | Subtest E2E expiry hook | matched |
 | Untimed elapsed mode | Start untimed QR | Elapsed timer with periodic persistence | QR E2E | matched |
 | Practice results | Submit | Attempt Details, grade, timing chart, performance and actions | Practice E2E and local evidence | matched |
-| Attempt Details | Review live completion | Date, time, subtest, grade, chart and performance bars | `/results/:id`; outcome chart and details E2E | partial |
+| Attempt Details | Review live completion | Date, time, subtest, grade, chart and performance bars | `/results/:id`; outcome chart/details E2E and [comparison](diffs/attempt-details-side-by-side.png) | partial |
 | Result grouping | Switch Question / Group by Unit | Per-question chart changes to unit summaries | Result grouping E2E | matched |
 | Per-question timing | Inspect timing chart and review metadata | Live product reports measured question timing | Honest unavailable state; actual outcome states shown instead of fabricated timing | blocked |
 | Answer review shell | Review Questions | Complete compact navigation rail, header controls, 61/39 split panes, draggable divider and pagination | `/review/:id/:question`; rail-count/interaction E2E and [comparison](diffs/answer-review-side-by-side.png) | partial |
@@ -65,16 +65,17 @@ Reference was inspected through the approved profile without starting or changin
 
 ## Visual comparison notes
 
-Equal-width 1440 px baseline comparisons are in `evaluation/diffs/`. Practice and mock metrics predate the latest catalog-density corrections and remain reproducible historical baselines. Answer Review was regenerated on 26 Dec 2026 from the current implementation at a matching 1440 × 900 viewport and an unanswered single-choice state:
+Equal-width 1440 px baseline comparisons are in `evaluation/diffs/`. Practice and mock metrics predate the latest catalog-density corrections and remain reproducible historical baselines. Attempt Details and Answer Review were regenerated on 26 Dec 2026 from the current implementation at matching 1440 × 900 states:
 
 | State | Mean absolute RGB difference | Pixels sampled above 20-level difference |
 | --- | ---: | ---: |
 | Practice | 4.21 | 5.84% |
 | Subtest Mocks | 3.88 | 5.58% |
 | Full Mocks | 7.59 | 8.34% |
+| Attempt Details | 6.43 | 11.39% |
 | Answer review | 15.90 | 12.17% |
 
-The current local screenshots reproduce the observed mock counts and catalog density; official cards stay disabled because their Phase 2 definitions are not present. Remaining mock differences are dynamic user progress, graph data, icon substitutions and the separately labelled rehearsal. The regenerated Answer Review matches the reference workspace, strip, content, divider and footer boundaries at the sampled pixels; its residual difference is dominated by intentionally synthetic fixture text, question count, avatar and answer length. Metrics mask the account-specific top-right identity region in both images and no content regions.
+The current local screenshots reproduce the observed mock counts and catalog density; official cards stay disabled because their Phase 2 definitions are not present. Remaining mock differences are dynamic user progress, graph data, icon substitutions and the separately labelled rehearsal. Attempt Details matches the 288/1120 px desktop surface and the 248 × 35 px view selector; its chart remains an honest fixture-outcome view because official per-question timing is unavailable. The regenerated Answer Review matches the reference workspace, strip, content, divider and footer boundaries at the sampled pixels; its residual difference is dominated by intentionally synthetic fixture text, question count, avatar and answer length. Metrics mask the account-specific top-right identity region in both images and no content regions.
 
 ## Verification summary
 

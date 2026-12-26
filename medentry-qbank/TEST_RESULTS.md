@@ -1,7 +1,7 @@
 # Latest verification results
 
 Date: 26 Dec 2026  
-Commit under test: Review-parity worktree based on `47128d1`
+Commit under test: Attempt-Details parity worktree based on `a1a717b`
 
 ## Complete local gate
 
@@ -41,6 +41,7 @@ New regression coverage in this cycle also proves:
 - the stacked finish confirmation receives initial focus and restores focus to the Navigator action when cancelled.
 - the 1440 × 900 Answer Review starts at the measured 61/39 split before drag interactions;
 - the Review question strip and pagination boundaries align with the retained reference pixels.
+- the 1440 × 900 Attempt Details surface is 1120 px wide at x=288 and its Question/Group selector is 248 × 35 px at the measured reference position.
 
 ## CI and deployment
 

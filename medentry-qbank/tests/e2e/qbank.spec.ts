@@ -200,7 +200,21 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await expect(page.getByRole('heading', { name: 'Performance by unit' })).toBeVisible();
   await expect(page.getByText(/Verbal Reasoning · Reading Comprehension/).first()).toBeVisible();
   await page.getByRole('button', { name: 'QUESTION', exact: true }).click();
-  await page.screenshot({ path: resolve(evidence, 'practice-results.png'), fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const matchedResultGeometry = await page.locator('.page-card.results-page').evaluate((result) => ({
+    x: result.getBoundingClientRect().x,
+    width: result.getBoundingClientRect().width,
+  }));
+  expect(matchedResultGeometry).toEqual({ x: 288, width: 1120 });
+  const resultSegmentGeometry = await page.locator('.result-segment').evaluate((segment) => ({
+    x: segment.getBoundingClientRect().x,
+    y: segment.getBoundingClientRect().y,
+    width: segment.getBoundingClientRect().width,
+    height: segment.getBoundingClientRect().height,
+  }));
+  expect(resultSegmentGeometry).toEqual({ x: 1135, y: 206, width: 248, height: 35 });
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: resolve(evidence, 'practice-results.png') });
   await page.getByRole('button', { name: 'REVIEW QUESTIONS' }).click();
   await expect(page.getByText('Correct Answer', { exact: true })).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'Compact navigation' }).locator('svg')).toHaveCount(11);

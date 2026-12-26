@@ -5,10 +5,10 @@ Updated: 26 Dec 2026
 ## Current deployed checkpoint
 
 - Branch: `main`
-- Commit: `47128d1` — Trap and restore QBank dialog focus
+- Commit: `a1a717b` — Match Review shell to reference geometry
 - Repository: https://github.com/chessbox12/medentry-qbank-phase-1
 - Live site: https://chessbox12.github.io/medentry-qbank-phase-1/ucat/qbank/practice/subtest
-- GitHub Pages deployment run: `51893752981` — passed
+- GitHub Pages deployment run: `51894708279` — passed
 - Deployed route verified in-browser with the current asset; the Navigator focus loop, Escape dismissal and trigger restoration all passed on GitHub Pages.
 
 ## Latest completed cycle
@@ -39,6 +39,7 @@ Updated: 26 Dec 2026
 - Added independent focus containment/restoration for the Navigator, finish confirmation and Mai dialogs; stacked cancellation returns focus to the Navigator action and closing Navigator returns focus to its original trigger.
 - Regenerated Answer Review at the reference 1440 × 900 viewport before divider interaction and added exact 61/39 geometry assertions.
 - Matched the reference Review workspace and question-strip colours plus the 40 px question strip, two-pixel footer rule and 54 px pagination row at sampled pixels; the visual difference fell from 18.81/29.50% to 15.90/12.17%.
+- Regenerated Attempt Details at the actual 1440 × 900 viewport after page entry, matched the 288 × 1120 shell surface and 248 × 35 view selector, and recorded a 6.43 mean RGB difference / 11.39% changed-pixel baseline.
 - Latest local gate: 2 unit, 10 server browser E2E and 1 static Pages E2E.
 
 ## Completed evaluation workstreams

@@ -30,7 +30,7 @@ h2 { font-size: 20px; line-height: 1.3; font-weight: 600; }
 .brand-mark { font-weight: 700; font-size: 17px; letter-spacing: -2px; }
 .brand-mark span { color: var(--red); }
 
-.app-shell { --side: 256px; display: grid; grid-template: 56px 1fr / var(--side) 1fr; min-height: 100vh; background: #e6e6e6; transition: grid-template-columns .2s; }
+.app-shell { --side: 256px; display: grid; grid-template: 56px 1fr / var(--side) 1fr; min-height: 100vh; background: #e5e5e5; transition: grid-template-columns .2s; }
 .app-shell.sidebar-collapsed { --side: 64px; }
 .topbar { grid-column: 1 / -1; grid-row: 1; background: #fff; height: 56px; display: flex; align-items: center; border-bottom: 1px solid #ececec; position: sticky; top: 0; z-index: 50; }
 .topbar-brand { width: var(--side); height: 56px; display: flex; align-items: center; padding: 0 12px; transition: width .2s; overflow: hidden; }
@@ -366,7 +366,11 @@ h2 { font-size: 20px; line-height: 1.3; font-weight: 600; }
 .attempt-summary strong { color: #222; font-weight: 500; }
 .retry-link { border: 0; background: #fff; color: var(--red); font-weight: 700; display: flex; gap: 9px; margin: 28px 0; cursor: pointer; }
 .result-detail { position: relative; padding-top: 60px; }
-.result-segment { position: absolute; right: 0; top: 0; }
+.result-segment { position: absolute; right: 1px; top: -2px; }
+.result-segment button { height: 35px; min-width: 0; }
+.result-segment button:first-child { width: 106px; }
+.result-segment button:last-child { width: 144px; }
+.result-segment button.selected { color: #222; }
 .outcome-chart-heading { height: 38px; display: flex; align-items: center; justify-content: space-between; color: #777; }
 .outcome-chart-heading strong { color: #222; }
 .timing-chart { height: 270px; border-left: 1px solid #ddd; border-bottom: 1px solid #ddd; display: flex; align-items: flex-end; gap: 8px; padding: 20px 10px 0; overflow: hidden; }

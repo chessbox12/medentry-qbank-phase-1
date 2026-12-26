@@ -47,6 +47,24 @@
     "mean_abs_difference": 7.59,
     "changed_sample_percent": 8.34
   },
+  "attempt-details": {
+    "reference": [
+      1440,
+      900
+    ],
+    "local": [
+      1440,
+      900
+    ],
+    "compared": [
+      1440,
+      900
+    ],
+    "mean_abs_difference": 6.43,
+    "changed_sample_percent": 11.39,
+    "regeneratedAt": "2026-12-26",
+    "comparisonState": "1440x900 submitted Verbal Reasoning practice result in Question view"
+  },
   "answer-review": {
     "reference": [
       1440,
