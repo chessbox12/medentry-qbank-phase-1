@@ -65,25 +65,25 @@ Reference was inspected through the approved profile without starting or changin
 
 ## Visual comparison notes
 
-Equal-width 1440 px baseline comparisons are in `evaluation/diffs/`. Those metrics predate the latest catalog-density and review-split corrections, so they are retained as the reproducible baseline rather than presented as final measurements:
+Equal-width 1440 px baseline comparisons are in `evaluation/diffs/`. Practice and mock metrics predate the latest catalog-density corrections and remain reproducible historical baselines. Answer Review was regenerated on 26 Dec 2026 from the current implementation at a matching 1440 × 900 viewport and an unanswered single-choice state:
 
 | State | Mean absolute RGB difference | Pixels sampled above 20-level difference |
 | --- | ---: | ---: |
 | Practice | 4.21 | 5.84% |
 | Subtest Mocks | 3.88 | 5.58% |
 | Full Mocks | 7.59 | 8.34% |
-| Answer review | 18.81 | 29.50% |
+| Answer review | 15.90 | 12.17% |
 
-The current local screenshots reproduce the observed mock counts and catalog density; official cards stay disabled because their Phase 2 definitions are not present. Remaining mock differences are dynamic user progress, graph data, icon substitutions and the separately labelled rehearsal. Answer-review difference is larger because the reference uses a long authorised review item while the local screen uses synthetic fixture text and different answer length. No masks were applied to local images; the retained live top-bar identity region was masked.
+The current local screenshots reproduce the observed mock counts and catalog density; official cards stay disabled because their Phase 2 definitions are not present. Remaining mock differences are dynamic user progress, graph data, icon substitutions and the separately labelled rehearsal. The regenerated Answer Review matches the reference workspace, strip, content, divider and footer boundaries at the sampled pixels; its residual difference is dominated by intentionally synthetic fixture text, question count, avatar and answer length. Metrics mask the account-specific top-right identity region in both images and no content regions.
 
 ## Verification summary
 
-- Browser E2E: **8 passed, 0 failed**.
+- Browser E2E: **10 passed, 0 failed**.
 - Static GitHub Pages E2E: **1 passed, 0 failed**.
 - Unit scoring: **2 passed, 0 failed**.
 - TypeScript: passed.
 - ESLint: passed.
 - Production build: passed.
-- Full `npm run test:all`: passed on 23 Dec 2026.
+- Full `npm run test:all`: passed on 26 Dec 2026.
 - Dependency audit: 0 known vulnerabilities.
 - Existing question databases: **not opened, imported, transformed or modified**.

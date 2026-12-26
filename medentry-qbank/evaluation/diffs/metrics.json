@@ -60,7 +60,14 @@
       1440,
       900
     ],
-    "mean_abs_difference": 18.81,
-    "changed_sample_percent": 29.5
+    "mean_abs_difference": 15.9,
+    "changed_sample_percent": 12.17,
+    "regeneratedAt": "2026-12-26",
+    "comparisonState": "1440x900 unanswered single-choice review with the initial 61/39 divider"
+  },
+  "method": {
+    "mean_abs_difference": "Mean absolute RGB-channel difference.",
+    "changed_sample_percent": "Percentage of pixels whose mean absolute RGB difference exceeds 20.",
+    "identityMask": "Both images are set to white at x=1120..1439, y=0..55 to exclude account-specific top-bar identity. No content regions are masked."
   }
 }

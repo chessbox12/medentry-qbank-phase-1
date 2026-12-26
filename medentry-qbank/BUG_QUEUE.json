@@ -126,8 +126,9 @@
       "priority": "P1",
       "area": "visual-regression",
       "title": "Regenerate visual baselines after responsive commit 2dcdb77",
-      "status": "open",
+      "status": "in_progress",
       "owner": "root",
+      "evidence": ["evaluation/diffs/answer-review-side-by-side.png", "tests/e2e/qbank.spec.ts"],
       "acceptance": "Reference/local screenshots use matching viewport/data state and current deployed code for every QBank route."
     },
     {

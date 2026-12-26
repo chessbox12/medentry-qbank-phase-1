@@ -1,7 +1,7 @@
 # Latest verification results
 
 Date: 26 Dec 2026  
-Commit under test: focus-containment worktree based on `f3b80cd`
+Commit under test: Review-parity worktree based on `47128d1`
 
 ## Complete local gate
 
@@ -39,11 +39,13 @@ New regression coverage in this cycle also proves:
 - forced Mock-start failure displays an alert, restores the button and succeeds on retry;
 - the named Question Navigator dialog traps focus, wraps in both directions, closes with Escape and restores focus to its trigger;
 - the stacked finish confirmation receives initial focus and restores focus to the Navigator action when cancelled.
+- the 1440 × 900 Answer Review starts at the measured 61/39 split before drag interactions;
+- the Review question strip and pagination boundaries align with the retained reference pixels.
 
 ## CI and deployment
 
 - Workflow: `Deploy live preview`
-- Run: `51893284070`
+- Run: `51893752981`
 - Build/test job: passed
 - GitHub Pages deploy job: passed
 - Deployed geometry verification at 1280 × 720: passed

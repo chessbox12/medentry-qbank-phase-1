@@ -204,6 +204,26 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await page.getByRole('button', { name: 'REVIEW QUESTIONS' }).click();
   await expect(page.getByText('Correct Answer', { exact: true })).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'Compact navigation' }).locator('svg')).toHaveCount(11);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator('.review-pagination > div').getByRole('button', { name: '3', exact: true }).click();
+  await expect(page.getByText('You did not answer the question')).toBeVisible();
+  const matchedReviewGeometry = await page.locator('.review-main').evaluate((main) => {
+    const content = main.querySelector<HTMLElement>('.review-content')!;
+    const stimulus = main.querySelector<HTMLElement>('.review-stimulus')!;
+    return {
+      mainX: main.getBoundingClientRect().x,
+      mainWidth: main.getBoundingClientRect().width,
+      splitRatio: stimulus.getBoundingClientRect().width / content.getBoundingClientRect().width,
+    };
+  });
+  expect(matchedReviewGeometry.mainX).toBe(80);
+  expect(matchedReviewGeometry.mainWidth).toBeGreaterThan(1300);
+  expect(matchedReviewGeometry.splitRatio).toBeGreaterThan(0.6);
+  expect(matchedReviewGeometry.splitRatio).toBeLessThan(0.62);
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: resolve(evidence, 'answer-review.png'), fullPage: true });
+  await page.locator('.review-pagination > div').getByRole('button', { name: '1', exact: true }).click();
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator('.toggle-control', { hasText: 'UCAT View' }).click();
   await expect(page.getByLabel('UCAT View')).toBeChecked();
   await expect(page.locator('.review-heading')).toBeVisible();
@@ -250,7 +270,6 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await page.getByRole('button', { name: 'ASK MAI' }).click();
   await expect(page.getByRole('dialog')).toContainText('Mai is not connected');
   await page.getByRole('button', { name: 'CLOSE' }).click();
-  await page.screenshot({ path: resolve(evidence, 'answer-review.png'), fullPage: true });
   await page.setViewportSize({ width: 640, height: 800 });
   await expectReviewWithinViewport(page);
   await page.setViewportSize({ width: 390, height: 844 });
