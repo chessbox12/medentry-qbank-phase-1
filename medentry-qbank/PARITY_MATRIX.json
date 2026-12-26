@@ -570,7 +570,7 @@
     }
   ],
   "latestVerification": {
-    "browserE2E": { "passed": 9, "failed": 0 },
+    "browserE2E": { "passed": 10, "failed": 0 },
     "staticPagesE2E": { "passed": 1, "failed": 0 },
     "unitTests": { "passed": 2, "failed": 0 },
     "typecheck": "passed",

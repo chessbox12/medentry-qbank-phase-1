@@ -58,6 +58,20 @@ test('shell and all four QBank destinations render at desktop and mobile sizes',
   }
 });
 
+test('Mock launch failures recover without an unhandled rejection', async ({ page, request }) => {
+  await page.goto('/ucat/qbank/subtest-mocks');
+  await page.route('**/api/attempts', async (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Temporary start failure' }) }));
+  const attemptButton = page.getByRole('button', { name: 'ATTEMPT', exact: true }).last();
+  await attemptButton.click();
+  await expect(page.getByRole('alert')).toHaveText('Temporary start failure');
+  await expect(attemptButton).toBeEnabled();
+  await page.unroute('**/api/attempts');
+  await attemptButton.click();
+  await expect(page).toHaveURL(/\/attempt\//);
+  const id = page.url().split('/').pop()!;
+  expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${id}`)).ok()).toBeTruthy();
+});
+
 test('Practice reflows at the live MedEntry breakpoints without a refresh', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto('/ucat/qbank/practice/subtest');
@@ -157,6 +171,10 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await expectNoHorizontalOverflow(page);
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(page.locator('.question-divider')).toBeVisible();
+  await page.getByRole('button', { name: /Navigator/i }).click();
+  await expect(page.getByRole('dialog', { name: 'Question Navigator' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Question Navigator' })).toBeHidden();
   await page.getByRole('button', { name: /Navigator/i }).click();
   await page.locator('.navigator-grid button').nth(4).click();
   await expect(page.getByText(/Researchers studying urban heat/)).toBeVisible();

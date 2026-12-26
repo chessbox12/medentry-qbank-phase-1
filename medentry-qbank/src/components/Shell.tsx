@@ -16,7 +16,7 @@ const bottom = [
 
 function StaticItem({ item, tag }: { item: readonly [React.ComponentType<{ size?: number }>, string]; tag?: string }) {
   const [Icon, label] = item;
-  return <button className="nav-static" type="button"><Icon size={16} /><span>{label}</span>{tag && <small>{tag}</small>}{['Live Teaching', 'Analytics', 'Interviews', 'University Admissions'].includes(label) && <ChevronDown size={12} className="nav-chevron" />}</button>;
+  return <button className="nav-static" type="button" disabled aria-label={`${label} unavailable in this QBank evaluation`}><Icon size={16} /><span>{label}</span>{tag && <small>{tag}</small>}{['Live Teaching', 'Analytics', 'Interviews', 'University Admissions'].includes(label) && <ChevronDown size={12} className="nav-chevron" />}</button>;
 }
 
 export function Shell({ children }: { children: React.ReactNode }) {

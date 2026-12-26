@@ -13,7 +13,7 @@ Command: `npm run test:all`
 | ESLint | passed |
 | Unit scoring | 2 passed, 0 failed |
 | Production build | passed |
-| Server browser E2E | 9 passed, 0 failed |
+| Server browser E2E | 10 passed, 0 failed |
 | Static GitHub Pages E2E | 1 passed, 0 failed |
 
 The server E2E suite covers:
@@ -36,6 +36,8 @@ New regression coverage in this cycle also proves:
 - Category and Retry Incorrect constrain the generated attempt IDs;
 - Review children remain inside their clipped surface at 640 and 390 px;
 - UI and direct API duplicate Full Mock starts reuse the same active attempt.
+- forced Mock-start failure displays an alert, restores the button and succeeds on retry;
+- the named Question Navigator dialog closes with Escape and reopens normally.
 
 ## CI and deployment
 

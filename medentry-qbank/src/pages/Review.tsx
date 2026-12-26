@@ -20,8 +20,13 @@ export function Review() {
   const [reportOpen, setReportOpen] = useState(false);
   const [maiOpen, setMaiOpen] = useState(false);
   const [leftWidth, setLeftWidth] = useState(61);
+  const [error, setError] = useState('');
   const index = Math.max(0, Number(questionNumber || '1') - 1);
-  const load = useCallback(async () => { if (id) setAttempt(await api.attempt(id)); }, [id]);
+  const load = useCallback(async () => {
+    if (!id) return;
+    try { setError(''); setAttempt(await api.attempt(id)); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Answer review could not be loaded.'); }
+  }, [id]);
   useEffect(() => { void load(); }, [load]);
   const review = attempt?.review ?? [];
   const question = review[index];
@@ -43,7 +48,8 @@ export function Review() {
   };
   const saveMeta = async (values: { note?: string; bookmarked?: boolean; mistakeReason?: string }) => {
     if (!attempt || !question) return;
-    setAttempt(await api.save(attempt.id, { reviewMeta: { questionId: question.id, ...values } }));
+    try { setError(''); setAttempt(await api.save(attempt.id, { reviewMeta: { questionId: question.id, ...values } })); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Review changes could not be saved.'); }
   };
   const drag = (event: React.PointerEvent) => {
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -51,12 +57,13 @@ export function Review() {
     const end = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', end);
   };
-  if (!attempt || !question) return <div className="center-message">Loading answer review…</div>;
+  if (!attempt || !question) return <div className="center-message">{error || 'Loading answer review…'}</div>;
   return <div className={`review-screen ${ucat ? 'review-ucat' : ''}`}>
     <header className="review-topbar"><div className="review-session-mark" aria-label="MedEntry session"><span><Clock3 size={16} /><i /></span><ChevronRight size={12} /></div><div className="review-top-actions"><CircleHelp size={17} /><Bookmark size={17} /><Bell size={17} className="red-icon" /><div><span>Evaluation User</span><small>Student</small></div><ChevronRight size={13} /></div></header>
-    <aside className="review-icon-rail" aria-label="Compact navigation"><button aria-label="Back to results" onClick={() => navigate(`/results/${attempt.id}`)}><Home /></button><CalendarDays /><MessageCircle /><Video /><BookOpen /><Archive className="active" /><BarChart3 /><SlidersHorizontal /><MessagesSquare /><GraduationCap /><Users /></aside>
+    <aside className="review-icon-rail" aria-label="Compact navigation"><button aria-label="Back to results" onClick={() => navigate(`/results/${attempt.id}`)}><Home /></button><button disabled aria-label="Calendar unavailable in review"><CalendarDays /></button><button disabled aria-label="Chat unavailable in review"><MessageCircle /></button><button disabled aria-label="Teaching unavailable in review"><Video /></button><button disabled aria-label="Learn unavailable in review"><BookOpen /></button><button disabled aria-label="QBank review selected"><Archive className="active" /></button><button disabled aria-label="Analytics unavailable in review"><BarChart3 /></button><button disabled aria-label="Skill trainers unavailable in review"><SlidersHorizontal /></button><button disabled aria-label="Interviews unavailable in review"><MessagesSquare /></button><button disabled aria-label="University admissions unavailable in review"><GraduationCap /></button><button disabled aria-label="Community unavailable in review"><Users /></button></aside>
+    {error && <div className="save-error" role="alert">{error}</div>}
     <main className="review-main"><div className="review-heading"><div><div className="breadcrumb">History / {attempt.activityType === 'practice' ? 'Practice Review' : 'Mock Review'} / <span>{attempt.label}</span></div><h1>{attempt.label} - {review.length} Questions</h1></div><div className="review-controls"><label className="toggle-control"><input type="checkbox" checked={ucat} onChange={(event) => setUcat(event.target.checked)} /><i />UCAT View</label><button onClick={() => setHideAnswers((value) => !value)}><Eye size={16} />{hideAnswers ? 'Show Answers' : 'Hide Answers'}</button><button className={filter !== 'all' ? 'active' : ''} onClick={() => setFilterOpen((value) => !value)}>Filters ({filter === 'all' ? 0 : 1})<ChevronDown size={13} /></button></div>{filterOpen && <div className="review-filter-popover"><strong>Question result</strong>{(['all', 'correct', 'partial', 'incorrect', 'unanswered'] as ReviewFilter[]).map((value) => { const count = value === 'all' ? review.length : filterCounts[value]; return <button key={value} disabled={count === 0} className={filter === value ? 'selected' : ''} onClick={() => applyFilter(value)}><span>{value[0].toUpperCase() + value.slice(1)}</span><small>{count}</small></button>; })}</div>}</div>
-      <div className="review-questionbar"><div><strong>Question {index + 1}</strong><button aria-label="Bookmark question" aria-pressed={Boolean(meta?.bookmarked)} className={meta?.bookmarked ? 'active' : ''} onClick={() => saveMeta({ bookmarked: !meta?.bookmarked })}><Bookmark size={17} /></button><button onClick={() => setCalculatorOpen(true)} aria-label="Open calculator"><Calculator size={17} /></button></div><div><button onClick={() => setNotesOpen((value) => !value)}>My Notes</button><span /> <button className="report-button" onClick={() => setReportOpen(true)}>Report</button><span /><Maximize2 size={16} /></div></div>
+      <div className="review-questionbar"><div><strong>Question {index + 1}</strong><button aria-label="Bookmark question" aria-pressed={Boolean(meta?.bookmarked)} className={meta?.bookmarked ? 'active' : ''} onClick={() => saveMeta({ bookmarked: !meta?.bookmarked })}><Bookmark size={17} /></button><button onClick={() => setCalculatorOpen(true)} aria-label="Open calculator"><Calculator size={17} /></button></div><div><button onClick={() => setNotesOpen((value) => !value)}>My Notes</button><span /> <button className="report-button" onClick={() => setReportOpen(true)}>Report</button><span /><button disabled aria-label="Fullscreen unavailable in Phase 1"><Maximize2 size={16} /></button></div></div>
       <div className="review-content"><section className="review-stimulus" style={{ width: `${leftWidth}%` }}>{question.stimulus ? question.stimulus.split('\n').map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>) : question.table ? <ReviewTable question={question} /> : <div className="review-prompt-only"><Flag size={24} /><p>{question.category}</p></div>}</section><button className="review-divider" onPointerDown={drag} aria-label="Resize review columns">Ⅱ</button><section className="review-answer" style={{ width: `${100 - leftWidth}%` }}><h2>{question.prompt}</h2><AnswerReview question={question} response={response} hideAnswers={hideAnswers} />{!hideAnswers && <ReviewExplanation question={question} response={response} onAskMai={() => setMaiOpen(true)} />}<div className="review-metadata"><h3>Timing</h3><div><span>My Timing<strong>Unavailable</strong></span><span>Fixture Average<strong>Unavailable</strong></span></div><h3>Why do you think you made a mistake?</h3><select value={meta?.mistakeReason ?? ''} onChange={(event) => saveMeta({ mistakeReason: event.target.value })}><option value="">Select</option><option>Misread the question</option><option>Knowledge gap</option><option>Ran out of time</option><option>Calculation error</option></select></div></section></div>
       <footer className="review-pagination"><button disabled={filteredPosition <= 0} onClick={() => go(filteredIndexes[filteredPosition - 1])}><ChevronLeft size={15} /> PREV</button><div>{filteredIndexes.map((value) => <button key={value} className={value === index ? 'selected' : ''} onClick={() => go(value)}>{value + 1}</button>)}</div><button disabled={filteredPosition < 0 || filteredPosition === filteredIndexes.length - 1} onClick={() => go(filteredIndexes[filteredPosition + 1])}>NEXT <ChevronRight size={15} /></button></footer>
     </main>

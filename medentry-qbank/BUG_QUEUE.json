@@ -149,6 +149,26 @@
       "owner": "phase-2",
       "blocker": "GitHub Pages has no server runtime; the current static adapter contains only disposable Phase 1 fixtures. Real bank content must use the existing server API or another protected backend.",
       "acceptance": "Production bundles contain no correct answers or explanations and scoring is performed by the protected API."
+    },
+    {
+      "id": "P2-RECOVERY-001",
+      "priority": "P2",
+      "area": "failure-recovery",
+      "title": "Surface API failures without unhandled rejections or stuck controls",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/e2e/qbank.spec.ts#Mock launch failures recover without an unhandled rejection"],
+      "acceptance": "History, Results, Review and Mock mutations catch failures, show an alert and restore usable controls."
+    },
+    {
+      "id": "P3-A11Y-001",
+      "priority": "P3",
+      "area": "accessibility",
+      "title": "Give navigator and confirmation overlays dialog semantics and truthful control states",
+      "status": "in_progress",
+      "owner": "root",
+      "evidence": ["tests/e2e/qbank.spec.ts", "src/pages/Exam.tsx"],
+      "acceptance": "Named dialogs support Escape, focus containment/restoration and every decorative control is exposed as unavailable rather than actionable."
     }
   ]
 }

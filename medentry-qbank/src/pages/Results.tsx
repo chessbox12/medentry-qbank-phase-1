@@ -12,6 +12,7 @@ export function Results() {
   const { refresh } = useAppState();
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [error, setError] = useState("");
+  const [retryBusy, setRetryBusy] = useState(false);
   const [view, setView] = useState<"question" | "unit">("question");
   const load = useCallback(async () => {
     if (!id) return;
@@ -31,9 +32,14 @@ export function Results() {
   }, [load]);
   const retry = async () => {
     if (!attempt) return;
-    const next = await api.retry(attempt.id);
-    await refresh();
-    navigate(`/attempt/${next.id}`);
+    setRetryBusy(true); setError("");
+    try {
+      const next = await api.retry(attempt.id);
+      await refresh();
+      navigate(`/attempt/${next.id}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Incorrect questions could not be retried.");
+    } finally { setRetryBusy(false); }
   };
   if (!attempt)
     return <div className="center-message">{error || "Loading result…"}</div>;
@@ -53,6 +59,7 @@ export function Results() {
   return (
     <Shell>
       <div className="page-card results-page">
+        {error && <p className="error-text" role="alert">{error}</p>}
         <div className="breadcrumb">History / {attempt.label}</div>
         <h1>{attempt.label}</h1>
         <div className="results-layout">
@@ -111,7 +118,7 @@ export function Results() {
             </div>
             {attempt.activityType !== "full" &&
               score.incorrect + score.unanswered > 0 && (
-                <button className="retry-link" onClick={retry}>
+                <button className="retry-link" disabled={retryBusy} onClick={retry}>
                   <RotateCcw size={17} />
                   Retry Incorrect Questions
                 </button>

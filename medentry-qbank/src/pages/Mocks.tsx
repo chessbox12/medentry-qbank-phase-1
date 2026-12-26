@@ -58,12 +58,15 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   const [filter, setFilter] = useState<'all' | 'continue' | 'attempted' | 'unattempted'>('all');
   const [busy, setBusy] = useState('');
   const [instructionsOpen, setInstructionsOpen] = useState(false);
+  const [actionError, setActionError] = useState('');
   const fixtureDefinitions = useMemo(() => data?.definitions.filter((definition) => definition.type === kind && definition.available && (kind === 'full' || definition.section === section)) ?? [], [data, kind, section]);
   const definitions = useMemo(() => [...catalogDefinitions(kind, section), ...fixtureDefinitions], [fixtureDefinitions, kind, section]);
   const start = async (definition: Definition) => {
     if (!definition.available) return;
     setBusy(definition.id);
+    setActionError('');
     try { const attempt = await api.start({ activityType: kind, definitionId: definition.id }); await refresh(); navigate(`/attempt/${attempt.id}`); }
+    catch (cause) { setActionError(cause instanceof Error ? cause.message : 'The mock could not be started.'); }
     finally { setBusy(''); }
   };
   const prior = (definition: Definition) => data?.attempts.find((attempt) => attempt.definitionId === definition.id);
@@ -81,6 +84,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
 
   return <Shell><div className={`page-card mocks-page ${kind}`}>
     <h1>{kind === 'subtest' ? 'Subtest Mocks' : 'Full Mocks'}</h1>
+    {actionError && <p className="error-text" role="alert">{actionError}</p>}
     {kind === 'subtest' ? <div className="mocks-layout">
       <aside className="mock-section-rail">{(['VR', 'DM', 'QR', 'SJT'] as Section[]).map((value) => <button key={value} className={section === value ? 'selected' : ''} onClick={() => setSection(value)}><SectionIcon section={value} size={17} /><span>{sectionNames[value]}<small>{data?.attempts.filter((a) => a.activityType === 'subtest' && a.section === value && a.status === 'submitted').length ?? 0}/{subtestTotals[value]}</small></span></button>)}</aside>
       <div className="mock-main"><h2>{sectionNames[section]}</h2><PerformancePanel /></div>

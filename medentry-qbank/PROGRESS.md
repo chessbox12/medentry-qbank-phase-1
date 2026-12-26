@@ -33,6 +33,10 @@ Updated: 26 Dec 2026
 - Fixed clipped Review regions at 640/390 px and aligned the compact session mark, filter control, correct-answer badge placement and Mai help card more closely with the retained reference.
 - Added partial-answer Review filtering and corrected the Results label from Activity to Subtest for Practice.
 - Full local gate now passes: 2 unit, 9 server browser E2E and 1 static Pages E2E.
+- Added visible recovery paths for failed History, Results, Review and Mock requests; a forced 503 regression proves the launch control recovers without an unhandled rejection.
+- Added named dialog semantics and Escape dismissal for the active-question navigator/confirmation flow.
+- Converted QBank-adjacent shell and Review controls without implemented Phase 1 destinations into truthful disabled controls.
+- Latest local gate: 2 unit, 10 server browser E2E and 1 static Pages E2E.
 
 ## Completed evaluation workstreams
 
@@ -44,7 +48,7 @@ Updated: 26 Dec 2026
 ## Immediate next actions
 
 1. Inspect remaining active DM/SJT and navigator/keyboard states against authorised reference evidence.
-2. Add visible error/recovery handling to the remaining History, Results, Mock and Review API mutations.
+2. Complete focus containment/restoration for the active-question dialogs.
 3. Regenerate matched-state Results/Review comparisons after deployment.
 4. Continue the next highest-evidence open item in `BUG_QUEUE.json`.
 
