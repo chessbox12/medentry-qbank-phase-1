@@ -1,5 +1,13 @@
 # Question-interface worker checkpoint
 
+## 29 Dec 2026 — Active exam recovery
+
+- Failed answers, flags, position changes and clock updates can be retried during the current visit. Newer values supersede failed writes for the same field. Retries preserve the original mutation time and set flags to the desired state, so a lost acknowledgement cannot invert the flag.
+- Quit, Submit and switching to untimed mode wait for pending writes and retry failures before proceeding. Failed initial loads offer a retry. A late response from an earlier visit cannot redirect the current visit or overwrite its save status.
+- Final Next opens the existing navigator in local mock rehearsals. Official final-question transitions and live visual parity remain unverified. No official attempt was started.
+- Added five synthetic browser cases and extended the save-error test. TypeScript checks for app and node and focused ESLint passed. Playwright listed 22 question tests. Browser execution and regression remain with the integrator.
+- Recovery relies on the shared absolute flag save parameter. Failed requests awaiting retry are held in memory and may be lost on forced reload or tab closure.
+
 Updated: 27 Dec 2026 — parallel continuation
 
 ## Selected item

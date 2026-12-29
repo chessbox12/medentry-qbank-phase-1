@@ -2,6 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests/e2e',
+  globalSetup: './tests/e2e/check-server.ts',
   fullyParallel: false,
   workers: 1,
   // Keep one bounded retry for transient browser/context teardown stalls on
@@ -19,8 +20,19 @@ export default defineConfig({
   },
   projects: [{ name: 'desktop-chrome', use: { channel: 'chrome', viewport: { width: 1440, height: 900 } } }],
   webServer: {
-    command: "NODE_ENV=test MEDENTRY_DB_PATH='./data/e2e.sqlite' npm run dev",
-    url: 'http://127.0.0.1:4173/api/health',
+    command: 'npm run dev',
+    env: {
+      NODE_ENV: 'test',
+      GITHUB_PAGES: 'false',
+      VITE_STATIC_DEMO: 'false',
+      PORT: '4173',
+      MEDENTRY_DB_PATH: './data/e2e.sqlite',
+      MEDENTRY_IMPORTED_BANK_FILES: '',
+      MEDENTRY_TRUSTED_BUNDLE_DIGESTS: '',
+      MEDENTRY_TRUSTED_VALIDATION_DIGESTS: '',
+    },
+    // Wait for the Vite proxy as well as the API before checking server identity.
+    url: 'http://127.0.0.1:5173/api/health',
     reuseExistingServer: process.env.PW_REUSE_SERVER === '1',
     timeout: 30_000,
     stdout: 'pipe',

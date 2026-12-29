@@ -1,14 +1,5 @@
-import type { Attempt, Bootstrap, ResponseValue, Section } from './types';
-import { demoApi } from './demoApi';
-
-type SaveInput = {
-  response?: { questionId: string; value: ResponseValue };
-  toggleFlag?: string;
-  currentIndex?: number;
-  elapsedSeconds?: number;
-  reviewMeta?: { questionId: string; note?: string; bookmarked?: boolean; mistakeReason?: string; reviewed?: boolean };
-  mutationInitiatedAt?: number;
-};
+import type { Attempt, Bootstrap, Section } from './types';
+import { demoApi, type SaveInput } from './demoApi';
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {

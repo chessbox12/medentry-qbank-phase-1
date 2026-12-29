@@ -20,6 +20,7 @@ type DemoApi = {
   save: (id: string, input: {
     response?: { questionId: string; value: ResponseValue };
     toggleFlag?: string;
+    flag?: { questionId: string; flagged: boolean };
     currentIndex?: number;
     elapsedSeconds?: number;
     reviewMeta?: { questionId: string; note?: string };
@@ -113,6 +114,23 @@ describe('static demo attempt integrity', () => {
     expect(saved.reviewMeta?.[validQuestionId]?.note).toBe('in scope');
   });
 
+  it('replays a lost flag response without reversing the requested state', async () => {
+    const attempt = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 2, mode: 'untimed' });
+    const [questionId, other] = attempt.questionIds.VR;
+    await demoApi.save(attempt.id, { toggleFlag: other });
+    for (const flagged of [true, true, false, false]) {
+      const saved = await demoApi.save(attempt.id, { flag: { questionId, flagged } });
+      expect(saved.flags).toEqual(flagged ? [other, questionId] : [other]);
+    }
+    await expect(demoApi.save(attempt.id, {
+      flag: { questionId, flagged: true }, toggleFlag: other, currentIndex: 1,
+    })).rejects.toThrow('Choose one valid flag action');
+    await expect(demoApi.save(attempt.id, {
+      flag: { questionId: 'unknown', flagged: false },
+    })).rejects.toThrow('Question is not in the active section');
+    await expect(demoApi.attempt(attempt.id)).resolves.toMatchObject({ currentIndex: 0, flags: [other] });
+  });
+
   it('rejects impossible answer payloads atomically while preserving valid partial DM progress', async () => {
     const attempt = await demoApi.start({ activityType: 'practice', section: 'DM', questionCount: 2, mode: 'untimed' });
     const [statementQuestionId, nextQuestionId] = attempt.questionIds.DM;
@@ -192,6 +210,10 @@ describe('static demo attempt integrity', () => {
 
     vi.setSystemTime(new Date((attempt.deadline ?? Date.now()) + 2_000));
     await expect(demoApi.attempt(attempt.id)).resolves.toMatchObject({ status: 'active', mode: 'timed' });
+    await expect(demoApi.save(attempt.id, {
+      currentIndex: 0, flag: { questionId: attempt.questionIds.VR[0], flagged: true },
+    })).rejects.toThrow('expired');
+    await expect(demoApi.attempt(attempt.id)).resolves.toMatchObject({ flags: [] });
 
     const switched = await demoApi.switchToUntimed(attempt.id);
     expect(switched).toMatchObject({ status: 'active', mode: 'untimed', deadline: null, activeStartedAt: null });

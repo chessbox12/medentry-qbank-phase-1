@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Page, type Route } from '@playwright/test';
+import type { Attempt } from '../../src/types.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -642,6 +643,11 @@ test('active save and section-transition failures are announced as alerts', asyn
     await page.goto(`/attempt/${practice.id}`);
     await page.locator('.option-row').first().click();
     await expect(page.getByRole('alert')).toHaveText('Temporary answer save failure');
+    await page.unroute(`**/api/attempts/${practice.id}`, failSave);
+    await page.getByRole('button', { name: 'RETRY SAVE' }).click();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator('.option-row input').first()).toBeChecked();
   } finally {
     await page.unroute(`**/api/attempts/${practice.id}`, failSave).catch(() => undefined);
     expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${practice.id}`)).ok()).toBeTruthy();
@@ -667,6 +673,231 @@ test('active save and section-transition failures are announced as alerts', asyn
   } finally {
     await page.unroute(`**/api/attempts/${full.id}/section/begin`, failTransition).catch(() => undefined);
     expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${full.id}`)).ok()).toBeTruthy();
+  }
+});
+
+test('an acknowledged correction supersedes a failed answer and a lost flag acknowledgement can be replayed safely', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const created = await request.post(root, { data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' } });
+  expect(created.ok()).toBeTruthy();
+  const attempt = await created.json() as Attempt;
+  const url = root + '/' + attempt.id;
+  const question = attempt.questions[0];
+  let answers = 0;
+  let flags = 0;
+  await page.route('**/api/attempts/' + attempt.id, async route => {
+    if (route.request().method() !== 'PATCH') return route.continue();
+    const data = route.request().postDataJSON();
+    if (data.response && ++answers === 1) return route.fulfill({ status: 503, json: { error: 'Answer failed' } });
+    if (data.flag && ++flags === 1) {
+      expect((await route.fetch()).ok()).toBeTruthy();
+      return route.fulfill({ status: 502, json: { error: 'Flag response lost' } });
+    }
+    return route.continue();
+  });
+  try {
+    await page.goto('/attempt/' + attempt.id);
+    await page.locator('.option-row').first().click();
+    await expect(page.getByRole('alert')).toHaveText('Answer failed');
+    await page.locator('.option-row').nth(1).click();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Flag for review' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Flag response lost');
+    await page.getByRole('button', { name: 'Quit Question Bank' }).click();
+    await page.getByRole('button', { name: 'Quit', exact: true }).click();
+    await expect(page).toHaveURL(/\/qbank\/history$/);
+    expect(answers).toBe(2);
+    expect(flags).toBe(2);
+    expect(await (await request.get(url)).json()).toMatchObject({
+      flags: [question.id], responses: { [question.id]: question.options![1].id }, status: 'active',
+    });
+  } finally {
+    await request.delete(url);
+  }
+});
+
+test('a failed untimed heartbeat cannot permanently block submission', async ({ page, request }) => {
+  await page.clock.install();
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const created = await request.post(root, { data: { activityType: 'practice', section: 'VR', questionCount: 1, mode: 'untimed' } });
+  expect(created.ok()).toBeTruthy();
+  const attempt = await created.json() as Attempt;
+  let heartbeats = 0;
+  await page.route('**/api/attempts/' + attempt.id, async route => {
+    if (route.request().method() !== 'PATCH') return route.continue();
+    const body = route.request().postDataJSON();
+    if (body.elapsedSeconds !== undefined && body.currentIndex === undefined && ++heartbeats === 1) {
+      return route.fulfill({ status: 503, json: { error: 'Heartbeat failed' } });
+    }
+    return route.continue();
+  });
+  await page.goto('/attempt/' + attempt.id);
+  await expect(page.getByRole('timer')).toBeVisible();
+  await page.clock.runFor(10_500);
+  await expect(page.getByRole('alert')).toHaveText('Heartbeat failed');
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByRole('button', { name: 'End Review' }).click();
+  await page.getByRole('button', { name: 'Yes', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp('/results/' + attempt.id + '$'));
+  const saved = await (await request.get(root + '/' + attempt.id)).json() as Attempt;
+  expect(saved.elapsedSeconds).toBeGreaterThanOrEqual(10);
+  expect(saved.status).toBe('submitted');
+});
+
+test('clicks at the deadline before the timer tick cannot strand the timeout decision', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api';
+  const created = await request.post(root + '/attempts', {
+    data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'timed' },
+  });
+  expect(created.ok()).toBeTruthy();
+  const attempt = await created.json() as Attempt;
+  const url = root + '/attempts/' + attempt.id;
+  let writes = 0;
+  page.on('request', req => {
+    if (req.method() === 'PATCH' && req.url().endsWith('/api/attempts/' + attempt.id)) writes++;
+  });
+  try {
+    await page.goto('/attempt/' + attempt.id);
+    await expect(page.locator('.option-row input').first()).toBeVisible();
+    expect((await request.post(root + '/test/expire/' + attempt.id)).ok()).toBeTruthy();
+    // Dispatch all three interactions in a single turn before setInterval can run.
+    await page.evaluate(deadline => {
+      Date.now = () => deadline;
+      document.querySelector<HTMLInputElement>('.option-row input')!.click();
+      document.querySelector<HTMLButtonElement>('[aria-label="Flag for review"]')!.click();
+      document.querySelector<HTMLButtonElement>('.next-button')!.click();
+    }, attempt.deadline!);
+    const dialog = page.getByRole('dialog', { name: 'Time Expired' });
+    await dialog.getByRole('button', { name: 'Switch to untimed mode' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('timer')).toContainText('Time elapsed');
+    await expect(page.locator('.option-row input').first()).not.toBeChecked();
+    await expect(page.getByRole('button', { name: 'Flag for review' })).toHaveAttribute('aria-pressed', 'false');
+    expect(writes).toBe(0);
+    expect(await (await request.get(url)).json()).toMatchObject({
+      mode: 'untimed', currentIndex: 0, flags: [], responses: {},
+    });
+  } finally {
+    await request.delete(url);
+  }
+});
+
+test('expiry retries the original pre-deadline answer before switching mode and blocks on repeated failure', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api';
+  const created = await request.post(root + '/attempts', { data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'timed' } });
+  expect(created.ok()).toBeTruthy();
+  const attempt = await created.json() as Attempt;
+  const url = root + '/attempts/' + attempt.id;
+  const timestamps: number[] = [];
+  await page.route('**/api/attempts/' + attempt.id, async route => {
+    if (route.request().method() !== 'PATCH') return route.continue();
+    const data = route.request().postDataJSON();
+    if (data.response) {
+      timestamps.push(data.mutationInitiatedAt);
+      if (timestamps.length <= 2) return route.fulfill({ status: 503, json: { error: 'Answer unavailable' } });
+    }
+    return route.continue();
+  });
+  try {
+    await page.goto('/attempt/' + attempt.id);
+    await page.locator('.option-row').first().click();
+    await expect(page.getByRole('alert')).toHaveText('Answer unavailable');
+    expect((await request.post(root + '/test/expire/' + attempt.id)).ok()).toBeTruthy();
+    await page.evaluate(() => {
+      const now = Date.now.bind(Date);
+      Date.now = () => now() + 3_600_000;
+    });
+    const dialog = page.getByRole('dialog', { name: 'Time Expired' });
+    const switchMode = dialog.getByRole('button', { name: 'Switch to untimed mode' });
+    await switchMode.click();
+    await expect.poll(() => timestamps.length).toBe(2);
+    await expect(switchMode).toBeEnabled();
+    await expect(dialog.getByRole('alert')).toHaveText('Answer unavailable');
+    expect((await (await request.get(url)).json()).mode).toBe('timed');
+    await switchMode.click();
+    await expect(dialog).toHaveCount(0);
+    expect(timestamps).toEqual([expect.any(Number), timestamps[0], timestamps[0]]);
+    expect(await (await request.get(url)).json()).toMatchObject({
+      mode: 'untimed', responses: { [attempt.questions[0].id]: attempt.questions[0].options![0].id },
+    });
+  } finally {
+    await request.delete(url);
+  }
+});
+
+test('initial load retry and a delayed save error stay scoped to the original visit', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const create = async (section: string) => {
+    const response = await request.post(root, { data: { activityType: 'practice', section, questionCount: 4, mode: 'untimed' } });
+    expect(response.ok()).toBeTruthy();
+    return response.json() as Promise<Attempt>;
+  };
+  const first = await create('VR');
+  const second = await create('QR');
+  let online = false;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const path = '/api/attempts/' + first.id;
+  await page.route('**' + path, async route => {
+    if (route.request().method() === 'GET') {
+      if (online) return route.continue();
+      return route.fulfill({ status: 503, json: { error: 'Attempt temporarily unavailable' } });
+    }
+    if (route.request().method() !== 'PATCH' || !route.request().postDataJSON().response) return route.continue();
+    await gate;
+    return route.fulfill({ status: 503, json: { error: 'Old save failed' } });
+  });
+  const visit = async (attempt: Attempt) => {
+    await page.evaluate(id => {
+      window.history.pushState({}, '', '/attempt/' + id);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }, attempt.id);
+    await expect(page.locator('.exam-title')).toContainText(attempt.label);
+  };
+  try {
+    await page.goto('/attempt/' + first.id);
+    await expect(page.getByRole('alert')).toContainText('Attempt temporarily unavailable');
+    online = true;
+    await page.getByRole('button', { name: 'TRY AGAIN' }).click();
+    const started = page.waitForRequest(r => r.url().endsWith(path) && r.method() === 'PATCH');
+    await page.locator('.option-row').first().click();
+    await started;
+    await visit(second);
+    await visit(first);
+    const failed = page.waitForResponse(r => r.url().endsWith(path) && r.status() === 503);
+    release();
+    await failed;
+    await page.getByRole('button', { name: 'Quit Question Bank' }).click();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Quit', exact: true }).click();
+    await expect(page).toHaveURL(/\/qbank\/history$/);
+  } finally {
+    release();
+    await request.delete(root + '/' + first.id);
+    await request.delete(root + '/' + second.id);
+  }
+});
+
+test('local mock final Next opens review without ending the section or grading', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  for (const [activityType, definitionId] of [['subtest', 'phase1-vr-mock'], ['full', 'phase1-full-rehearsal']]) {
+    const created = await request.post(root, { data: { activityType, definitionId } });
+    expect(created.ok()).toBeTruthy();
+    const attempt = await created.json() as Attempt;
+    const url = root + '/' + attempt.id;
+    try {
+      expect((await request.patch(url, { data: { currentIndex: attempt.questionIds.VR.length - 1 } })).ok()).toBeTruthy();
+      await page.goto('/attempt/' + attempt.id);
+      const next = page.getByRole('button', { name: 'Next', exact: true });
+      await next.press('Enter');
+      const dialog = page.getByRole('dialog', { name: 'Question Navigator' });
+      await expect(dialog.getByRole('button', { name: 'END REVIEW' })).toBeEnabled();
+      await page.keyboard.press('Escape');
+      await expect(next).toBeFocused();
+      expect(await (await request.get(url)).json()).toMatchObject({ status: 'active', currentSection: 0, submittedAt: null });
+    } finally {
+      await request.delete(url);
+    }
   }
 });
 

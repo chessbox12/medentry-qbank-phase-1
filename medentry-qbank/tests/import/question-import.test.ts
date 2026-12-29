@@ -183,6 +183,86 @@ describe('private question import boundary', () => {
     }
   });
 
+  it('prevents negative or conflicting source evidence from reusing an approved DM record and asset', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-import-'));
+    const importedRoot = join(directory, 'data', 'imported');
+    const assets = join(importedRoot, 'assets', 'dm');
+    writeFileSync(join(directory, 'capture.png'), 'Synthetic bytes');
+    const record = { ...cleanRecord(), correct_answer: 'B' };
+    const original = auditSource([record], 'DM', directory)[0];
+    const manifest = approvedManifest(original, 'question');
+    for (const [patch, reason] of [
+      [{ complete: false }, 'source-not-complete'],
+      [{ validated: false }, 'source-not-validated'],
+      [{ validated: 'true' }, 'source-not-validated'],
+      [{ answer_status: ' Unverified ' }, 'unverified-answer'],
+      [{ explanation_status: ' PARTIAL ' }, 'incomplete-explanation'],
+      [{ explanation_read: { status: 'captured', answer_status: 'pending' } }, 'unverified-answer'],
+      [{ last_review_error: 'Unresolved' }, 'outstanding-source-checks'],
+      [{ correct_answer_text: 'Alpha' }, 'conflicting-answer-text'],
+      [{ review_answer: { status: 'verified', option_text: 'Alpha' } }, 'conflicting-answer-text'],
+      [{ review_answer: { status: 'verified', review_label: '' } }, 'conflicting-answer-label'],
+      [{ explanation_review: { status: 'captured', answer_status: 'verified', original_label: 'A' } }, 'conflicting-answer-label'],
+      [{ explanation_review: { status: 'captured', answer_status: 'verified', option_order_changed: true } }, 'outstanding-source-checks'],
+    ] as const) {
+      const changed = [{ ...record, ...patch }];
+      const audit = auditSource(changed, 'DM', directory)[0];
+      expect(audit.sourceRef).toBe(original.sourceRef);
+      expect(audit.sourceDigest).not.toBe(original.sourceDigest);
+      expect(audit.reasons).toContain(reason);
+      expect(candidateManifest([audit], 'DM').entries).toEqual({});
+      const bundle = importSource(changed, 'DM', manifest, directory, assets, importedRoot);
+      expect(bundle.questions).toHaveLength(0);
+      expect(bundle.summary.exclusionReasons[reason]).toBe(1);
+      expect(existsSync(assets)).toBe(false);
+    }
+  });
+
+  it('binds positive QR evidence to the digest without treating it as a validation manifest', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-import-'));
+    const importedRoot = join(directory, 'data', 'imported');
+    const assets = join(importedRoot, 'assets', 'qr');
+    const record = {
+      ...cleanRecord(), section: 'QR', images: [], complete: true, validated: true,
+      answer_status: 'verified', explanation_status: 'captured', correct_answer_text: 'Beta',
+    };
+    const audit = auditSource([record], 'QR')[0];
+    expect(audit.eligible).toBe(true);
+    const manifest = candidateManifest([audit], 'QR');
+    expect(manifest.entries[audit.sourceRef].validated).toBe(false);
+    expect(importSource([record], 'QR', manifest, directory, assets, importedRoot).summary.exclusionReasons)
+      .toEqual({ 'not-explicitly-validated': 1 });
+    manifest.entries[audit.sourceRef] = { validated: true, sourceDigest: audit.sourceDigest };
+    expect(importSource([record], 'QR', manifest, directory, assets, importedRoot).questions[0].correct).toBe('B');
+    const withoutEvidence = { ...cleanRecord(), section: 'QR', images: [] };
+    expect(importSource([withoutEvidence], 'QR', manifest, directory, assets, importedRoot).summary.exclusionReasons)
+      .toEqual({ 'validation-digest-mismatch': 1 });
+  });
+
+  it('excludes a whole normalized VR passage if one member loses approval or contradicts its TFCT answer', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-import-vr-'));
+    const importedRoot = join(directory, 'data', 'imported');
+    const assets = join(importedRoot, 'assets', 'vr');
+    const root = syntheticVrRoot();
+    Object.assign(root.passages[0].questions[1], { correct_answer_text: 'Can’t Tell', validated: true });
+    const audits = auditSource(root, 'VR');
+    const manifest = candidateManifest(audits, 'VR');
+    for (const audit of audits) manifest.entries[audit.sourceRef] = { validated: true, sourceDigest: audit.sourceDigest };
+    expect(importSource(root, 'VR', manifest, directory, assets, importedRoot).questions).toHaveLength(2);
+    for (const [patch, reason] of [
+      [{ validated: false }, 'source-not-validated'],
+      [{ correct_answer_text: 'False' }, 'conflicting-answer-text'],
+      [{ review_answer: { status: 'pending' } }, 'unverified-answer'],
+    ] as const) {
+      const changed = structuredClone(root);
+      Object.assign(changed.passages[0].questions[1], patch);
+      expect(candidateManifest(auditSource(changed, 'VR'), 'VR').entries).toEqual({});
+      const bundle = importSource(changed, 'VR', manifest, directory, assets, importedRoot);
+      expect(bundle.questions).toHaveLength(0);
+      expect(bundle.summary.exclusionReasons).toEqual({ [reason]: 1, 'incomplete-vr-passage': 1 });
+    }
+  });
+
   it('excludes blank options, indistinguishable choices and malformed extra statements before normalization', () => {
     for (const choices of [
       ['Alpha', '', 'Beta'], { A: 'Alpha', B: 'Beta', C: null },
@@ -753,6 +833,12 @@ describe('private question import boundary', () => {
     expect(auditSource([fiveStatement], 'DM', directory)[0].eligible).toBe(true);
     const invalid = { ...fiveStatement, statements: [...fiveStatement.statements.slice(0, 4), { statement: 'Synthetic statement 5', answer: 'maybe' }] };
     expect(auditSource([invalid], 'DM', directory)[0].reasons).toContain('incomplete-five-statement-answer');
+    for (const answer of ['yes', 'no']) {
+      const duplicate = { ...fiveStatement, statements: [...fiveStatement.statements.slice(0, 4), { statement: ' Synthetic   statement 1 ', answer }] };
+      const audits = auditSource([duplicate], 'DM', directory);
+      expect(audits[0].reasons).toContain('duplicate-statement-text');
+      expect(candidateManifest(audits, 'DM').entries).toEqual({});
+    }
   });
 
   it('excludes reviewed assets that the private provider cannot render', () => {

@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ActivityType, Attempt, ResponseValue, Section } from '../src/types.js';
-import { assertValidQuestionResponse } from './response-validation.js';
+import { assertValidQuestionResponse, updatedFlags } from './response-validation.js';
 import { historySummary } from './history.js';
 import { databaseIdentity, db, resetForTests } from './db.js';
 import { authorizeAttemptAsset, BANK_VERSION, definitions, isImportedSection, publicQuestion, QUESTION_SOURCE, questionById, questionIds, rehearsalQuestionIds, resolveImportedAsset, responseScore, scopeImportedAssets } from './question-source.js';
@@ -116,7 +116,7 @@ function activeAttemptQuestionIds(attempt: Attempt) {
 
 function assertTimedPracticeMutationBoundary(row: Row, input: Row, receivedAt: number) {
   const requestsActiveAttemptMutation = input.response?.questionId
-    || input.toggleFlag !== undefined
+    || input.toggleFlag !== undefined || input.flag !== undefined
     || input.currentIndex !== undefined;
   if (!requestsActiveAttemptMutation
     || row.activity_type !== 'practice'
@@ -128,7 +128,7 @@ function assertTimedPracticeMutationBoundary(row: Row, input: Row, receivedAt: n
   if (receivedAt < deadline) return false;
 
   const changesActiveAttempt = input.response?.questionId
-    || input.toggleFlag !== undefined
+    || input.toggleFlag !== undefined || input.flag !== undefined
     || (input.currentIndex !== undefined && input.currentIndex !== Number(row.current_index));
   if (!changesActiveAttempt) return true;
 
@@ -486,12 +486,12 @@ app.patch('/api/attempts/:id', (req, res, next) => {
     if (reachedTimedPracticeBoundary
       && !req.body.response?.questionId
       && req.body.toggleFlag === undefined
+      && req.body.flag === undefined
       && req.body.currentIndex === attempt.currentIndex
       && !req.body.reviewMeta?.questionId) {
       return res.json(attempt);
     }
     const responses = { ...attempt.responses };
-    const flags = [...attempt.flags];
     const reviewMeta = { ...(attempt.reviewMeta ?? {}) };
     const allQuestionIds = new Set(allAttemptQuestionIds(attempt));
     const activeQuestionIds = activeAttemptQuestionIds(attempt);
@@ -512,12 +512,7 @@ app.patch('/api/attempts/:id', (req, res, next) => {
       assertValidQuestionResponse(question, req.body.response.value);
       responses[questionId] = req.body.response.value;
     }
-    if (attempt.status === 'active' && req.body.toggleFlag) {
-      const questionId = String(req.body.toggleFlag);
-      if (!activeQuestionIds.includes(questionId)) throw new Error('Question is not in the active section');
-      const index = flags.indexOf(questionId);
-      if (index >= 0) flags.splice(index, 1); else flags.push(questionId);
-    }
+    const flags = attempt.status === 'active' ? updatedFlags(attempt.flags, activeQuestionIds, req.body) : attempt.flags;
     let currentIndex = attempt.currentIndex;
     if (attempt.status === 'active' && req.body.currentIndex !== undefined) {
       if (!Number.isInteger(req.body.currentIndex) || req.body.currentIndex < 0 || req.body.currentIndex >= activeQuestionIds.length) {

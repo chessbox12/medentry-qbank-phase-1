@@ -30,6 +30,10 @@ function canonical(value: unknown): string {
 
 function contentProjection(record: SourceRecord) {
   const keys = ['section', 'format', 'group_id', 'stimulus', 'prompt_or_combined_text', 'choices', 'statements', 'correct_answer', 'explanation', 'explanation_read', 'suggested_topics', 'tables', 'visuals', 'images', 'check'];
+  // Bind optional source evidence without changing digests for records that never had it.
+  const reviewKeys = ['complete', 'validated', 'answer_status', 'explanation_status', 'correct_answer_text',
+    'review_answer', 'explanation_review', 'last_review_error', 'last_explanation_issue', 'explanation_candidates'];
+  keys.push(...reviewKeys.filter((key) => Object.hasOwn(record, key)));
   return Object.fromEntries(keys.map((key) => [key, record[key]]));
 }
 
@@ -227,6 +231,38 @@ export function assertOutputWithin(base: string, target: string, trustedRoot = b
   return resolvedTarget;
 }
 
+// Source flags can disqualify a record. Positive flags never replace the separate
+// digest-bound validation manifest required by importSource.
+function sourceReviewIssues(record: SourceRecord, choice?: [string, string]): string[] {
+  const reasons: string[] = [];
+  if (Object.hasOwn(record, 'complete') && record.complete !== true) reasons.push('source-not-complete');
+  if (Object.hasOwn(record, 'validated') && record.validated !== true) reasons.push('source-not-validated');
+  const answer = record.review_answer;
+  const explanation = record.explanation_review;
+  const read = record.explanation_read;
+  const hasStatus = (value: unknown, expected: string) => text(value).toLowerCase() === expected;
+  if ((Object.hasOwn(record, 'answer_status') && !hasStatus(record.answer_status, 'verified'))
+    || (answer !== undefined && (!object(answer) || !hasStatus(answer.status, 'verified')))
+    || (object(read) && Object.hasOwn(read, 'answer_status') && !hasStatus(read.answer_status, 'verified'))
+    || (object(explanation) && !hasStatus(explanation.answer_status, 'verified'))) reasons.push('unverified-answer');
+  if ((Object.hasOwn(record, 'explanation_status') && !hasStatus(record.explanation_status, 'captured'))
+    || (explanation !== undefined && (!object(explanation) || !hasStatus(explanation.status, 'captured')))) reasons.push('incomplete-explanation');
+  if (record.last_review_error || record.last_explanation_issue || record.explanation_candidates
+    || (object(explanation) && (explanation.check_answer_match || explanation.option_order_changed))) reasons.push('outstanding-source-checks');
+  if (choice) {
+    const [label, value] = choice;
+    const matchesText = (candidate: unknown) => text(record.format) === 'true_false_cant_tell'
+      ? canonicalTfctAnswer(candidate) === canonicalTfctAnswer(value) : text(candidate) === value;
+    if ((Object.hasOwn(record, 'correct_answer_text') && !matchesText(record.correct_answer_text))
+      || (object(answer) && Object.hasOwn(answer, 'option_text') && !matchesText(answer.option_text))) reasons.push('conflicting-answer-text');
+    const hasConflictingLabel = (review: unknown, keys: string[]) => object(review)
+      && keys.some((key) => Object.hasOwn(review, key) && text(review[key]).toUpperCase() !== label);
+    if (hasConflictingLabel(answer, ['matched_original_label', 'review_label'])
+      || hasConflictingLabel(explanation, ['original_label', 'review_label'])) reasons.push('conflicting-answer-label');
+  }
+  return reasons;
+}
+
 export function auditRecord(record: SourceRecord, section: ImportSection, index: number, assetsRoot?: string): AuditRecord {
   const reasons: string[] = [];
   const format = text(record.format);
@@ -275,15 +311,19 @@ export function auditRecord(record: SourceRecord, section: ImportSection, index:
     if (new Set(choices.map(([, value]) => value)).size !== choices.length) reasons.push('duplicate-choice-text');
     if (new Set(choices.map(([id]) => id)).size !== choices.length) reasons.push('duplicate-choice-id');
   }
+  let resolvedChoice: [string, string] | undefined;
   if (format === 'five_yes_no') {
     const completeStatements = Array.isArray(record.statements) && record.statements.length === 5
       && statements.length === 5 && statements.every((statement) => text(statement.statement) && ['yes', 'no'].includes(text(statement.answer).toLowerCase()));
     if (!completeStatements) reasons.push('incomplete-five-statement-answer');
+    const statementTexts = statements.map((statement) => text(statement.statement).replace(/\s+/g, ' '));
+    if (new Set(statementTexts).size !== statementTexts.length) reasons.push('duplicate-statement-text');
   } else if (format === 'true_false_cant_tell') {
     const canonicalAnswer = canonicalTfctAnswer(answer);
     const canonicalChoices = choices.map(([, choice]) => canonicalTfctAnswer(choice));
     const expectedTfctChoices: string[] = ['True', 'False', "Can't Tell"];
     if (!canonicalAnswer) reasons.push('invalid-tfct-answer');
+    else resolvedChoice = choices.find(([, choice]) => canonicalTfctAnswer(choice) === canonicalAnswer);
     if (canonicalChoices.length !== 3 || canonicalChoices.some((choice) => !choice) || new Set(canonicalChoices).size !== 3
       || !expectedTfctChoices.every((choice) => canonicalChoices.includes(choice as typeof canonicalChoices[number]))) {
       reasons.push('invalid-tfct-options');
@@ -295,7 +335,9 @@ export function auditRecord(record: SourceRecord, section: ImportSection, index:
     const answerMatches = directMatches.length || textMatches.length;
     if (!rawAnswer || choices.length < 2) reasons.push('incomplete-single-choice-answer');
     else if (answerMatches !== 1) reasons.push(answerMatches > 1 ? 'ambiguous-answer-mapping' : 'answer-not-mapped-to-choice');
+    else resolvedChoice = directMatches[0] ?? textMatches[0];
   }
+  reasons.push(...sourceReviewIssues(record, resolvedChoice));
 
   if (images.length && !assetsRoot) reasons.push('assets-root-required');
   if (images.some((image) => !['.png', '.jpg', '.jpeg', '.gif', '.webp'].includes(extname(image.path).toLowerCase()))) reasons.push('unsupported-asset-type');

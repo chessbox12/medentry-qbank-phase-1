@@ -376,9 +376,12 @@ export function createQuestionSource(
   };
 }
 
-const configuredFiles = (process.env.MEDENTRY_IMPORTED_BANK_FILES ?? '').split(',').map((value) => value.trim()).filter(Boolean);
-const legacyTrustedDigestSetting = process.env.MEDENTRY_TRUSTED_VALIDATION_DIGESTS ?? '';
-const trustedBundleDigestSetting = process.env.MEDENTRY_TRUSTED_BUNDLE_DIGESTS ?? '';
+// Test processes may inherit the operator's private preview configuration.
+// Provider tests supply their own synthetic bundles directly to createQuestionSource.
+const importEnv: NodeJS.ProcessEnv = process.env.NODE_ENV === 'test' || process.env.VITEST === 'true' ? {} : process.env;
+const configuredFiles = (importEnv.MEDENTRY_IMPORTED_BANK_FILES ?? '').split(',').map((value) => value.trim()).filter(Boolean);
+const legacyTrustedDigestSetting = importEnv.MEDENTRY_TRUSTED_VALIDATION_DIGESTS ?? '';
+const trustedBundleDigestSetting = importEnv.MEDENTRY_TRUSTED_BUNDLE_DIGESTS ?? '';
 if (configuredFiles.length && legacyTrustedDigestSetting && !trustedBundleDigestSetting) {
   throw new Error('Schema-3 imported bundles require MEDENTRY_TRUSTED_BUNDLE_DIGESTS; regenerate the bundle and replace the legacy validation-digest setting');
 }

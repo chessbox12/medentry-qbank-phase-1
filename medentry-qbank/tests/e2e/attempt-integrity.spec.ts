@@ -68,6 +68,10 @@ test('API rejects foreign attempt mutations and indices outside the active secti
   for (const data of [
     { response: { questionId: foreignId, value: 'A' } },
     { toggleFlag: foreignId },
+    { flag: { questionId: foreignId, flagged: false } },
+    { flag: null },
+    { flag: { questionId: attempt.questionIds.VR[0], flagged: 'false' } },
+    { flag: { questionId: attempt.questionIds.VR[0], flagged: true }, toggleFlag: attempt.questionIds.VR[0] },
     { reviewMeta: { questionId: foreignId, note: 'must not persist' } },
     { currentIndex: -1 },
     { currentIndex: 2 },
@@ -81,6 +85,13 @@ test('API rejects foreign attempt mutations and indices outside the active secti
   expect(await unchanged.json()).toMatchObject({ currentIndex: 0, responses: {}, flags: [], reviewMeta: {} });
 
   const validQuestionId = attempt.questionIds.VR[0];
+  for (const flagged of [true, true, false, false]) {
+    const replay = await request.patch(`${api}/attempts/${attempt.id}`, {
+      data: { flag: { questionId: validQuestionId, flagged } },
+    });
+    expect(replay.ok()).toBeTruthy();
+    expect(await replay.json()).toMatchObject({ flags: flagged ? [validQuestionId] : [] });
+  }
   const valid = await request.patch(`${api}/attempts/${attempt.id}`, {
     data: {
       currentIndex: 1,

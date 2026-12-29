@@ -156,9 +156,8 @@
   gap: 8px;
 }
 
-/* A read-only live pass established that ordinary-Practice Next opens the
- * prescore state. Unobserved mock-only terminal states retain visible-only
- * semantics in the component. */
+/* Practice leads to the observed Prescore screen. Local rehearsals open the
+ * existing navigator; the official mock destination remains unverified. */
 .exam-footer .terminal-next {
   min-height: 35px;
   display: inline-flex;
@@ -168,6 +167,20 @@
   font-weight: 500;
   line-height: 28px;
   text-decoration: underline;
+}
+
+.exam-screen .save-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  overflow-wrap: anywhere;
+}
+
+.exam-screen .save-error button {
+  flex: none;
+  white-space: nowrap;
 }
 
 /* The isolated Full Mock handoff must remain usable after a direct reload and

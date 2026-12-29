@@ -1,6 +1,6 @@
 import { BANK_VERSION, definitions, publicQuestion, questionById, questionIds, responseScore } from '../server/fixtures';
 import type { Attempt, Bootstrap, ResponseValue, Section } from './types';
-import { assertValidQuestionResponse } from '../server/response-validation';
+import { assertValidQuestionResponse, updatedFlags } from '../server/response-validation';
 import { historySummary } from '../server/history';
 
 const sections: Section[] = ['VR', 'DM', 'QR', 'SJT'];
@@ -51,8 +51,9 @@ type StartInput = {
   retryQuestionIds?: string[];
 };
 
-type SaveInput = {
+export type SaveInput = {
   response?: { questionId: string; value: ResponseValue };
+  flag?: { questionId: string; flagged: boolean };
   toggleFlag?: string;
   currentIndex?: number;
   elapsedSeconds?: number;
@@ -92,7 +93,7 @@ function assertCurrentBank(attempt: Attempt) {
 
 function assertTimedPracticeMutationBoundary(attempt: Attempt, input: SaveInput, receivedAt: number) {
   const requestsActiveAttemptMutation = input.response?.questionId
-    || input.toggleFlag !== undefined
+    || input.toggleFlag !== undefined || input.flag !== undefined
     || input.currentIndex !== undefined;
   if (!requestsActiveAttemptMutation
     || attempt.activityType !== 'practice'
@@ -102,7 +103,7 @@ function assertTimedPracticeMutationBoundary(attempt: Attempt, input: SaveInput,
   if (receivedAt < attempt.deadline) return false;
 
   const changesActiveAttempt = input.response?.questionId
-    || input.toggleFlag !== undefined
+    || input.toggleFlag !== undefined || input.flag !== undefined
     || (input.currentIndex !== undefined && input.currentIndex !== attempt.currentIndex);
   if (!changesActiveAttempt) return true;
 
@@ -357,13 +358,13 @@ export const demoApi = {
     if (reachedTimedPracticeBoundary
       && !input.response?.questionId
       && input.toggleFlag === undefined
+      && input.flag === undefined
       && input.currentIndex === record.attempt.currentIndex
       && !input.reviewMeta?.questionId) {
       return structuredClone(record.attempt);
     }
     let attempt = record.attempt;
     const responses = { ...attempt.responses };
-    const flags = [...attempt.flags];
     const reviewMeta = { ...(attempt.reviewMeta ?? {}) };
     const allQuestionIds = new Set(allAttemptQuestionIds(attempt));
     const activeQuestionIds = activeAttemptQuestionIds(attempt);
@@ -381,11 +382,7 @@ export const demoApi = {
       assertValidQuestionResponse(question, input.response.value);
       responses[input.response.questionId] = input.response.value;
     }
-    if (attempt.status === 'active' && input.toggleFlag) {
-      if (!activeQuestionIds.includes(input.toggleFlag)) throw new Error('Question is not in the active section');
-      const index = flags.indexOf(input.toggleFlag);
-      if (index >= 0) flags.splice(index, 1); else flags.push(input.toggleFlag);
-    }
+    const flags = attempt.status === 'active' ? updatedFlags(attempt.flags, activeQuestionIds, input) : attempt.flags;
     let currentIndex = attempt.currentIndex;
     if (attempt.status === 'active' && input.currentIndex !== undefined) {
       if (!Number.isInteger(input.currentIndex) || input.currentIndex < 0 || input.currentIndex >= activeQuestionIds.length) {

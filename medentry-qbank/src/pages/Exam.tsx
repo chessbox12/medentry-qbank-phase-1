@@ -14,12 +14,30 @@ const questionAssetPath = /^\/api\/attempts\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5
 const questionAssetFile = /^[a-z0-9-]+\.(?:png|jpe?g|gif|webp)$/i;
 type SavePayload = Parameters<typeof api.save>[1];
 
+function newSaveQueue() {
+  return {
+    tail: Promise.resolve(),
+    failures: new Map<string, { payload: SavePayload; message: string }>(),
+    retrying: false,
+  };
+}
+
+function saveKey(payload: SavePayload) {
+  if (payload.response) return 'answer:' + payload.response.questionId;
+  if (payload.flag) return 'flag:' + payload.flag.questionId;
+  return payload.currentIndex === undefined ? 'elapsed' : 'position';
+}
+
 export function Exam() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { refresh } = useAppState();
   const [attempt, setAttempt] = useState<Attempt | null>(null);
-  const [error, setError] = useState('');
+  const [actionError, setError] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const [retryingSave, setRetryingSave] = useState(false);
+  const [loadVersion, setLoadVersion] = useState(0);
+  const error = saveError || actionError;
   const [navigatorOpen, setNavigatorOpen] = useState(false);
   const [navigatorReturnToEnd, setNavigatorReturnToEnd] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -42,8 +60,7 @@ export function Exam() {
   const elapsedBaseRef = useRef(0);
   const elapsedAnchorRef = useRef(0);
   const autoRef = useRef(false);
-  const saveQueue = useRef<Promise<void>>(Promise.resolve());
-  const saveFailed = useRef(false);
+  const saveQueue = useRef(newSaveQueue());
   const transitionAttemptRef = useRef<string | null>(null);
   const submissionAttemptRef = useRef<string | null>(null);
   const quitAttemptRef = useRef<string | null>(null);
@@ -81,8 +98,9 @@ export function Exam() {
     elapsedBaseRef.current = 0;
     elapsedAnchorRef.current = 0;
     autoRef.current = false;
-    saveQueue.current = Promise.resolve();
-    saveFailed.current = false;
+    saveQueue.current = newSaveQueue();
+    setSaveError('');
+    setRetryingSave(false);
     transitionAttemptRef.current = null;
     setTransitionBusy(false);
     submissionAttemptRef.current = null;
@@ -109,7 +127,7 @@ export function Exam() {
       if (active && mountedRef.current) setError(cause instanceof Error ? cause.message : 'Attempt could not be loaded');
     });
     return () => { active = false; };
-  }, [id, navigate]);
+  }, [id, loadVersion, navigate]);
 
   const currentSection = attempt ? (attempt.activityType === 'full' ? sectionOrder[attempt.currentSection] : attempt.section) : null;
   const ids = useMemo(() => currentSection && attempt ? attempt.questionIds[currentSection] : [], [attempt, currentSection]);
@@ -120,103 +138,127 @@ export function Exam() {
   const attemptStatus = attempt?.status;
   const attemptDeadline = attempt?.deadline;
 
-  const enqueueSave = useCallback((attemptId: string, payload: SavePayload) => {
-    // Preserve the time of the user's action, not the later time at which this
-    // serialized write happens to leave the client queue. The server uses this
-    // to distinguish a genuinely in-flight pre-deadline mutation from a new
-    // answer, flag or navigation action made after timed Practice has expired.
-    const queuedPayload = { ...payload, mutationInitiatedAt: payload.mutationInitiatedAt ?? Date.now() };
-    const operation = saveQueue.current.then(async () => {
-      try {
-        await api.save(attemptId, queuedPayload);
-      } catch (cause) {
-        if (!mountedRef.current || attemptRef.current?.id !== attemptId) return;
-        saveFailed.current = true;
-        setError(cause instanceof Error ? cause.message : 'Attempt update was not saved');
+  // Each write sets absolute state. Only the latest unsaved value of each
+  // field needs replay, even if an earlier response was lost after commit.
+  // A flush reads failures *inside* the queue, after any newer corrections.
+  const enqueueSave = useCallback((attemptId: string, payload: SavePayload | 'flush') => {
+    const queue = saveQueue.current;
+    const current = () => mountedRef.current && saveQueue.current === queue && attemptRef.current?.id === attemptId;
+    const queued = payload === 'flush' ? null
+      : { ...payload, mutationInitiatedAt: payload.mutationInitiatedAt ?? Date.now() };
+    queue.tail = queue.tail.then(async () => {
+      const pending = queued ? [queued] : Array.from(queue.failures.values(), failure => failure.payload);
+      for (const write of pending) {
+        if (!queued && !current()) return;
+        const key = saveKey(write);
+        try {
+          await api.save(attemptId, write);
+          queue.failures.delete(key);
+        } catch (cause) {
+          const message = cause instanceof Error && cause.message ? cause.message : 'Attempt update was not saved';
+          queue.failures.set(key, { payload: write, message });
+        }
       }
+      if (current()) setSaveError(queue.failures.values().next().value?.message ?? '');
     });
-    saveQueue.current = operation;
-    return operation;
+    return queue.tail.then(() => current() && queue.failures.size === 0);
   }, []);
+
+  const retrySave = async () => {
+    const queue = saveQueue.current;
+    if (!attemptId || queue.retrying || submissionAttemptRef.current || quitAttemptRef.current || timeDecisionAttemptRef.current) return;
+    queue.retrying = true;
+    setRetryingSave(true);
+    try {
+      await enqueueSave(attemptId, 'flush');
+    } finally {
+      queue.retrying = false;
+      if (mountedRef.current && saveQueue.current === queue) setRetryingSave(false);
+    }
+  };
 
   const completeSection = useCallback(async () => {
     const started = attemptRef.current;
-    if (!started || submissionAttemptRef.current) return;
+    if (!started || submissionAttemptRef.current || quitAttemptRef.current || timeDecisionAttemptRef.current) return;
+    const queue = saveQueue.current;
     submissionAttemptRef.current = started.id;
     if (mountedRef.current) setSubmissionBusy(true);
     try {
-      await saveQueue.current;
+      if (!await enqueueSave(started.id, 'flush')) return;
       const current = attemptRef.current;
       if (!current || current.id !== started.id) return;
-      if (saveFailed.current) throw new Error('An attempt update could not be saved. Reload the attempt and try again before submitting.');
       await api.save(current.id, {
         currentIndex: current.currentIndex,
         elapsedSeconds: current.mode === 'untimed' ? elapsedRef.current : undefined,
       });
+      if (!mountedRef.current || queue !== saveQueue.current) return;
       const value = current.activityType === 'full' ? await api.endSection(current.id) : await api.submit(current.id);
       await refresh().catch(() => undefined);
-      if (!mountedRef.current || attemptRef.current?.id !== current.id) return;
+      if (!mountedRef.current || queue !== saveQueue.current || attemptRef.current?.id !== current.id) return;
       if (value.status === 'submitted') navigate(`/results/${value.id}`);
       else {
         attemptRef.current = value;
         setAttempt(value);
         setNavigatorOpen(false);
         setConfirmOpen(false);
+        setMaiOpen(false);
+        setCalculatorOpen(false);
+        setError('');
         autoRef.current = false;
       }
     } catch (cause) {
-      if (mountedRef.current && attemptRef.current?.id === started.id) setError(cause instanceof Error ? cause.message : 'Could not finish attempt');
+      if (mountedRef.current && queue === saveQueue.current) setError(cause instanceof Error ? cause.message : 'Could not finish attempt');
     } finally {
-      if (submissionAttemptRef.current === started.id) {
+      if (queue === saveQueue.current && submissionAttemptRef.current === started.id) {
         submissionAttemptRef.current = null;
         if (mountedRef.current && attemptRef.current?.id === started.id) setSubmissionBusy(false);
       }
     }
-  }, [navigate, refresh]);
+  }, [enqueueSave, navigate, refresh]);
 
   const quitAttempt = useCallback(async () => {
     const started = attemptRef.current;
-    if (!started || quitAttemptRef.current || submissionAttemptRef.current) return;
+    if (!started || quitAttemptRef.current || submissionAttemptRef.current || timeDecisionAttemptRef.current) return;
+    const queue = saveQueue.current;
     quitAttemptRef.current = started.id;
     if (mountedRef.current) setQuitBusy(true);
     try {
-      await saveQueue.current;
+      if (!await enqueueSave(started.id, 'flush')) return;
       const current = attemptRef.current;
       if (!current || current.id !== started.id) return;
-      if (saveFailed.current) throw new Error('An attempt update could not be saved. Reload the attempt and try again before quitting.');
       await api.save(current.id, {
         currentIndex: current.currentIndex,
         elapsedSeconds: current.mode === 'untimed' ? elapsedRef.current : undefined,
       });
       await refresh().catch(() => undefined);
-      if (!mountedRef.current || attemptRef.current?.id !== current.id) return;
+      if (!mountedRef.current || queue !== saveQueue.current || attemptRef.current?.id !== current.id) return;
       navigate('/ucat/qbank/history');
     } catch (cause) {
-      if (mountedRef.current && attemptRef.current?.id === started.id) setError(cause instanceof Error ? cause.message : 'Could not quit attempt safely');
+      if (mountedRef.current && queue === saveQueue.current) setError(cause instanceof Error ? cause.message : 'Could not quit attempt safely');
     } finally {
-      if (quitAttemptRef.current === started.id) {
+      if (queue === saveQueue.current && quitAttemptRef.current === started.id) {
         quitAttemptRef.current = null;
         if (mountedRef.current && attemptRef.current?.id === started.id) setQuitBusy(false);
       }
     }
-  }, [navigate, refresh]);
+  }, [enqueueSave, navigate, refresh]);
 
   const switchToUntimed = useCallback(async () => {
     const started = attemptRef.current;
-    if (!started || started.activityType !== 'practice' || started.mode !== 'timed' || timeDecisionAttemptRef.current || submissionAttemptRef.current) return;
+    if (!started || started.activityType !== 'practice' || started.mode !== 'timed' || timeDecisionAttemptRef.current || submissionAttemptRef.current || quitAttemptRef.current) return;
+    const queue = saveQueue.current;
     timeDecisionAttemptRef.current = started.id;
     if (mountedRef.current) {
       setError('');
       setTimeDecisionBusy(true);
     }
     try {
-      await saveQueue.current;
+      if (!await enqueueSave(started.id, 'flush')) return;
       const current = attemptRef.current;
       if (!current || current.id !== started.id) return;
-      if (saveFailed.current) throw new Error('An attempt update could not be saved. Reload the attempt and try again before switching to untimed mode.');
       const value = await api.switchToUntimed(current.id);
       await refresh().catch(() => undefined);
-      if (!mountedRef.current || attemptRef.current?.id !== current.id) return;
+      if (!mountedRef.current || queue !== saveQueue.current || attemptRef.current?.id !== current.id) return;
       attemptRef.current = value;
       setAttempt(value);
       setElapsed(value.elapsedSeconds);
@@ -229,28 +271,29 @@ export function Exam() {
       autoRef.current = false;
       setError('');
     } catch (cause) {
-      if (mountedRef.current && attemptRef.current?.id === started.id) setError(cause instanceof Error ? cause.message : 'Could not switch to untimed mode');
+      if (mountedRef.current && queue === saveQueue.current) setError(cause instanceof Error ? cause.message : 'Could not switch to untimed mode');
     } finally {
-      if (timeDecisionAttemptRef.current === started.id) {
+      if (queue === saveQueue.current && timeDecisionAttemptRef.current === started.id) {
         timeDecisionAttemptRef.current = null;
         if (mountedRef.current && attemptRef.current?.id === started.id) {
           setTimeDecisionBusy(false);
           window.requestAnimationFrame(() => {
-            if (timeExpiredSwitchRef.current?.isConnected && !timeExpiredSwitchRef.current.disabled) timeExpiredSwitchRef.current.focus();
+            if (queue === saveQueue.current && timeExpiredSwitchRef.current?.isConnected && !timeExpiredSwitchRef.current.disabled) timeExpiredSwitchRef.current.focus();
           });
         }
       }
     }
-  }, [refresh]);
+  }, [enqueueSave, refresh]);
 
   const submitExpiredAttempt = useCallback(async () => {
     const started = attemptRef.current;
-    if (!started || submissionAttemptRef.current || timeDecisionAttemptRef.current) return;
+    if (!started || submissionAttemptRef.current || timeDecisionAttemptRef.current || quitAttemptRef.current) return;
+    const queue = saveQueue.current;
     setError('');
     await completeSection();
     if (!mountedRef.current || attemptRef.current?.id !== started.id) return;
     window.requestAnimationFrame(() => {
-      if (timeExpiredSubmitRef.current?.isConnected && !timeExpiredSubmitRef.current.disabled) timeExpiredSubmitRef.current.focus();
+      if (queue === saveQueue.current && timeExpiredSubmitRef.current?.isConnected && !timeExpiredSubmitRef.current.disabled) timeExpiredSubmitRef.current.focus();
     });
   }, [completeSection]);
 
@@ -302,44 +345,56 @@ export function Exam() {
     return () => window.clearInterval(timer);
   }, [attemptId, attemptMode, attemptStatus, enqueueSave]);
 
-  const saveResponse = (value: ResponseValue) => {
-    if (!attempt || !question || submissionAttemptRef.current || quitAttemptRef.current || timeExpiredOpen) return;
-    const attemptId = attempt.id;
-    const questionId = question.id;
+  // A click can land between the deadline and the next 250 ms timer tick.
+  // Validate the exact timestamp that will be sent, before updating local state.
+  const beginMutation = useCallback(() => {
     const current = attemptRef.current;
-    if (!current || current.id !== attemptId) return;
+    if (!current || current.id !== attemptId || current.status !== 'active' || submissionAttemptRef.current
+      || quitAttemptRef.current || timeDecisionAttemptRef.current || timeExpiredOpen) return null;
+    const mutationInitiatedAt = Date.now();
+    if (current.mode === 'timed' && current.deadline !== null && mutationInitiatedAt >= current.deadline) return null;
+    return { current, mutationInitiatedAt };
+  }, [attemptId, timeExpiredOpen]);
+  const saveResponse = (value: ResponseValue) => {
+    const mutation = beginMutation();
+    if (!mutation || !question) return;
+    const { current, mutationInitiatedAt } = mutation;
+    const questionId = question.id;
     const optimistic = { ...current, responses: { ...current.responses, [questionId]: value } };
     attemptRef.current = optimistic;
     setAttempt(optimistic);
-    void enqueueSave(attemptId, { response: { questionId, value } });
+    void enqueueSave(current.id, { mutationInitiatedAt, response: { questionId, value } });
   };
   const move = (index: number) => {
-    const current = attemptRef.current;
-    if (!current || submissionAttemptRef.current || quitAttemptRef.current || timeExpiredOpen) return;
+    const mutation = beginMutation();
+    if (!mutation) return;
+    const { current, mutationInitiatedAt } = mutation;
     const next = Math.max(0, Math.min(ids.length - 1, index));
     const optimistic = { ...current, currentIndex: next };
     attemptRef.current = optimistic;
     setAttempt(optimistic);
     const nextId = ids[next];
     if (nextId) setSeenQuestionIds((seen) => new Set(seen).add(nextId));
-    void enqueueSave(current.id, { currentIndex: next, elapsedSeconds: current.mode === 'untimed' ? elapsedRef.current : undefined });
+    void enqueueSave(current.id, { mutationInitiatedAt, currentIndex: next, elapsedSeconds: current.mode === 'untimed' ? elapsedRef.current : undefined });
   };
   const toggleFlag = () => {
-    const current = attemptRef.current;
-    if (!current || !question || submissionAttemptRef.current || quitAttemptRef.current || timeExpiredOpen) return;
+    const mutation = beginMutation();
+    if (!mutation || !question) return;
+    const { current, mutationInitiatedAt } = mutation;
     const flags = current.flags.includes(question.id) ? current.flags.filter((item) => item !== question.id) : [...current.flags, question.id];
     const optimistic = { ...current, flags };
     attemptRef.current = optimistic;
     setAttempt(optimistic);
-    void enqueueSave(current.id, { toggleFlag: question.id });
+    void enqueueSave(current.id, { mutationInitiatedAt, flag: { questionId: question.id, flagged: flags.includes(question.id) } });
   };
   const beginNext = async () => {
     if (!attempt || transitionAttemptRef.current) return;
+    const queue = saveQueue.current;
     transitionAttemptRef.current = attempt.id;
     setTransitionBusy(true);
     try {
       const value = await api.beginSection(attempt.id);
-      if (!mountedRef.current || attemptRef.current?.id !== attempt.id) return;
+      if (!mountedRef.current || queue !== saveQueue.current || attemptRef.current?.id !== attempt.id) return;
       attemptRef.current = value;
       setAttempt(value);
       const nextSection = value.activityType === 'full' ? sectionOrder[value.currentSection] : value.section;
@@ -355,9 +410,9 @@ export function Exam() {
       autoRef.current = false;
       setError('');
     } catch (cause) {
-      if (mountedRef.current && attemptRef.current?.id === attempt.id) setError(cause instanceof Error ? cause.message : 'Could not start the next section');
+      if (mountedRef.current && queue === saveQueue.current) setError(cause instanceof Error ? cause.message : 'Could not start the next section');
     } finally {
-      if (transitionAttemptRef.current === attempt.id) {
+      if (queue === saveQueue.current && transitionAttemptRef.current === attempt.id) {
         transitionAttemptRef.current = null;
         if (mountedRef.current && attemptRef.current?.id === attempt.id) setTransitionBusy(false);
       }
@@ -371,6 +426,7 @@ export function Exam() {
       event.preventDefault();
       if (timeExpiredOpen) return;
       if (maiOpen) setMaiOpen(false);
+      else if (quitOpen && quitAttemptRef.current) return;
       else if (quitOpen) setQuitOpen(false);
       else if (confirmOpen && submissionAttemptRef.current) return;
       else if (confirmOpen && attemptRef.current?.activityType === 'practice') setConfirmOpen(false);
@@ -400,7 +456,7 @@ export function Exam() {
     return () => window.cancelAnimationFrame(frame);
   }, [attemptId, attemptStatus]);
 
-  if (error && !attempt) return <div className="center-message" role="alert"><h1>Attempt unavailable</h1><p>{error}</p><button className="button primary" onClick={() => navigate('/ucat/qbank/practice/subtest')}>RETURN TO QBANK</button></div>;
+  if (error && !attempt) return <div className="center-message" role="alert"><h1>Attempt unavailable</h1><p>{error}</p><button className="button primary" onClick={() => setLoadVersion(value => value + 1)}>TRY AGAIN</button><button className="button outline" onClick={() => navigate('/ucat/qbank/practice/subtest')}>RETURN TO QBANK</button></div>;
   if (!attempt) return <div className="center-message">Loading attempt…</div>;
   if (attempt.status === 'transition') {
     const next = sectionOrder[Math.min(attempt.currentSection + 1, 3)];
@@ -425,11 +481,14 @@ export function Exam() {
   return <div className="exam-screen">
     <header className="exam-header"><div className="exam-title">MedEntry QBank ({attempt.label}) - {ids.length} Questions - Evaluation User</div><div className="exam-status"><span className="exam-timer" role="timer" aria-live="off"><Clock3 className="exam-clock-icon" size={20} />{attempt.mode === 'timed' ? timeExpiredOpen ? `Overtime ${formatTime(overtime)}` : `Time remaining ${formatTime(remaining)}` : `Time elapsed ${formatTime(elapsed)}`}</span><span aria-label={`Question ${attempt.currentIndex + 1} of ${ids.length}`}><ExamPositionIcon className="exam-glyph exam-position-icon" />{attempt.currentIndex + 1} of {ids.length}</span></div></header>
     <div className="exam-toolbar"><button onClick={() => setCalculatorOpen(true)} aria-label="Open calculator"><ExamCalculatorIcon className="exam-glyph exam-calculator-icon" />Calculator</button><button className={attempt.flags.includes(question.id) ? 'active' : ''} aria-pressed={attempt.flags.includes(question.id)} onClick={toggleFlag} aria-label="Flag for review"><ExamFlagIcon className="exam-glyph exam-flag-icon" />Flag for review</button></div>
-    {error && <div className="save-error" role="alert">{error}</div>}
+    {error && !confirmOpen && !quitOpen && !timeExpiredOpen && !navigatorOpen && !maiOpen && <div className="save-error">
+      <span role="alert">{error}</span>
+      {saveError && <button type="button" className="text-button" disabled={retryingSave || submissionBusy || quitBusy} onClick={retrySave}>{retryingSave ? 'SAVING…' : 'RETRY SAVE'}</button>}
+    </div>}
     <main className="exam-body"><QuestionView attemptId={attempt.id} question={question} response={attempt.responses[question.id]} onChange={saveResponse} /></main>
     <button className="exam-mai" aria-label="Chat with Mai" onClick={() => setMaiOpen(true)}><ExamMaiIcon className="exam-glyph exam-mai-icon" /></button>
     <footer className="exam-footer"><button className="exit-button" onClick={() => { if (isPractice) setQuitOpen(true); else { setNavigatorReturnToEnd(false); setNavigatorOpen(true); } }}><ExamQuitIcon className="exam-glyph exam-quit-icon" />Quit Question Bank</button><div><button disabled={attempt.currentIndex === 0} onClick={() => move(attempt.currentIndex - 1)}><ExamArrowLeftIcon className="exam-glyph exam-arrow-icon" />Previous</button><button className="navigator-button" onClick={() => { setNavigatorReturnToEnd(false); setNavigatorOpen(true); }}><ExamNavigatorIcon className="exam-glyph exam-navigator-icon" />Navigator</button>{isFinalQuestion
-      ? isPractice ? <button className="next-button terminal-next" data-evidence-state="observed-prescore" onClick={() => setPrescoreOpen(true)}>Next <ExamArrowRightIcon className="exam-glyph exam-arrow-icon" /></button> : <span className="next-button terminal-next" data-evidence-state="visible-only">Next <ExamArrowRightIcon className="exam-glyph exam-arrow-icon" /></span>
+      ? isPractice ? <button className="next-button terminal-next" data-evidence-state="observed-prescore" onClick={() => setPrescoreOpen(true)}>Next <ExamArrowRightIcon className="exam-glyph exam-arrow-icon" /></button> : <button className="next-button terminal-next" data-evidence-state="isolated-rehearsal" onClick={() => { setNavigatorReturnToEnd(false); setNavigatorOpen(true); }}>Next <ExamArrowRightIcon className="exam-glyph exam-arrow-icon" /></button>
       : <button className="next-button" onClick={() => move(attempt.currentIndex + 1)}>Next <ExamArrowRightIcon className="exam-glyph exam-arrow-icon" /></button>}</div></footer>
     {navigatorOpen && <Navigator attempt={attempt} ids={ids} current={attempt.currentIndex} seenQuestionIds={seenQuestionIds} referenceContract={isPractice} onJump={(index) => { move(index); setNavigatorOpen(false); }} onClose={() => setNavigatorOpen(false)} onEnd={() => { setNavigatorOpen(false); setConfirmOpen(true); }} />}
     {quitDialog}

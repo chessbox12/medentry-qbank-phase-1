@@ -4,8 +4,9 @@ test.describe.configure({ mode: 'serial' });
 
 let createdAttemptId: string | undefined;
 
-test.beforeEach(() => {
+test.beforeEach(async ({ request }) => {
   createdAttemptId = undefined;
+  expect((await request.post('http://127.0.0.1:4173/api/test/reset')).status()).toBe(204);
 });
 
 test.afterEach(async ({ request }) => {
@@ -23,7 +24,7 @@ test('Practice matches the retained unfinished banner, setup steps and switches 
   const banner = page.locator('.incomplete-banner');
   const steps = page.locator('.setup-step');
   const switches = page.locator('.switch-row > i');
-  await expect(banner).toContainText('incomplete QBank practice attempt');
+  await expect(banner).toContainText('You have 1 incomplete QBank practice attempt.');
   await expect.poll(() => roundedBox(banner)).toEqual({ x: 568, y: 104, width: 816, height: 54 });
   await expect(banner).toHaveCSS('background-color', 'rgb(254, 242, 242)');
   await expect.poll(() => roundedBox(steps.first())).toMatchObject({ y: 174, height: 48 });

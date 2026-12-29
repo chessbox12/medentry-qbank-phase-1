@@ -4,6 +4,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+// An absolute update can be replayed safely when the first response was lost.
+// Keep toggleFlag for older clients but reject ambiguous requests.
+export function updatedFlags(current: string[], activeIds: string[], input: { flag?: unknown; toggleFlag?: unknown }) {
+  const { flag, toggleFlag } = input;
+  if (flag === undefined && toggleFlag === undefined) return current;
+  if (flag !== undefined && (toggleFlag !== undefined || !isRecord(flag) || typeof flag.flagged !== 'boolean')) {
+    throw new Error('Choose one valid flag action');
+  }
+  const id = flag === undefined ? toggleFlag : flag.questionId;
+  if (typeof id !== 'string' || !activeIds.includes(id)) throw new Error('Question is not in the active section');
+  const flagged = flag === undefined ? !current.includes(id) : flag.flagged;
+  if (!flagged) return current.filter(value => value !== id);
+  return current.includes(id) ? current : [...current, id];
+}
+
 export function isValidQuestionResponse(question: PublicQuestion, value: unknown): value is ResponseValue {
   if (question.renderer === 'yesno') {
     if (!isRecord(value)) return false;

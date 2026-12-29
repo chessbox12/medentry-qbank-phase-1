@@ -146,18 +146,23 @@ test('Review enters fullscreen, keeps the current question and recovers when nat
   const enter = page.getByRole('button', { name: 'Enter fullscreen' });
   const exit = page.getByRole('button', { name: 'Exit fullscreen' });
   const main = page.locator('.review-main');
+  const nativeSupported = await page.evaluate(() => document.fullscreenEnabled && typeof Element.prototype.requestFullscreen === 'function');
+  const nativeReview = () => page.evaluate(() => document.fullscreenElement === document.querySelector('.review-screen'));
   await enter.click();
   await expect(exit).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(nativeReview).toBe(nativeSupported);
   await expect(page.locator('.review-topbar')).toBeHidden();
   await expect.poll(() => main.evaluate((node) => node.clientHeight === window.innerHeight)).toBe(true);
   await page.getByRole('button', { name: 'NEXT' }).click();
   await expect(page.locator('.review-pagination [aria-current="page"]')).toHaveText('4');
   await exit.click();
   await expect(enter).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
   await expect(page.locator('.review-topbar')).toBeVisible();
   await enter.click();
   await expect(exit).toBeVisible();
-  if (await page.evaluate(() => Boolean(document.fullscreenElement))) {
+  await expect.poll(nativeReview).toBe(nativeSupported);
+  if (nativeSupported) {
     await page.evaluate(() => document.exitFullscreen());
   } else {
     await page.keyboard.press('Escape');
@@ -167,6 +172,7 @@ test('Review enters fullscreen, keeps the current question and recovers when nat
   await page.evaluate(() => Object.defineProperty(document, 'fullscreenEnabled', { value: false, configurable: true }));
   await enter.click();
   await expect(exit).toBeVisible();
+  expect(await page.evaluate(() => document.fullscreenElement === null)).toBe(true);
   await expect(page.locator('.review-topbar')).toBeHidden();
   await page.keyboard.press('Escape');
   await expect(enter).toBeVisible();

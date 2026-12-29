@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { BANK_VERSION } from '../../server/fixtures.js';
 import { authorizeAttemptAsset, createQuestionSource, publicQuestion, resolveImportedAsset, scopeImportedAssets } from '../../server/question-source.js';
+import checkServer from '../e2e/check-server.js';
 
 function bundle(section: 'VR' | 'DM' | 'QR', id: string) {
   return seal({
@@ -65,6 +67,52 @@ function trustedBundleDigest(document: { provenance: Record<string, unknown> }):
 }
 
 describe('local imported question provider', () => {
+  it.each([
+    ['test', undefined],
+    ['development', 'true'],
+  ])('ignores inherited bundle settings under NODE_ENV=%s and VITEST=%s', async (mode, vitest) => {
+    vi.resetModules();
+    try {
+      vi.stubEnv('NODE_ENV', mode);
+      vi.stubEnv('VITEST', vitest);
+      vi.stubEnv('MEDENTRY_IMPORTED_BANK_FILES', 'nonexistent-synthetic.bundle.json');
+      vi.stubEnv('MEDENTRY_TRUSTED_BUNDLE_DIGESTS', 'invalid-synthetic-digest');
+      vi.stubEnv('MEDENTRY_TRUSTED_VALIDATION_DIGESTS', 'invalid-legacy-digest');
+      const source = await import('../../server/question-source.js');
+      expect(source.QUESTION_SOURCE).toBe('synthetic-fixtures');
+      expect(source.BANK_VERSION).toBe(BANK_VERSION);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
+  it('checks both the browser proxy and API before allowing test database mutations', async () => {
+    const healthy = {
+      ok: true, runtimeMode: 'test', questionSource: 'synthetic-fixtures', bankVersion: BANK_VERSION,
+      databaseIdentity: hash(join(process.cwd(), 'data/e2e.sqlite')),
+    };
+    const fetchHealth = vi.fn(async () => Response.json(healthy));
+    vi.stubGlobal('fetch', fetchHealth);
+    try {
+      await checkServer();
+      for (const port of [4173, 5173]) {
+        expect(fetchHealth).toHaveBeenCalledWith(`http://127.0.0.1:${port}/api/health`, expect.objectContaining({ redirect: 'error' }));
+      }
+      for (const mismatch of [
+        { ok: false }, { runtimeMode: 'development' }, { questionSource: 'private-local-import' },
+        { bankVersion: 'stale' }, { databaseIdentity: hash('another-database') },
+      ]) {
+        fetchHealth.mockResolvedValueOnce(Response.json({ ...healthy, ...mismatch }));
+        await expect(checkServer()).rejects.toThrow('port 4173');
+      }
+      fetchHealth.mockResolvedValueOnce(Response.json(healthy)).mockResolvedValueOnce(new Response(null, { status: 404 }));
+      await expect(checkServer()).rejects.toThrow('port 5173');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('uses fixtures when no private bundle is configured', () => {
     const source = createQuestionSource();
     expect(source.source).toBe('synthetic-fixtures');
