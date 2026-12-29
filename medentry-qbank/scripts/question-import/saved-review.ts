@@ -1,0 +1,129 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type { Plugin } from 'vite';
+import type { ImportSection, SourceRecord, ValidationManifest } from './contract.js';
+import { choiceEntries, hasExplanationVisual, hasQuestionVisual, questionTable, recordsFromRoot, sourceDigest, sourceRef } from './validate.js';
+
+const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
+const visuals = (row: SourceRecord) => Array.isArray(row.visuals) ? row.visuals.length : 0;
+const cards = (row: SourceRecord) => row.format === 'five_yes_no';
+
+// A pending review is never an ImportedQuestion. Only project display fields for
+// one row at a time. In particular, omit source images, paths and review metadata.
+function displayRow(row: SourceRecord) {
+  const captured = ['review', 'official'].includes(text(row.explanation_source))
+    && (row.explanation_read as SourceRecord | undefined)?.status === 'captured';
+  return {
+    prompt: text(row.prompt_or_combined_text),
+    stimulus: text(row.stimulus),
+    table: questionTable(row),
+    choices: cards(row) ? [] : choiceEntries(row),
+    answer: cards(row) ? '' : text(row.correct_answer),
+    explanation: captured ? text(row.explanation) : '',
+    statements: cards(row) && Array.isArray(row.statements) ? row.statements.map(statement => ({
+      text: text(statement.statement), answer: text(statement.answer),
+      explanation: captured ? text(statement.explanation) : '',
+    })) : [],
+    questionVisual: hasQuestionVisual(row),
+    explanationVisual: hasExplanationVisual(row),
+  };
+}
+
+function loadCheckpoint(section: ImportSection, files: string[]) {
+  const [bank, candidates, auditBytes, statusBytes] = files.map(file => readFileSync(file));
+  const audit = JSON.parse(auditBytes.toString());
+  const status = JSON.parse(statusBytes.toString());
+  const manifest: ValidationManifest = JSON.parse(candidates.toString());
+  if (sha(bank) !== audit.bankSHA256 || audit.bankSHA256 !== status.bank_sha256
+    || sha(candidates) !== audit.manifestSHA256 || manifest.section !== section
+    || manifest.schemaVersion !== 2 || status.records !== audit.records
+    || Object.keys(manifest.entries).length !== audit.eligible) throw Error('Checkpoint mismatch');
+
+  const records = recordsFromRoot(JSON.parse(bank.toString()));
+  const refs = new Set<string>();
+  const groups = new Map<string, number>();
+  const rows = records.filter((row, index) => {
+    const ref = sourceRef(row, section, index);
+    const entry = manifest.entries[ref];
+    if (!entry) return false;
+    if (entry.validated !== false || row.section !== section || refs.has(ref)
+      || entry.sourceDigest !== sourceDigest(row)) throw Error('Invalid review candidate');
+    refs.add(ref);
+    if (section === 'VR') {
+      const group = text(row.group_id);
+      groups.set(group, (groups.get(group) ?? 0) + 1);
+    }
+    return true;
+  });
+  if (records.length !== audit.records || rows.length !== audit.eligible || groups.has('')
+    || [...groups.values()].some(size => size !== 4)) throw Error('Incomplete checkpoint');
+  const filters = { all: rows, cards: rows.filter(cards), visuals: rows.filter(visuals) };
+  return {
+    filters,
+    summary: {
+      section, saved: records.length, candidates: rows.length, cards: filters.cards.length,
+      visualRows: filters.visuals.length, placements: rows.reduce((sum, row) => sum + visuals(row), 0),
+      passages: groups.size,
+    },
+  };
+}
+
+// The monitor atomically replaces these files. Do not mix generations or fall
+// back to cached rows while it is writing a new bank or candidate manifest.
+export function savedReviewReader(root: string) {
+  const cache = new Map<ImportSection, { stamp: string; data: ReturnType<typeof loadCheckpoint> }>();
+  return (section: ImportSection, filter: 'all' | 'cards' | 'visuals', position: number) => {
+    if (!['QR', 'VR', 'DM'].includes(section) || !Number.isSafeInteger(position) || position < 1) throw Error('Invalid selection');
+    const dir = resolve(root, 'data/imported/continuous', section.toLowerCase());
+    const files = ['bank.json', 'candidates.json', 'integration.json', 'status.json'].map(name => resolve(dir, name));
+    const fingerprint = () => files.map(file => {
+      if (realpathSync(file) !== file) throw Error('Unexpected link');
+      const stats = statSync(file, { bigint: true });
+      if (!stats.isFile()) throw Error('Invalid checkpoint');
+      return [stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].join('-');
+    }).join('/');
+    const stamp = fingerprint();
+    let checkpoint = cache.get(section);
+    if (checkpoint?.stamp !== stamp) {
+      checkpoint = { stamp, data: loadCheckpoint(section, files) };
+      if (fingerprint() !== stamp) throw Error('Checkpoint changed');
+      cache.set(section, checkpoint);
+    }
+    const { summary, filters } = checkpoint.data;
+    const selection = filters[filter];
+    const index = Math.min(position, selection.length);
+    return { ...summary, total: selection.length, position: index, row: index ? displayRow(selection[index - 1]) : null };
+  };
+}
+
+export function savedReviewPlugin(): Plugin {
+  return {
+    name: 'local-saved-review', apply: 'serve',
+    configureServer(server) {
+      const read = savedReviewReader(realpathSync(server.config.root));
+      server.middlewares.use('/__saved-review', (req, res) => {
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        const match = /^\/(QR|VR|DM)\/(all|cards|visuals)\/([1-9]\d{0,6})$/.exec(req.url ?? '');
+        if (!match || req.method !== 'GET' || req.socket.remoteAddress !== '127.0.0.1'
+          || req.headers.host !== '127.0.0.1:' + req.socket.localPort
+          || req.headers['sec-fetch-site'] !== 'same-origin' || req.headers['x-saved-review'] !== '1'
+          || (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host)) {
+          res.statusCode = 404;
+          return res.end();
+        }
+        try {
+          const result = read(match[1] as ImportSection, match[2] as 'all' | 'cards' | 'visuals', Number(match[3]));
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify(result));
+        } catch {
+          res.statusCode = 503;
+          res.end();
+        }
+      });
+    },
+  };
+}

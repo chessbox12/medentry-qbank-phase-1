@@ -1,0 +1,42 @@
+.saved-review { color: #233345; padding: clamp(16px, 3vw, 40px); line-height: 1.55; min-width: 0; }
+.saved-review header, .saved-review nav, .saved-stats, .saved-tools, .saved-tools form, .saved-review header span {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.saved-review header, .saved-tools { justify-content: space-between; }
+.saved-review header span, .saved-stats { color: #526476; }
+.saved-review h1 { margin: 0 0 4px; }
+.saved-review a, .saved-review button { color: #215d8a; font-weight: 600; }
+.saved-review nav { margin: 26px 0 18px; padding-bottom: 14px; border-bottom: 1px solid #dbe1e7; }
+.saved-review button, .saved-review select, .saved-review input {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 12px;
+  min-height: 38px; border-radius: 6px; border: 1px solid #cdd7e1; background: white; cursor: pointer;
+}
+.saved-review button:disabled { cursor: default; opacity: .4; }
+.saved-review button:hover:enabled, .saved-review button[aria-pressed="true"] { background: #215d8a; border-color: #215d8a; color: white; }
+.saved-review select { color: inherit; max-width: 100%; }
+.saved-tools { margin: 16px 0 22px; }
+.saved-tools form { gap: 6px; }
+.saved-tools input { width: 78px; cursor: text; }
+.saved-tools button { padding: 7px; }
+.saved-stats { gap: 6px 20px; }
+.saved-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.saved-single { max-width: 840px; margin: 0 auto; }
+.saved-review article { min-width: 0; border: 1px solid #dae1e8; border-radius: 10px; padding: clamp(15px, 2vw, 28px); font-size: 16px; overflow-wrap: anywhere; }
+.saved-review article p, .saved-review article span { white-space: pre-wrap; }
+.saved-prompt { font-weight: 600; }
+.saved-choice, .saved-card { padding: 12px 0; border-top: 1px solid #e6ebef; }
+.saved-choice { display: flex; gap: 16px; }
+.saved-choice strong { color: #215d8a; }
+.saved-key, .saved-warning { padding: 14px; border-radius: 6px; background: #edf5fc; margin: 12px 0 0; }
+.saved-key p:last-child { margin: 5px 0 0; }
+.saved-review .saved-reveal { margin-top: 12px; font-size: 14px; }
+.saved-warning { color: #744900; background: #fff4d7; }
+.saved-table { overflow: auto; }
+.saved-table table { width: 100%; border-collapse: collapse; }
+.saved-table th, .saved-table td { padding: 7px; border: 1px solid #dbe1e7; }
+.saved-table th { background: #f3f6f9; }
+.saved-table caption { text-align: left; margin-bottom: 12px; }
+@media (max-width: 960px) {
+  .saved-columns { grid-template-columns: minmax(0, 1fr); }
+  .saved-review nav button { flex: 1 1 180px; }
+}

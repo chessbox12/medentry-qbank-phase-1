@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { savedReviewPlugin } from './scripts/question-import/saved-review.js';
 
 function containsFiles(directory: string): boolean {
   return existsSync(directory) && readdirSync(directory, { withFileTypes: true }).some((entry) => entry.isFile() || entry.isSymbolicLink() || (entry.isDirectory() && containsFiles(resolve(directory, entry.name))));
@@ -18,9 +19,12 @@ export default defineConfig(({ command }) => {
   if (command === 'build') assertNoLegacyPrivateAssets();
   return {
     base: process.env.GITHUB_PAGES === 'true' ? '/medentry-qbank-phase-1/' : '/',
-    plugins: [react()],
+    plugins: [react(), command === 'serve' && process.env.VITE_SAVED_REVIEW === 'true'
+      && process.env.GITHUB_PAGES !== 'true' && savedReviewPlugin()],
     server: {
       host: '127.0.0.1',
+      fs: { deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx}', '**/.git/**', '**/data/imported/**', '**/data/*.sqlite*'] },
+      watch: { ignored: ['**/data/imported/**'] },
       port: 5173,
       proxy: { '/api': 'http://127.0.0.1:4173' },
     },

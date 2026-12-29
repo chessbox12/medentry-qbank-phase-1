@@ -1,0 +1,131 @@
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createServer } from 'vite';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { ImportSection, SourceRecord } from '../../scripts/question-import/contract.js';
+import { auditSource, candidateManifest } from '../../scripts/question-import/validate.js';
+import { savedReviewPlugin, savedReviewReader } from '../../scripts/question-import/saved-review.js';
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+const sha = (data: string) => createHash('sha256').update(data).digest('hex');
+const sample = (section: ImportSection, id = 'synthetic'): SourceRecord => ({
+  section, id, format: 'single_choice', prompt_or_combined_text: 'Synthetic prompt',
+  choices: { A: 'Alpha', B: 'Beta' }, correct_answer: 'B', explanation: 'Synthetic explanation',
+  explanation_source: 'review', explanation_read: { status: 'captured' }, check: [],
+});
+
+function fixture(section: ImportSection, source: unknown) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'saved-review-')));
+  roots.push(root);
+  const dir = join(root, 'data/imported/continuous', section.toLowerCase());
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'test.png'), 'synthetic asset');
+  const audit = auditSource(source, section, dir);
+  const manifest = candidateManifest(audit, section);
+  const bank = JSON.stringify(source);
+  const candidates = JSON.stringify(manifest);
+  writeFileSync(join(dir, 'bank.json'), bank);
+  writeFileSync(join(dir, 'candidates.json'), candidates);
+  writeFileSync(join(dir, 'integration.json'), JSON.stringify({
+    bankSHA256: sha(bank), manifestSHA256: sha(candidates), records: audit.length,
+    eligible: Object.keys(manifest.entries).length,
+  }));
+  writeFileSync(join(dir, 'status.json'), JSON.stringify({ records: audit.length, bank_sha256: sha(bank) }));
+  return { root, dir, read: savedReviewReader(root) };
+}
+
+describe('private saved question review', () => {
+  it('only serves individual same-origin loopback requests and renders text without exposing the key', async () => {
+    const { root } = fixture('QR', [
+      { ...sample('QR'), prompt_or_combined_text: 'Test <em>prompt</em>' }, sample('QR', 'second'),
+    ]);
+    const server = await createServer({
+      configFile: false, root, logLevel: 'silent', plugins: [savedReviewPlugin()],
+      server: { host: '127.0.0.1', port: 0, hmr: false }, optimizeDeps: { noDiscovery: true },
+    });
+    try {
+      await server.listen();
+      const address = server.httpServer!.address();
+      if (!address || typeof address === 'string') throw Error('Missing test listener');
+      const url = 'http://127.0.0.1:' + address.port + '/__saved-review/QR/all/1';
+      const headers = { 'X-Saved-Review': '1', 'Sec-Fetch-Site': 'same-origin' };
+      expect((await fetch(url)).status).toBe(404);
+      expect((await fetch(url, { headers: { ...headers, Origin: 'https://example.org' } })).status).toBe(404);
+      expect((await fetch(url, { headers, method: 'POST' })).status).toBe(404);
+      const response = await fetch(url, { headers });
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      const data = await response.json();
+      expect(data).toMatchObject({ total: 2, position: 1, row: { answer: 'B' } });
+      expect(data.rows).toBeUndefined();
+      const view = await import('../../src/pages/' + 'SavedReview.tsx');
+      const html = renderToStaticMarkup(createElement(view.SavedCandidate, { row: data.row }));
+      expect(html).toContain('Test &lt;em&gt;prompt&lt;/em&gt;');
+      expect(html).not.toContain('Synthetic explanation');
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('keeps all five statements with their answers, explanations and full prompt', () => {
+    const statements = Array.from({ length: 5 }, (_, i) => ({
+      statement: 'Statement ' + i, answer: i % 2 ? 'Yes' : 'No', explanation: 'Reason ' + i,
+    }));
+    const { read } = fixture('DM', [
+      { ...sample('DM'), format: 'five_yes_no', prompt_or_combined_text: 'Full left pane', statements },
+      { ...sample('DM', 'excluded'), correct_answer: '' },
+      { ...sample('DM', 'unverified'), explanation_source: 'generated' },
+    ]);
+    const page = read('DM', 'cards', 1);
+    expect(page).toMatchObject({ saved: 3, candidates: 2, cards: 1, total: 1 });
+    expect(page.row).toMatchObject({ prompt: 'Full left pane', explanation: 'Synthetic explanation', choices: [] });
+    expect(page.row?.statements).toEqual(statements.map(({ statement, ...rest }) => ({ text: statement, ...rest })));
+    expect(read('DM', 'all', 2).row?.explanation).toBe('');
+    expect(read('DM', 'visuals', 1).row).toBeNull();
+  });
+
+  it('preserves VR passage order and blocks incomplete groups', () => {
+    const questions = Array.from({ length: 4 }, (_, i) => sample('VR', 'sample-' + i));
+    const passage = { passage: 'Synthetic passage', questions };
+    const { read } = fixture('VR', { passages: [passage] });
+    expect(read('VR', 'all', 4)).toMatchObject({ passages: 1, total: 4, position: 4, row: { stimulus: passage.passage } });
+    const partial = fixture('VR', { passages: [{ ...passage, questions: questions.slice(0, 3) }] });
+    expect(() => partial.read('VR', 'all', 1)).toThrow('Incomplete checkpoint');
+  });
+
+  it('shows QR tables and counts placement flags independently of source files', () => {
+    const { read } = fixture('QR', [{
+      ...sample('QR'), tables: [{ location: 'question', caption: 'Test', rows: [['A', 'B'], ['1', '2']] }],
+      images: [{ path: 'test.png' }], visuals: [{ location: 'question' }, { location: 'explanation' }],
+      privateNote: 'never-return', source_ids: ['hidden-id'],
+    }]);
+    const page = read('QR', 'visuals', 1);
+    expect(page).toMatchObject({ placements: 2, visualRows: 1, row: {
+      table: { columns: ['A', 'B'], rows: [['1', '2']] }, questionVisual: true, explanationVisual: true,
+    } });
+    expect(JSON.stringify(page)).not.toMatch(/test\.png|never-return|hidden-id|assetReviews|sourceDigest/);
+  });
+
+  it.each(['bank', 'candidates', 'status', 'integration'])('invalidates a cached section when %s changes', name => {
+    const { read, dir } = fixture('DM', [sample('DM')]);
+    expect(read('DM', 'all', 1).total).toBe(1);
+    writeFileSync(join(dir, name + '.json'), '{}');
+    expect(() => read('DM', 'all', 1)).toThrow();
+  });
+
+  it('rejects duplicate references, unrecognised sections and symlinked input', () => {
+    const duplicate = fixture('DM', [sample('DM'), sample('DM')]);
+    expect(() => duplicate.read('DM', 'all', 1)).toThrow('Invalid review candidate');
+    const { read, dir } = fixture('QR', [sample('QR')]);
+    expect(() => read('MOCK' as ImportSection, 'all', 1)).toThrow('Invalid selection');
+    renameSync(join(dir, 'bank.json'), join(dir, 'other.json'));
+    symlinkSync(join(dir, 'other.json'), join(dir, 'bank.json'));
+    expect(() => read('QR', 'all', 1)).toThrow('Unexpected link');
+  });
+});

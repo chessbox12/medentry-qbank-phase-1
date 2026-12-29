@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppStateProvider } from './context';
 import { Practice } from './pages/Practice';
@@ -8,12 +9,16 @@ import { Results } from './pages/Results';
 import { Review } from './pages/Review';
 import { SidebarPage } from './pages/SidebarPages';
 
+const SavedReview = import.meta.env.DEV && import.meta.env.VITE_SAVED_REVIEW === 'true'
+  ? lazy(() => import('./pages/SavedReview')) : null;
+
 export default function App() {
   return (
     <AppStateProvider>
       <Routes>
         <Route path="/" element={<SidebarPage page="home" />} />
         <Route path="/ucat/qbank/practice/*" element={<Practice />} />
+        {SavedReview && <Route path="/ucat/qbank/saved" element={<Suspense fallback="Opening saved questions…"><SavedReview /></Suspense>} />}
         <Route path="/ucat/qbank/subtest-mocks" element={<Mocks kind="subtest" />} />
         <Route path="/ucat/qbank/full-exam-mocks" element={<Mocks kind="full" />} />
         <Route path="/ucat/qbank/history/*" element={<History />} />

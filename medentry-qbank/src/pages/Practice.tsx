@@ -336,6 +336,8 @@ export function Practice() {
       <div className="page-card practice-page">
         <div className={`practice-heading ${incomplete.length > 0 ? 'has-incomplete' : ''}`}>
           <h1>Practice</h1>
+          {import.meta.env.DEV && import.meta.env.VITE_SAVED_REVIEW === 'true' &&
+            <a className="button outline" href="/ucat/qbank/saved">Review saved questions</a>}
           {incomplete.length > 0 && <div className="incomplete-banner"><span>{staleIncomplete.length > 0 ? `${staleIncomplete.length} unfinished QBank practice ${staleIncomplete.length === 1 ? 'attempt uses' : 'attempts use'} an older question bank. Clear ${staleIncomplete.length === 1 ? 'it' : 'them'} to restart safely.` : `You have ${incomplete.length} incomplete QBank practice ${incomplete.length === 1 ? 'attempt' : 'attempts'}.`}</span><div>{resumableIncomplete[0] && <button className="button primary" onClick={() => navigate(incomplete.length > 1 ? '/ucat/qbank/history?attemptState=inprogress' : `/attempt/${resumableIncomplete[0].id}`)}>CONTINUE</button>}<button ref={clearTriggerRef} className="button outline" onClick={() => setDialog(staleIncomplete.length > 0 ? 'stale' : 'all')}>{staleIncomplete.length > 0 ? 'CLEAR & RESTART' : 'CLEAR'}</button></div></div>}
         </div>
         <div className="practice-layout">
