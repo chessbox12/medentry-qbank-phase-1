@@ -172,7 +172,7 @@
   .tr-actions { flex-wrap: wrap; }
 }
 
-.tr-modal.tr-performance {
+.tr-modal.tr-performance, .tr-modal.tr-leaderboard {
   width: min(762px, calc(100vw - 32px));
   max-width: none;
   max-height: 100dvh;
@@ -180,13 +180,39 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.tr-performance header { margin-bottom: 8px; }
-.tr-performance h2 { font-size: 24px; line-height: 24px; }
-.tr-performance header button {
+.tr-modal.tr-leaderboard { padding: 56px; border-radius: 6px; }
+.tr-leaderboard > .tr-outline { width: 94px; height: 50px; margin-top: 40px; justify-content: center; }
+.tr-board-scores > p:first-child { margin: 0; font-size: 16px; line-height: 24px; color: #494949; }
+.tr-points-info { position: relative; display: flex; justify-content: flex-end; }
+.tr-points-info button {
+  display: flex; align-items: center; gap: 4px; font-size: 14px; line-height: 20px;
+  background: none; border: 0; padding: 0; color: #666;
+}
+.tr-points-info [role=tooltip] {
+  position: absolute; top: calc(100% + 4px); right: 0; z-index: 1;
+  width: min(300px, 100%); background: #202020; color: white; font-size: 14px;
+  line-height: 20px; border-radius: 6px; padding: 10px 16px;
+}
+.tr-personal-score {
+  display: grid; align-items: center; gap: 12px; margin-top: 16px; padding: 0 12px;
+  grid-template-columns: 36px 32px minmax(0, 1fr) auto;
+  color: #202020; font-size: 14px; line-height: 20px; overflow-wrap: anywhere;
+}
+.tr-personal-score .tr-round-badge {
+  border-radius: 50%; background: #f4f4f4; height: 32px; display: grid; place-items: center;
+}
+.tr-personal-score output { color: #527b28; }
+.tr-board-scores > .tr-muted { margin: 24px 0 0; border-top: 2px solid #eee; padding-top: 16px; color: #666; }
+@media (max-width: 639px) {
+  .tr-modal.tr-leaderboard { padding: 64px 24px; }
+}
+:is(.tr-performance,.tr-leaderboard) header { margin-bottom: 8px; }
+:is(.tr-performance,.tr-leaderboard) h2 { font-size: 24px; line-height: 24px; font-weight: 600; }
+:is(.tr-performance,.tr-leaderboard) header button {
   position: absolute; top: 8px; right: 8px;
   width: 40px; height: 40px; display: grid; place-items: center;
 }
-.tr-performance header button svg { width: 16px; height: 16px; }
+:is(.tr-performance,.tr-leaderboard) header button svg { width: 16px; height: 16px; }
 .tr-performance-name { color: #494949; margin-bottom: 24px; }
 .tr-performance .tr-stats { grid-template-columns: repeat(4, minmax(0,1fr)); gap: 16px; }
 .tr-performance .tr-stats > * {

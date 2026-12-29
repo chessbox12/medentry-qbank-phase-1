@@ -103,6 +103,37 @@ export function Performance({ id, store, title, open }: StatsProps & { title: st
   </>;
 }
 
+export function Leaderboard({ title, store }: { title: string; store: TrainerStore }) {
+  const [help, setHelp] = useState(false);
+  const recent = store.history.slice(0, 10);
+  const mean = recent.length ? recent.reduce((sum, result) => sum + result.points, 0) / recent.length : null;
+  return <div className="tr-board-scores">
+    <p>{title}</p>
+    <div className="tr-points-info">
+      <button type="button" aria-label="About leaderboard points" aria-expanded={help}
+        aria-describedby={help ? 'tr-mean-help' : undefined}
+        onPointerEnter={event => { if (event.pointerType === 'mouse') setHelp(true); }}
+        onPointerLeave={event => { if (!event.currentTarget.matches(':focus-visible')) setHelp(false); }}
+        onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setHelp(true); }}
+        onBlur={() => setHelp(false)}
+        onClick={() => setHelp(true)}
+        onKeyDown={event => {
+          if (event.key === 'Escape' && help) { event.preventDefault(); event.stopPropagation(); setHelp(false); }
+        }}>Points <Info size={14} /></button>
+      {help && <span id="tr-mean-help" role="tooltip">Your points are the average of your last 10 completed attempts. If you have fewer than 10, all of them count.</span>}
+    </div>
+    <div className="tr-personal-score">
+      <span aria-label="Rank unavailable">—</span>
+      <span className="tr-round-badge"><Trophy size={16} aria-hidden /></span>
+      <span>You · {stages[displayLevel(store.level) - 1].name}</span>
+      <output aria-label="Average practice points">{mean === null ? 'N/A' : String(Number(mean.toFixed(1)))}</output>
+    </div>
+    <p className="tr-muted">{recent.length
+      ? 'Based on ' + recent.length + (recent.length === 1 ? ' completed attempt' : ' completed attempts') + ' in this browser.'
+      : 'Complete a round to see your average here.'} ANZ rankings are unavailable in this browser.</p>
+  </div>;
+}
+
 export function Rank({ history }: { history: Result[] }) {
   const goals = [
     [history.length >= 5, 'Complete 5 attempts'],

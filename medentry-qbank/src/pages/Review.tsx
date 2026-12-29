@@ -19,6 +19,18 @@ const filterOptions = [
 const mobileReview = '(max-width: 768px)';
 type ReviewOutcome = ReturnType<typeof responseOutcome>['state'];
 type ReviewMetaUpdate = { note?: string; bookmarked?: boolean; mistakeReason?: string; reviewed?: boolean };
+
+// An unreadable annotation must not invalidate the other fields or mark a
+// question as reviewed. In particular the string "false" is truthy in JS.
+function annotation(value?: ReviewMetaUpdate): ReviewMetaUpdate {
+  return {
+    note: typeof value?.note === 'string' ? value.note : '',
+    mistakeReason: typeof value?.mistakeReason === 'string' ? value.mistakeReason : '',
+    bookmarked: value?.bookmarked === true,
+    reviewed: value?.reviewed === true,
+  };
+}
+
 type BookmarkIntent = { desired: boolean; confirmed: boolean; revision: number };
 const reviewAssetPaths = {
   question: /^\/api\/attempts\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})\/imported-assets\/question\/(?:vr|dm|qr)\/([^/?#]+)$/,
@@ -73,6 +85,7 @@ export function Review() {
   const [hideAnswers, setHideAnswers] = useState(false);
   const [ucat, setUcat] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [noteDrafts, setNoteDrafts] = useState(() => new Map<string, string>());
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -117,6 +130,7 @@ export function Review() {
     setHideAnswers(false);
     setUcat(false);
     setNotesOpen(false);
+    setNoteDrafts(new Map());
     setCalculatorOpen(false);
     setReportOpen(false);
     setMaiOpen(false);
@@ -178,8 +192,8 @@ export function Review() {
   const outcome = states[index];
   const response = question && responses && outcome !== 'unavailable' && Object.hasOwn(responses, question.id)
     ? responses[question.id] : undefined;
-  const meta = question && attempt?.reviewMeta?.[question.id];
-  const isReviewed = (item: ReviewQuestion) => Boolean(attempt?.reviewMeta?.[item.id]?.reviewed || locallyReviewedIds.has(item.id));
+  const meta = annotation(question && attempt?.reviewMeta?.[question.id]);
+  const isReviewed = (item: ReviewQuestion) => attempt?.reviewMeta?.[item.id]?.reviewed === true || locallyReviewedIds.has(item.id);
   useEffect(() => {
     if (id && attempt?.id === id && review.length && questionNumber !== String(index + 1)) {
       navigate(`/review/${id}/${index + 1}`, { replace: true });
@@ -332,7 +346,7 @@ export function Review() {
     if (!attempt || !question) return;
     const attemptId = attempt.id;
     const questionId = question.id;
-    const persisted = Boolean(attempt.reviewMeta?.[questionId]?.bookmarked);
+    const persisted = meta.bookmarked === true;
     const previous = bookmarkIntents.current.get(questionId) ?? { desired: persisted, confirmed: persisted, revision: 0 };
     const operation = { ...previous, desired: !previous.desired, revision: previous.revision + 1 };
     bookmarkIntents.current.set(questionId, operation);
@@ -351,7 +365,7 @@ export function Review() {
   };
   const reviewAttemptId = attempt?.id;
   const reviewQuestionId = question?.id;
-  const reviewMarked = Boolean(reviewQuestionId && attempt?.reviewMeta?.[reviewQuestionId]?.reviewed);
+  const reviewMarked = meta.reviewed;
   const reviewMarkKey = reviewAttemptId && reviewQuestionId ? `${reviewAttemptId}:${reviewQuestionId}` : '';
   useEffect(() => {
     if (reviewMarkKey && previousReviewMarkKey.current && previousReviewMarkKey.current !== reviewMarkKey) {
@@ -540,7 +554,17 @@ export function Review() {
         </button>
       </>}
     </dialog>
-    {notesOpen && <NotesPanel key={question.id} initial={meta?.note ?? ''} onClose={() => setNotesOpen(false)} onSave={(note) => saveMeta({ note })} />}
+    {notesOpen && <NotesPanel key={question.id} note={noteDrafts.get(question.id) ?? meta.note ?? ''}
+      setNote={note => setNoteDrafts(current => new Map(current).set(question.id, note))}
+      onClose={() => {
+        setNoteDrafts(current => {
+          const next = new Map(current);
+          next.delete(question.id);
+          return next;
+        });
+        setNotesOpen(false);
+      }}
+      onSave={(note) => saveMeta({ note })} />}
     {calculatorOpen && <CalculatorPanel onClose={() => setCalculatorOpen(false)} />}
     {reportOpen && <InfoModal title="Report a question" onClose={() => setReportOpen(false)}>External reporting is unavailable in this isolated Phase 1 rehearsal. No report has been sent.</InfoModal>}
     {maiOpen && <InfoModal title="Chat with Mai" onClose={() => setMaiOpen(false)}>Mai is not connected to the isolated Phase 1 evaluation build. The verified explanation remains available below the answer.</InfoModal>}
@@ -709,8 +733,9 @@ function ReviewTable({ question }: { question: ReviewQuestion }) {
   return <table className="question-table"><caption>{table.caption}</caption><thead><tr>{table.columns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>{table.rows.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody></table>;
 }
 
-function NotesPanel({ initial, onClose, onSave }: { initial: string; onClose: () => void; onSave: (note: string) => Promise<boolean> }) {
-  const [note, setNote] = useState(initial);
+function NotesPanel({ note, setNote, onClose, onSave }: {
+  note: string; setNote: (note: string) => void; onClose: () => void; onSave: (note: string) => Promise<boolean>;
+}) {
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const mountedRef = useRef(true);

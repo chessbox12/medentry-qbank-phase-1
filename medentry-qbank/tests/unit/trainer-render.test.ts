@@ -19,6 +19,23 @@ async function components(id: TrainerId) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Trainer views', () => {
+  it.each(trainerIds)('shows %s mean points over at most ten latest completed attempts', async id => {
+    const { Leaderboard } = await import('../../src/trainers/' + 'ResultsPanel.tsx');
+    let store = emptyStore();
+    const score = () => render(element(Leaderboard, { title: 'Practice', store })).match(/<output[^>]*>([^<]*)<\/output>/)?.[1];
+    expect(score()).toEqual('N/A');
+    for (let i = 0; i < 12; i++) {
+      const round = startRound(id, store, 100 + i, 1000 + i);
+      store = finishRound(store, round, { correct: i, total: 20, explanation: '' }, 5000 - i);
+      const window = store.history.slice(0, 10);
+      const expected = window.reduce((sum, r) => sum + r.points, 0) / window.length;
+      expect(Number(score())).toBeCloseTo(expected, 1);
+    }
+    const before = score();
+    store.draft = startRound(id, store, 500, 7000);
+    expect(score()).toBe(before);
+  });
+
   it.each(trainerIds)('renders %s setup, recovery and pause from the stored draft', async id => {
     const { default: Trainer } = await import('../../src/pages/' + 'Trainer.tsx');
     const page = () => render(element(MemoryRouter, { initialEntries: ['/ucat/skill-trainers/' + id + '-trainer'] },

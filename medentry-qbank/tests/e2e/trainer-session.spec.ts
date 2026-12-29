@@ -28,6 +28,8 @@ for (const id of trainerIds) {
     await expect(control('Progress')).toBeFocused();
     await control('Rank').click();
     await expect(page.getByRole('dialog')).toContainText('Beginner');
+    await expect(page.getByRole('dialog')).toContainText('Complete a round to see your average');
+    await expect(page.getByLabel('Average practice points')).toHaveText('N/A');
     await control('Close dialog').click();
     await control('Level and timing').click();
     await page.getByRole('combobox', { name: 'Level' }).selectOption({ label: '7' });
@@ -84,6 +86,22 @@ test('Performance graph changes range, keeps all reviews and isolates the chosen
   await page.goto(root);
   await page.evaluate(([key, value]) => localStorage.setItem(key, value), [storeKey(id), JSON.stringify(store)]);
   await page.goto(root + '/arithmetic-trainer');
+  await page.getByRole('button', { name: 'Rank', exact: true }).click();
+  const leaderboard = page.getByRole('dialog', { name: 'Leaderboard - ANZ' });
+  await expect(leaderboard.getByLabel('Average practice points')).toHaveText('112.5');
+  await expect(leaderboard).toContainText('10 completed attempts');
+  const help = leaderboard.getByRole('button', { name: 'About leaderboard points' });
+  await help.hover();
+  await expect(leaderboard.getByRole('tooltip')).toContainText('last 10');
+  await help.press('Escape');
+  await expect(leaderboard.getByRole('tooltip')).toHaveCount(0);
+  for (const [width, innerWidth] of [[1280, 650], [390, 310], [320, 240]]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(leaderboard.locator('.tr-personal-score')).toHaveCSS('width', innerWidth + 'px');
+    await expect.poll(() => leaderboard.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
+  await leaderboard.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.setViewportSize({ width: 1280, height: 720 });
   const progress = page.getByRole('button', { name: 'Progress', exact: true });
   await progress.click();
   const dialog = page.getByRole('dialog', { name: 'Performance Graph' });

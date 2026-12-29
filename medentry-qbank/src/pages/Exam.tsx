@@ -452,11 +452,16 @@ export function Exam() {
     if (current.mode === 'timed' && current.deadline !== null && mutationInitiatedAt >= current.deadline) return null;
     return { current, mutationInitiatedAt };
   }, [attemptId, timeExpiredOpen]);
-  const saveResponse = (value: ResponseValue) => {
+  const saveResponse = (answer: string, statementId?: string) => {
     const mutation = beginMutation();
     if (!mutation || !question) return;
     const { current, mutationInitiatedAt } = mutation;
     const questionId = question.id;
+    if (ids[current.currentIndex] !== questionId) return;
+    // Several changes may arrive before the next render. Merge each row
+    // with the last optimistic answer, then queue an immutable snapshot.
+    const value = statementId === undefined ? answer
+      : { ...statementAnswers(question, current.responses[questionId]), [statementId]: answer };
     const optimistic = { ...current, responses: { ...current.responses, [questionId]: value } };
     attemptRef.current = optimistic;
     setAttempt(optimistic);
@@ -674,18 +679,23 @@ function useDialogFocus(open: boolean, selector: string) {
   }, [open, selector]);
 }
 
-function QuestionView({ attemptId, question, response, onChange }: { attemptId: string; question: PublicQuestion; response?: ResponseValue; onChange: (value: ResponseValue) => void }) {
-  const split = Boolean(question.stimulus) && question.section !== 'DM' && question.section !== 'QR';
-  const damaged = response !== undefined && response !== '' && !isValidQuestionResponse(question, response);
+function statementAnswers(question: PublicQuestion, response?: ResponseValue) {
   // Carry forward only known, valid statements when correcting a damaged
   // response. Otherwise one stale key would also invalidate every new save.
-  const values: Record<string, string> = {};
+  const values: Record<string, string> = Object.create(null);
   if (question.renderer === 'yesno' && validResponseMap(response)) {
     for (const { id } of question.statements ?? []) {
       const answer = response[id];
       if (answer === 'Yes' || answer === 'No') values[id] = answer;
     }
   }
+  return values;
+}
+
+function QuestionView({ attemptId, question, response, onChange }: { attemptId: string; question: PublicQuestion; response?: ResponseValue; onChange: (answer: string, statementId?: string) => void }) {
+  const split = Boolean(question.stimulus) && question.section !== 'DM' && question.section !== 'QR';
+  const damaged = response !== undefined && response !== '' && !isValidQuestionResponse(question, response);
+  const values = statementAnswers(question, response);
   const [leftWidth, setLeftWidth] = useState(60);
   const statementPrefix = useId();
   const layoutRef = useRef<HTMLDivElement>(null);
@@ -771,9 +781,21 @@ function QuestionView({ attemptId, question, response, onChange }: { attemptId: 
       <QuestionAssets key={question.id} attemptId={attemptId} question={question} />
       {question.table && <QuestionTable table={question.table} />}<h2>{question.prompt}</h2>
       {damaged && <p role="alert" className="error-text">Part of this saved answer is invalid. Check your choices and correct the answer.</p>}
-      {question.renderer === 'yesno' && question.statements ? <div className="dm-statement-workspace"><div className="statement-list">{question.statements.map((statement) => {
-        const statementLabelId = `${statementPrefix}-${statement.id}`;
-        return <div className="statement-row" key={statement.id}><div className="statement-copy" id={statementLabelId}>{statement.text}</div><div className="yesno-options" role="radiogroup" aria-labelledby={statementLabelId}>{['Yes', 'No'].map((value) => <label key={value}><input type="radio" name={statement.id} checked={values[statement.id] === value} onChange={() => onChange({ ...values, [statement.id]: value })} /><i />{value}</label>)}</div></div>;
+      {question.renderer === 'yesno' && question.statements ? <div className="dm-statement-workspace"><div className="statement-list">{question.statements.map((statement, index) => {
+        const statementLabelId = `${statementPrefix}-${index}`;
+        return <div className="statement-row" key={statement.id}>
+          <div className="statement-copy" id={statementLabelId}>{statement.text}</div>
+          <div className="yesno-options" role="radiogroup" aria-labelledby={statementLabelId}>
+            {['Yes', 'No'].map(value => {
+              const checked = values[statement.id] === value;
+              const choose = () => onChange(value, statement.id);
+              // A stale extra key can invalidate an otherwise finished answer.
+              // Reconfirming a checked radio does not fire a change event.
+              return <label key={value}><input type="radio" name={statement.id} checked={checked}
+                onChange={choose} onClick={damaged && checked ? choose : undefined} /><i />{value}</label>;
+            })}
+          </div>
+        </div>;
       })}</div></div> : <div className="option-list">{question.options?.map((option) => <label className={`option-row ${response === option.id ? 'selected' : ''}`} key={option.id}><input type="radio" name={question.id} checked={response === option.id} onChange={() => onChange(option.id)} /><span className="option-letter">{option.id}.</span><span>{option.text}</span></label>)}</div>}
     </section>
   </div>;

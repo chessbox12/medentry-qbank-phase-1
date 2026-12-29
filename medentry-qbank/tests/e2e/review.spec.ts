@@ -2006,6 +2006,73 @@ test('a failed automatic review mark retries after leaving and returning to the 
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('a damaged note or reason cannot crash review or fabricate bookmarks and reviewed status', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  await page.route(`**/api/attempts/${id}`, async route => {
+    if (route.request().method() !== 'GET') {
+      await route.fulfill({ status: 503, json: { error: 'Synthetic write failure' } });
+      return;
+    }
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    snapshot.reviewMeta = {
+      'fx-vr-01': { bookmarked: 'false', reviewed: 'false', note: { toString: 3 }, mistakeReason: { toString: 1 } },
+      'fx-vr-02': { bookmarked: true, reviewed: true, note: 'Intact note' },
+    };
+    await route.fulfill({ response, json: snapshot });
+  });
+  await page.goto(`/review/${id}/1`);
+  await expect(page.getByRole('alert')).toHaveText('Review status could not be saved.');
+  const bookmark = page.getByRole('button', { name: 'Bookmark question' });
+  await expect(bookmark).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.review-metadata select')).toHaveValue('');
+  await page.getByRole('button', { name: 'Filters (0)' }).click();
+  await expect(page.getByRole('option', { name: /Not yet reviewed/ })).toContainText('7');
+  await page.getByRole('button', { name: 'Filters (0)' }).click();
+  await page.getByRole('button', { name: 'My Notes' }).click();
+  const note = page.getByPlaceholder('Add a note for this question');
+  await expect(note).toHaveValue('');
+  await page.locator('.review-pagination > div button').nth(1).click();
+  await expect(note).toHaveValue('Intact note');
+  await expect(bookmark).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('failed and unsaved note drafts stay with their question until saved or dismissed', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  let failed = false;
+  await page.route(`**/api/attempts/${id}`, async route => {
+    if (!failed && route.request().method() === 'PATCH' && route.request().postDataJSON().reviewMeta?.note) {
+      failed = true;
+      await route.fulfill({ status: 503, json: { error: 'Synthetic note failure' } });
+    } else await route.continue();
+  });
+  await page.goto(`/review/${id}/2`);
+  const notes = page.getByRole('button', { name: 'My Notes' });
+  const note = page.getByPlaceholder('Add a note for this question');
+  const save = page.getByRole('button', { name: 'ADD NOTE' });
+  await notes.click();
+  await note.fill('Question two retry');
+  await save.click();
+  await expect(page.getByRole('alert')).toHaveText('Synthetic note failure');
+  await page.getByRole('button', { name: 'PREV' }).click();
+  await expect(note).toHaveValue('');
+  await note.fill('Question one draft');
+  await page.locator('.review-pagination > div button').nth(1).click();
+  await expect(note).toHaveValue('Question two retry');
+  await save.click();
+  await expect(note).toHaveCount(0);
+  await page.getByRole('button', { name: 'PREV' }).click();
+  await expect(page).toHaveURL(new RegExp(`/review/${id}/1$`));
+  await notes.click();
+  await expect(note).toHaveValue('Question one draft');
+  await page.keyboard.press('Escape');
+  await notes.click();
+  await expect(note).toHaveValue('');
+  await page.goto(`/review/${id}/2`);
+  await notes.click();
+  await expect(note).toHaveValue('Question two retry');
+});
+
 test('a delayed note save cannot close the notes panel for a newer question', async ({ page, request }) => {
   const attemptId = await submittedPractice(request);
   await page.goto(`/review/${attemptId}/2`);

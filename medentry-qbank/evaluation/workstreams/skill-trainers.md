@@ -1,5 +1,24 @@
 # Skill Trainers checkpoint
 
+## Leaderboard and outstanding comparisons, 30 December 2026
+
+The trophy on the original Syllogisms setup opens Leaderboard - ANZ. Its Points hint explains the ten-attempt mean. At 1280 × 720 the white dialog was 762px wide with a 650px content column. At 390 × 844 the content column was 310px within a 358px dialog. The heading used 24px text at weight 600. Ten 32px rows had a 48px pitch. The outlined close button measured 94 × 50. No student names, photographs or scores were retained.
+
+The local dialog shows only the learner's average from up to ten recent completed scores for this trainer. Before ten attempts, averaging all available results is a local choice. With none, the value is N/A. Unfinished drafts do not change the mean. No ranking is assigned without a connected cohort. The live multi-user rows, other seven leaderboard screens, exact promotion criteria and locally rendered visual comparison remain open.
+
+| Trainer | Local checks | Remaining reference checks |
+| --- | --- | --- |
+| Inference | Both evidence sentences, order independence, missed selections | Wrapped selection targets and results at higher levels |
+| Keyword Scanning | Whole phrases, plurals, repeated hits, penalties | Partial-credit scoring, final feedback and phone selection |
+| Speed Reading | Last partial frame, saved position, four questions | Advanced pacing and transition into comprehension |
+| Syllogisms | Valid premises, counterexamples, skipped answers | Higher levels, diagram interaction and rank eligibility |
+| Venn Diagram | Region placement, highlighted sets, distinct answers | Advanced overlaps, calculator and feedback on phones |
+| Arithmetic | Integer equations, zero, skips and restored inputs | Mistype handling, auto-advance and score breakdown |
+| Graph Table | Relevant cells, ratios, step clocks and overtime | Scoring after a missed first step and advanced chart layouts |
+| Numeric Keypad | Operator mapping, errors, corrections, key counts | Decimal input, keyboard focus and post-round accuracy |
+
+For each row retain separate checks of setup, active, paused and completed states, narrow and desktop widths, reload and review. Use only approved existing reference states. Re-run the current browser cases before upgrading any parity status.
+
 ## Level progression and recovery, 30 December 2026
 
 The progression guide has seven named levels from Beginner to Legend. The visible controls use levels 1–7. Legacy drafts keep their original generator difficulty and seed so previously saved answers remain meaningful. The independent practice rubric still uses 80% within the target for automatic promotion.

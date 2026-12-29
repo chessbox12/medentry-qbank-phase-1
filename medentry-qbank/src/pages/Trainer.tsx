@@ -11,7 +11,7 @@ import { readingPace } from '../trainers/verbal';
 import { displayLevel, stages } from '../trainers/levels';
 import type { Answers, TrainerId } from '../trainers/model';
 import { clockText, finishRound, progressSession, storeKey, trainerFromSlug, type TrainerStore, type Result, type Pace, type Round } from '../trainers/progress';
-import { Performance, Rank, ResultsPanel, TrainerStats } from '../trainers/ResultsPanel';
+import { Leaderboard, Performance, ResultsPanel, TrainerStats } from '../trainers/ResultsPanel';
 import '../styles/trainer.css';
 
 const root = '/ucat/skill-trainers';
@@ -35,10 +35,12 @@ function Modal({ children, title, close }: { children: ReactNode; title: string;
     return () => { dialog.close(); document.documentElement.style.overflow = previous; };
   }, []);
   const performance = title === 'Progress';
-  return <dialog className={performance ? 'tr-modal tr-performance' : 'tr-modal'} ref={ref} aria-labelledby="trainer-title" onCancel={e => { e.preventDefault(); close(); }}>
-    <header><h2 id="trainer-title">{performance ? 'Performance Graph' : title}</h2><button aria-label="Close dialog" onClick={close}><X size={20} /></button></header>
+  const leaderboard = title === 'Rank';
+  const variant = leaderboard ? ' tr-leaderboard' : performance ? ' tr-performance' : '';
+  return <dialog className={'tr-modal' + variant} ref={ref} aria-labelledby="trainer-title" onCancel={e => { e.preventDefault(); close(); }}>
+    <header><h2 id="trainer-title">{performance ? 'Performance Graph' : leaderboard ? 'Leaderboard - ANZ' : title}</h2><button aria-label="Close dialog" onClick={close}><X size={20} /></button></header>
     {children}
-    <button className={performance ? 'tr-outline' : 'tr-primary'} onClick={close}>Close</button>
+    <button className={performance || leaderboard ? 'tr-outline' : 'tr-primary'} onClick={close}>Close</button>
   </dialog>;
 }
 
@@ -267,7 +269,7 @@ function Session({ id }: { id: TrainerId }) {
             <Link to={root} onClick={exit} aria-label="Exit and save" title="Exit and save"><X size={18} /></Link>
           </> : <>
             <button aria-label="Progress" title="Progress" onClick={() => setPanel('Progress')}><ChartNoAxesCombined size={16} /></button>
-            <button aria-label="Rank" title="Rank" onClick={() => setPanel('Rank')}><Trophy size={15} /></button>
+            <button aria-label="Rank" title="Leaderboard" onClick={() => setPanel('Rank')}><Trophy size={15} /></button>
           </>}
         </div>
       </header>
@@ -310,10 +312,7 @@ function Session({ id }: { id: TrainerId }) {
           </div>
         </>}
         {panel === 'Level and timing' && <Settings id={id} store={store} save={save} />}
-        {panel === 'Rank' && <>
-          <Rank history={history} />
-          <p className="tr-muted">These milestones use results saved in this browser. The ANZ leaderboard is unavailable here.</p>
-        </>}
+        {panel === 'Rank' && <Leaderboard store={store} title={title} />}
         {panel === 'Restart this round?' && <>
           <p>Restarting or returning to setup discards this unfinished round. Your completed results will be kept.</p>
           <div className="tr-actions">

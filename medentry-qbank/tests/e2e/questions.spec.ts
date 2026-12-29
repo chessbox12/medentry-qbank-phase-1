@@ -183,13 +183,15 @@ for (const section of ['VR', 'DM'] as const) {
     expect(started.ok()).toBeTruthy();
     const attempt = await started.json() as Attempt;
     const url = root + '/' + attempt.id;
+    // The browser uses the Vite proxy. Direct fixture requests use the API port.
+    const endpoint = new URL(url).pathname;
     const question = attempt.questions.find(item => item.id === attempt.questionIds[section][0])!;
     const ids = (question.statements ?? []).map(item => item.id);
     const retained = Object.fromEntries(ids.map(id => [id, 'Yes']));
     const invalid = section === 'VR' ? 'missing-option' : { ...retained, [ids[0]]: 'broken', obsolete: 'No' };
     let responses: unknown = null;
     try {
-      await page.route(url, route => route.request().method() === 'GET'
+      await page.route('**' + endpoint, route => route.request().method() === 'GET'
         ? route.fulfill({ json: { ...attempt, responses } }) : route.continue());
       await page.goto('/attempt/' + attempt.id);
       await expect(page.getByRole('alert')).toContainText('saved answers could not be read');
@@ -204,8 +206,8 @@ for (const section of ['VR', 'DM'] as const) {
       const status = page.locator('.question-status-table tbody tr').first().locator('td').nth(1);
       await expect(status).toHaveText('Incomplete');
       await page.getByRole('button', { name: 'Question 1', exact: true }).click();
-      await page.unroute(url);
-      const saved = page.waitForResponse(r => r.url() === url && r.request().method() === 'PATCH'
+      await page.unroute('**' + endpoint);
+      const saved = page.waitForResponse(r => new URL(r.url()).pathname === endpoint && r.request().method() === 'PATCH'
         && Boolean(r.request().postDataJSON().response));
       if (section === 'VR') await page.locator('.option-row').last().click();
       else await page.locator('.statement-row').first().getByText('No', { exact: true }).click();
@@ -218,11 +220,55 @@ for (const section of ['VR', 'DM'] as const) {
       await page.getByRole('button', { name: 'Navigator', exact: true }).click();
       await expect(status).toHaveText('Complete');
     } finally {
-      await page.unroute(url);
+      await page.unroute('**' + endpoint);
       await request.delete(url);
     }
   });
 }
+
+test('DM reconfirms a damaged complete answer and preserves consecutive edits on reload', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const started = await request.post(root, {
+    data: { activityType: 'practice', section: 'DM', questionCount: 5, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const attempt = await started.json() as Attempt;
+  const url = root + '/' + attempt.id;
+  const endpoint = new URL(url).pathname;
+  try {
+    const question = attempt.questions.find(q => q.id === attempt.questionIds.DM[0])!;
+    const statements = question.statements!;
+    const initial = Object.fromEntries(statements.map(s => [s.id, 'Yes']));
+    const responses = { [question.id]: { ...initial, obsolete: 'No' } };
+    await page.route('**' + endpoint, route => route.request().method() === 'GET'
+      ? route.fulfill({ json: { ...attempt, responses } }) : route.continue());
+    await page.goto('/attempt/' + attempt.id);
+    const alert = page.locator('.answer-pane [role="alert"]');
+    await expect(alert).toBeVisible();
+    await page.unroute('**' + endpoint);
+    const groups = page.getByRole('radiogroup');
+    for (const [i, statement] of statements.entries()) await expect(groups.nth(i)).toHaveAccessibleName(statement.text);
+    const persisted = async () => ((await (await request.get(url)).json()) as Attempt).responses[question.id];
+    await groups.first().getByRole('radio', { name: 'Yes' }).click();
+    await expect(alert).toHaveCount(0);
+    await expect.poll(persisted).toEqual(initial);
+    // Do not wait for rendering or a previous PATCH between changes.
+    await groups.evaluateAll(rows => {
+      const pick = (row: number, choice: number) => rows[row].querySelectorAll('input')[choice].click();
+      pick(0, 1);
+      pick(1, 1);
+      pick(0, 0);
+    });
+    await expect.poll(persisted).toEqual({ ...initial, [statements[1].id]: 'No' });
+    await page.reload();
+    await expect(groups.nth(1).getByRole('radio', { name: 'No' })).toBeChecked();
+    await expect(page.getByRole('radio', { name: 'Yes', checked: true })).toHaveCount(4);
+    await expect(alert).toHaveCount(0);
+  } finally {
+    await page.unroute('**' + endpoint);
+    await request.delete(url);
+  }
+});
 
 // Visibility alone does not catch the launcher sitting in front of the
 // final answers. Check the real hit target before letting Playwright scroll.
@@ -2242,6 +2288,7 @@ for (const mode of ['subtest', 'full', 'advanced'] as const) {
     expect(created.ok()).toBeTruthy();
     const { id, deadline } = await created.json() as Attempt;
     const url = root + '/attempts/' + id;
+    const endpoint = new URL(url).pathname;
     let reads = 0;
     let writes = 0;
     try {
@@ -2249,10 +2296,10 @@ for (const mode of ['subtest', 'full', 'advanced'] as const) {
       await page.getByRole('button', { name: 'Navigator', exact: true }).click();
       await expect(page.getByRole('dialog', { name: 'Question Navigator' })).toBeVisible();
       expect((await request.post(root + '/test/expire/' + id)).ok()).toBeTruthy();
-      await page.route(url + '**', async route => {
+      await page.route('**' + endpoint + '**', async route => {
         const req = route.request();
         if (req.method() !== 'GET') writes++;
-        else if (req.url() === url && ++reads === 1) {
+        else if (new URL(req.url()).pathname === endpoint && ++reads === 1) {
           expect((await route.fetch()).ok()).toBeTruthy();
           return route.fulfill({ status: 503, json: { error: 'Confirmation was interrupted' } });
         }
@@ -2291,7 +2338,7 @@ for (const mode of ['subtest', 'full', 'advanced'] as const) {
       await expect(expired).toHaveCount(0);
       expect(writes).toBe(0);
     } finally {
-      await page.unroute(url + '**');
+      await page.unroute('**' + endpoint + '**');
       await request.delete(url);
     }
   });
