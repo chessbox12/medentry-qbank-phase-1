@@ -64,6 +64,23 @@ describe('static demo attempt integrity', () => {
     vi.useRealTimers();
   });
 
+  it('remembers accepted Practice visits without assuming skipped questions were seen', async () => {
+    const a = await demoApi.start({ activityType: 'practice', section: 'QR', questionCount: 4, mode: 'untimed' });
+    expect(a.visitedIndexes).toEqual([0]);
+    await demoApi.save(a.id, { currentIndex: 3 });
+    await demoApi.save(a.id, { currentIndex: 1 });
+    await demoApi.save(a.id, { currentIndex: 3 });
+    await expect(demoApi.save(a.id, { currentIndex: 4 })).rejects.toThrow('Question index');
+    expect((await demoApi.attempt(a.id)).visitedIndexes).toEqual([0, 3, 1]);
+    const stored: Attempt[] = JSON.parse(localStorage.getItem(storageKey)!);
+    delete stored[0].visitedIndexes;
+    localStorage.setItem(storageKey, JSON.stringify(stored));
+    expect((await demoApi.save(a.id, { currentIndex: 2 })).visitedIndexes).toEqual([3, 2]);
+    const submitted = await demoApi.submit(a.id);
+    expect(submitted.visitedIndexes).toEqual([3, 2]);
+    expect((await demoApi.save(a.id, { currentIndex: 1 })).visitedIndexes).toEqual([3, 2]);
+  });
+
   it('preserves verified section and category URLs and rejects unrecognised subtests', () => {
     expect(historySearch('VR', 'T/F/CT', 'active')).toBe('subtest=1&category=1&attemptState=inprogress');
     expect(historySearch('DM', 'Venn Diagrams', 'submitted')).toBe('subtest=2&category=8&attemptState=complete');
@@ -200,6 +217,32 @@ describe('static demo attempt integrity', () => {
     expect(persisted.elapsedSeconds).toBe(17);
     expect(persisted.submittedAt).toBe(submitted.submittedAt);
     expect(persisted.score).toEqual(submitted.score);
+  });
+
+  it('keeps the expiry boundary and both decisions consistent after a wall-clock rollback', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance'] });
+    const start = Date.now();
+    const options = { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'timed' } as const;
+    const first = await demoApi.start(options);
+    const second = await demoApi.start(options);
+    expect(first.deadline).toBe(start + 120_000);
+    vi.advanceTimersByTime(60_000);
+    vi.setSystemTime(start);
+    vi.advanceTimersByTime(59_999);
+    await expect(demoApi.switchToUntimed(first.id)).rejects.toThrow('after time expires');
+    vi.advanceTimersByTime(1);
+    const restored = await demoApi.attempt(first.id);
+    expect(restored.practiceObservedAt).toBe(first.deadline);
+    expect(localStorage.getItem(storageKey)).not.toContain('practiceObservedAt');
+    await expect(demoApi.save(first.id, { currentIndex: 1 })).rejects.toThrow('expired');
+    const switched = await demoApi.switchToUntimed(first.id);
+    expect(switched).toMatchObject({ mode: 'untimed', elapsedSeconds: 120, deadline: null });
+    expect(await demoApi.attempt(first.id)).not.toHaveProperty('practiceObservedAt');
+    const submitted = await demoApi.submit(second.id);
+    expect(submitted.elapsedSeconds).toBe(120);
+    expect(submitted.submittedAt).toBe(new Date(start + 120_000).toISOString());
+    const later = await demoApi.start(options);
+    await expect(demoApi.switchToUntimed(later.id)).rejects.toThrow('after time expires');
   });
 
   it('keeps expired timed Practice active until an explicit timeout decision', async () => {

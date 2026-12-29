@@ -1,0 +1,118 @@
+.help-menu { width: 18px; height: 18px; }
+.help-menu > button {
+  background: transparent;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+.help-links {
+  position: absolute;
+  right: 128px;
+  top: 56px;
+  width: min(208px, 100vw);
+  padding-block: 8px;
+  max-height: calc(100dvh - 56px);
+  overflow-y: auto;
+  background: white;
+  box-shadow: 0 4px 6px -1px rgb(0 0 0 / 10%), 0 2px 4px -2px rgb(0 0 0 / 10%);
+  border-radius: 0 0 6px 6px;
+}
+.help-links :is(button, a) {
+  transition: none;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-inline: 16px;
+  background: white;
+  color: #202020;
+  width: 100%;
+  text-decoration: none;
+  border: none;
+  cursor: pointer;
+  outline-offset: -2px;
+}
+.help-links :is(button, a):hover { background: #f5f5f5; }
+.help-links svg { width: 16px; height: 16px; stroke-width: 1.5; }
+.practice-tour {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  color: #202020;
+  background: transparent;
+}
+.practice-tour::backdrop { background: transparent; }
+.tour-window {
+  position: absolute;
+  border-radius: 6px;
+  box-shadow: 0 0 0 200vmax rgb(0 0 0 / 75%);
+  transition: top .3s, left .3s, width .3s, height .3s;
+}
+.tour-window[hidden] { display: block; width: 0 !important; height: 0 !important; }
+.tour-card {
+  background: #fff;
+  padding: 24px;
+  position: absolute;
+  max-width: calc(100% - 20px);
+  width: 534px;
+  max-height: calc(100% - 20px);
+  overflow: auto;
+  font-size: 16px;
+  line-height: 24px;
+  border-radius: 6px;
+  box-shadow: 0 0 8px #0002;
+  transition: top .3s, left .3s;
+}
+.tour-card.first { width: 484px; }
+.practice-tour .tour-actions .button { justify-content: space-between; }
+.tour-card p { margin-bottom: 24px; }
+.tour-actions { display: flex; gap: 8px; align-items: center; }
+.tour-actions .button { flex: 0 0 144px; padding-inline: 24px; height: 48px; }
+.tour-skip {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 8px 24px;
+  color: var(--red);
+  font-weight: 600;
+  text-transform: uppercase;
+  font-size: 12px;
+  letter-spacing: 1.2px;
+  line-height: 16px;
+}
+.tour-skip:hover { background: #fff4f3; }
+@media (max-width: 768px) {
+  .help-links { right: 0; }
+  body:has(.practice-tour[open]) .practice-page .setup-rail {
+    display: block;
+    position: fixed;
+    width: min(260px, 100vw);
+    inset: 56px auto 0 0;
+    background: #fff;
+    z-index: 5;
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .tour-skip { padding-inline: 8px; }
+}
+@media (max-width: 370px) {
+  .tour-actions { flex-wrap: wrap; }
+  .tour-card { padding: 18px; }
+}
+@media (max-height: 415px) {
+  .tour-card { padding: 10px 16px; }
+  .tour-card p { margin-bottom: 8px; line-height: 20px; }
+  .tour-actions .button { min-height: 36px; height: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour-window, .tour-card { transition: none; }
+}

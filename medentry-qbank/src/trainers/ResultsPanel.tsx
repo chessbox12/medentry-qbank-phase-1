@@ -13,7 +13,7 @@ export function Evolution({ history }: { history: Result[] }) {
       {[0, 50, 100, 150, 200, 250].map(n => <text key={n} textAnchor="end" x="56" y={y(n) + 5}>{n}</text>)}
       <text x="-149" y="18" transform="rotate(-90)" textAnchor="middle" fontWeight="bold">Points</text>
       <path d="M64 126H465" strokeDasharray="6 4" stroke="#555" />
-      <text x="72" y="114">Objective</text>
+      <text x="462" y="114" textAnchor="end">Objective</text>
       <polyline points={points.map((p, i) => x(i) + ',' + y(p.points)).join(' ')} stroke="#ed766b" strokeWidth="2" fill="none" />
       {points.map((p, i) => <circle key={i} cx={x(i)} cy={y(p.points)} r="5" fill="#ed766b"><title>{p.points} points</title></circle>)}
     </svg>
@@ -26,7 +26,7 @@ export function Rank({ history }: { history: Result[] }) {
     [history.filter(r => r.points > 150).length >= 2, 'Score above 150 points 2 times'],
     [history.filter(r => r.correct === r.total).length >= 2, 'Complete 2 attempts without mistakes'],
   ] as const;
-  const best = Math.max(0, ...history.map(r => r.level));
+  const best = history.reduce((n, r) => Math.max(n, r.level), 0);
   return <div className="tr-rank">
     <h3>Rank</h3>
     <div><Trophy size={26} /><strong>{goals.every(([ok]) => ok) ? best > 7 ? 'Advanced' : 'Intermediate' : 'Beginner'}</strong></div>

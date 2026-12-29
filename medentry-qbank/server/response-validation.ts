@@ -1,5 +1,15 @@
 import type { PublicQuestion, ResponseValue } from '../src/types.js';
 
+// Only include the saved position and accepted navigation targets. A jump
+// from the first to the last question says nothing about the ones in between.
+export function practiceVisits(stored: unknown, count: number, ...positions: number[]): number[] {
+  const visits = new Set<number>();
+  for (const index of [...(Array.isArray(stored) ? stored : []), ...positions]) {
+    if (Number.isInteger(index) && index >= 0 && index < count) visits.add(index);
+  }
+  return [...visits];
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

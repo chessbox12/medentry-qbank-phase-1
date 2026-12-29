@@ -41,10 +41,14 @@ export type Attempt = {
   updatedAt: string;
   submittedAt: string | null;
   deadline: number | null;
+  /** Adapter time at load, never part of the mutation or persisted score. */
+  readonly practiceObservedAt?: number;
   activeStartedAt: number | null;
   timingVersion: number | null;
   elapsedSeconds: number;
   currentIndex: number;
+  /** Zero-based positions visited in this Practice set, independent of responses. */
+  visitedIndexes?: number[];
   currentSection: number;
   transitionPending: boolean;
   questionIds: Record<Section, string[]>;

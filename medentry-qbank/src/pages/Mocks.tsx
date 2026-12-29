@@ -1,13 +1,18 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ChartNoAxesColumnIncreasing, Info } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { ArrowRight, ChartNoAxesColumnIncreasing, Info, Search } from 'lucide-react';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
+import { ClearAttemptDialog } from '../components/ClearAttemptDialog';
 import { Shell, SectionIcon, sectionNames } from '../components/Shell';
 import { VuePracticeTests } from '../components/VuePracticeTests';
 import { useAppState } from '../context';
 import { hasValidScore } from '../scoreIntegrity';
 import type { Definition, HistoryItem, Section } from '../types';
 
+// Mock routes use 4 for Situational Judgement, whereas History uses 5.
+const mockSections: Section[] = ['VR', 'DM', 'QR', 'SJT'];
+const mockFilters = ['all', 'continue', 'attempted', 'unattempted'] as const;
+type MockFilter = typeof mockFilters[number];
 const subtestReferences: Record<Section, string[]> = {
   VR: ['V16', 'V15', 'V94', 'V03', 'V78', 'V09', 'V44', 'V72', 'V06', 'V10'],
   DM: ['D81', 'D42', 'D85', 'D12', 'D55', 'D08'],
@@ -15,6 +20,11 @@ const subtestReferences: Record<Section, string[]> = {
   SJT: ['S05', 'S43', 'S77', 'S09', 'S29', 'S01'],
 };
 const fullReferences = ['#E15', '#E83', '#E67', '#E36', '#E80', '#E31', '#E72', '#E85', '#E42', '#E45', '#E20', '#E95', '#E63', '#E05', '#E99', '#E47', '#E19', '#E53', '#E01', '#E07', '#E50', '#E86', '#E87', '#E91', '#E90'];
+
+function submissionTime(attempt: HistoryItem) {
+  const time = Date.parse(attempt.submittedAt ?? '');
+  return Number.isFinite(time) ? time : Number.NEGATIVE_INFINITY;
+}
 
 function catalogDefinitions(kind: 'subtest' | 'full', section: Section): Definition[] {
   if (kind === 'subtest') {
@@ -49,14 +59,34 @@ function catalogDefinitions(kind: 'subtest' | 'full', section: Section): Definit
 export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   const { data, loading, error, refresh } = useAppState();
   const navigate = useNavigate();
-  const [section, setSection] = useState<Section>('VR');
-  const [filter, setFilter] = useState<'all' | 'continue' | 'attempted' | 'unattempted'>('all');
+  const { sectionId } = useParams();
+  const requestedSection = mockSections.find((_, index) => String(index + 1) === sectionId);
+  const section = requestedSection ?? 'VR';
+  const sectionRail = useRef<HTMLElement>(null);
+  const ready = Boolean(data);
+  useLayoutEffect(() => {
+    const rail = sectionRail.current;
+    const active = rail?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+    if (!rail || !active) return;
+    const reveal = () => {
+      const item = active.getBoundingClientRect();
+      const bounds = rail.getBoundingClientRect();
+      if (item.left < bounds.left) rail.scrollLeft -= bounds.left - item.left;
+      else if (item.right > bounds.right) rail.scrollLeft += item.right - bounds.right;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, [kind, section, ready]);
+  const [filter, setFilter] = useState<MockFilter>('all');
+  const filterPanelId = useId();
   const [busy, setBusy] = useState('');
   const [instructionsOpen, setInstructionsOpen] = useState(false);
+  const [restartCandidate, setRestartCandidate] = useState('');
   const [actionError, setActionError] = useState('');
   const [removedAttemptIds, setRemovedAttemptIds] = useState<Set<string>>(() => new Set());
   const instructionsTriggerRef = useRef<HTMLButtonElement>(null);
-  const instructionsCloseRef = useRef<HTMLButtonElement>(null);
   const actionRef = useRef('');
   const mountedRef = useRef(false);
   const operationRef = useRef(0);
@@ -65,12 +95,12 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
     kindRef.current = kind;
     operationRef.current += 1;
     actionRef.current = '';
-    setSection('VR');
-    setFilter('all');
     setBusy('');
     setActionError('');
     setInstructionsOpen(false);
-  }, [kind]);
+    setRestartCandidate('');
+  }, [kind, section]);
+  useLayoutEffect(() => { setFilter('all'); }, [kind]);
   useLayoutEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -85,11 +115,6 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
       if (instructionsTriggerRef.current?.isConnected) instructionsTriggerRef.current.focus();
     });
   };
-  useEffect(() => {
-    if (!instructionsOpen) return;
-    const frame = requestAnimationFrame(() => instructionsCloseRef.current?.focus());
-    return () => cancelAnimationFrame(frame);
-  }, [instructionsOpen]);
   const fixtureDefinitions = useMemo(() => data?.definitions.filter((definition) => definition.type === kind && definition.available && definition.rehearsal === true && (kind === 'full' || definition.section === section)) ?? [], [data, kind, section]);
   const definitions = useMemo(() => [...catalogDefinitions(kind, section), ...fixtureDefinitions], [fixtureDefinitions, kind, section]);
   const start = async (definition: Definition) => {
@@ -117,7 +142,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   const activeFor = (definition: Definition) => definition.available && definition.rehearsal === true ? data?.attempts.find((attempt) => attempt.activityType === kind && attempt.definitionId === definition.id && attempt.status !== 'submitted' && !removedAttemptIds.has(attempt.id)) : undefined;
   const completedFor = (definition: Definition) => definition.available && definition.rehearsal === true ? data?.attempts
     .filter((attempt) => attempt.activityType === kind && attempt.definitionId === definition.id && attempt.status === 'submitted')
-    .sort((left, right) => (right.submittedAt ?? '').localeCompare(left.submittedAt ?? ''))[0] : undefined;
+    .sort((left, right) => submissionTime(right) - submissionTime(left))[0] : undefined;
   const isStale = (attempt: NonNullable<ReturnType<typeof activeFor>>) => Boolean(data && attempt.bankVersion !== data.bankVersion);
   const restart = async (definition: Definition, attemptId: string) => {
     if (!definition.available || definition.rehearsal !== true || actionRef.current) return;
@@ -151,6 +176,25 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
       }
     }
   };
+  const selectFilter = (value: MockFilter) => {
+    setFilter(value);
+    setActionError('');
+  };
+  const moveFilter = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const last = mockFilters.length - 1;
+    let next: number;
+    switch (event.key) {
+      case 'ArrowLeft': next = index === 0 ? last : index - 1; break;
+      case 'ArrowRight': next = index === last ? 0 : index + 1; break;
+      case 'Home': next = 0; break;
+      case 'End': next = last; break;
+      default: return;
+    }
+    event.preventDefault();
+    selectFilter(mockFilters[next]);
+    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+  };
   const show = (definition: Definition) => {
     const active = activeFor(definition);
     const completed = completedFor(definition);
@@ -162,27 +206,25 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
     .filter((attempt) => attempt.activityType === 'subtest' && attempt.section === value && attempt.status === 'submitted' && attempt.definitionId && officialDefinitionIds.has(attempt.definitionId))
     .map((attempt) => attempt.definitionId) ?? []).size);
   const changeSection = (value: Section) => {
-    if (value !== section) {
-      operationRef.current += 1;
-      actionRef.current = '';
-      setBusy('');
-    }
-    setSection(value);
-    setActionError('');
+    const target = String(mockSections.indexOf(value) + 1);
+    if (sectionId !== target) navigate('/ucat/qbank/subtest-mocks/' + target, { replace: true });
   };
   const launchNextMock = () => {
     const definition = fixtureDefinitions[0];
     if (!definition) return;
     const active = activeFor(definition);
-    if (active && active.bankVersion !== data?.bankVersion) void restart(definition, active.id);
+    // "Launch next" must never silently discard progress from an earlier bank.
+    if (active && isStale(active)) setRestartCandidate(active.id);
     else if (active) navigate(`/attempt/${active.id}`);
     else void start(definition);
   };
 
   const title = kind === 'subtest' ? 'Subtest Mocks' : 'Full Mocks';
+  if (sectionId && !requestedSection) return <Navigate replace to="/ucat/qbank/subtest-mocks" />;
   if (!data) return <Shell><div className={`page-card mocks-page ${kind}`}><h1>{title}</h1><BootstrapBoundary loading={loading} error={error} onRetry={() => { void refresh().catch(() => undefined); }} /></div></Shell>;
 
   const nextMock = fixtureDefinitions[0];
+  const nextAttempt = nextMock && activeFor(nextMock);
   const performance = <PerformancePanel
     section={kind === 'subtest' ? section : undefined}
     attempts={data.attempts.filter(attempt => attempt.activityType === kind
@@ -199,31 +241,95 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
     <h1>{title}</h1>
     {actionError && <p className="error-text" role="alert">{actionError}</p>}
     {kind === 'subtest' ? <div className="mocks-layout">
-      <aside className="mock-section-rail" aria-label="Subtest mock sections">{(['VR', 'DM', 'QR', 'SJT'] as Section[]).map((value) => <button key={value} className={section === value ? 'selected' : ''} aria-pressed={section === value} onClick={() => changeSection(value)}><SectionIcon section={value} size={14} /><span>{sectionNames[value]}<small>{completedSubtestCount(value)}/{subtestReferences[value].length}</small></span></button>)}</aside>
+      <aside ref={sectionRail} className="mock-section-rail" aria-label="Subtest mock sections">{mockSections.map((value) => <button key={value} className={section === value ? 'selected' : ''} aria-pressed={section === value} onClick={() => changeSection(value)}><SectionIcon section={value} size={14} /><span>{sectionNames[value]}<small>{completedSubtestCount(value)}/{subtestReferences[value].length}</small></span></button>)}</aside>
       <div className="mock-main"><h2>{sectionNames[section]}</h2>{performance}</div>
     </div> : <>
-      <button ref={instructionsTriggerRef} className="how-link" onClick={() => setInstructionsOpen(true)}><Info size={14} />How to use mocks</button>
+      <Link className="how-link" to="/ucat/learn/using-the-practice-section/1"><Info size={14} aria-hidden="true" />How to use mocks</Link>
       {performance}
     </>}
     <div className={kind === 'subtest' ? 'mock-list offset' : 'mock-list'}>
-      <div className="filter-tabs" role="group" aria-label="Mock filter">{(['all', 'continue', 'attempted', 'unattempted'] as const).map((value) => <button key={value} aria-pressed={filter === value} className={filter === value ? 'selected' : ''} onClick={() => { setFilter(value); setActionError(''); }}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div>
-      {visibleDefinitions.map((definition) => {
-        const active = activeFor(definition);
-        const completed = completedFor(definition);
-        const restartRequired = Boolean(active && isStale(active));
-        return <div className={`mock-row ${!definition.available ? 'disabled' : ''} ${definition.rehearsal ? 'rehearsal' : 'official'}`} key={definition.id}><div><strong>{definition.label}</strong><span className="mock-reference">Mock Ref. {definition.reference} <Info size={13} />{definition.rehearsal && <em className="rehearsal-badge">ISOLATED REHEARSAL</em>}</span></div><div className="mock-actions">
-          {completed && <><span className="score-label">{hasValidScore(completed.score, completed) ? `Raw score: ${completed.score.earned}/${completed.score.possible}` : 'Raw score unavailable'}</span><button onClick={() => navigate(`/results/${completed.id}`)} className="text-button green">REVIEW</button></>}
-          {active ? restartRequired ? <><span className="stale-attempt-note" role="status">Question bank updated · restart required</span><button className="button outline" disabled={Boolean(busy)} onClick={() => restart(definition, active.id)}>RESTART</button></> : <button className="button outline" disabled={Boolean(busy)} onClick={() => navigate(`/attempt/${active.id}`)}>CONTINUE</button> : definition.available ? <button className="button outline" disabled={Boolean(busy)} onClick={() => start(definition)}>{completed ? 'RETRY' : 'ATTEMPT'}</button> : <button className="button outline catalog-attempt" disabled aria-label={`${definition.label} unavailable until Phase 2`}>UNAVAILABLE</button>}
-        </div></div>;
-      })}
-      {!visibleDefinitions.length && <div className="mock-filter-empty" role="status"><strong>No {kind === 'subtest' ? 'subtest' : 'exam'} mocks found</strong><span>There are no items here yet. Try another tab or come back later.</span></div>}
+      <div className="filter-tabs" role="tablist" aria-label="Mock filter">
+        {mockFilters.map((value, index) => <button key={value} type="button" role="tab"
+          id={`${filterPanelId}-${value}`} aria-controls={filterPanelId}
+          aria-selected={filter === value} tabIndex={filter === value ? 0 : -1}
+          className={filter === value ? 'selected' : ''}
+          onClick={() => selectFilter(value)} onKeyDown={(event) => moveFilter(event, index)}>
+          {value[0].toUpperCase() + value.slice(1)}
+        </button>)}
+      </div>
+      <div role="tabpanel" id={filterPanelId} aria-labelledby={`${filterPanelId}-${filter}`} tabIndex={0}>
+        {visibleDefinitions.map((definition) => {
+          const active = activeFor(definition);
+          const completed = completedFor(definition);
+          const restartRequired = Boolean(active && isStale(active));
+          return <div className={`mock-row ${!definition.available ? 'disabled' : ''} ${definition.rehearsal ? 'rehearsal' : 'official'}`} key={definition.id}><div>
+            <strong>{definition.label}</strong>
+            <span className="mock-reference">Mock Ref. {definition.reference} <Info size={13} />{definition.rehearsal && <em className="rehearsal-badge">ISOLATED REHEARSAL</em>}</span>
+            {kind === 'full' && definition.available && definition.rehearsal === true &&
+              <button type="button" className="rehearsal-guide" aria-haspopup="dialog" onClick={event => {
+                instructionsTriggerRef.current = event.currentTarget;
+                setInstructionsOpen(true);
+              }}>Rehearsal guide</button>}
+          </div><div className="mock-actions">
+            {completed && <><span className="score-label">{hasValidScore(completed.score, completed) ? `Raw score: ${completed.score.earned}/${completed.score.possible}` : 'Raw score unavailable'}</span><button onClick={() => navigate(`/results/${completed.id}`)} className="text-button green">REVIEW</button></>}
+            {active ? restartRequired ? <><span className="stale-attempt-note" role="status">Question bank updated · restart required</span><button className="button outline" disabled={Boolean(busy)} onClick={() => restart(definition, active.id)}>RESTART</button></> : <button className="button outline" disabled={Boolean(busy)} onClick={() => navigate(`/attempt/${active.id}`)}>CONTINUE</button> : definition.available ? <button className="button outline" disabled={Boolean(busy)} onClick={() => start(definition)}>{completed ? 'RETRY' : 'ATTEMPT'}</button> : <button className="button outline catalog-attempt" disabled aria-label={`${definition.label} unavailable until Phase 2`}>UNAVAILABLE</button>}
+          </div></div>;
+        })}
+        {!visibleDefinitions.length && <div className="mock-filter-empty" role="status">
+          <span className="mock-search-icon" aria-hidden="true"><Search size={24} strokeWidth={1.5} /></span>
+          <strong>No {kind === 'subtest' ? 'subtest' : 'exam'} mocks found</strong>
+          <span className="mock-filter-hint">There are no items here yet. Try another tab or come back later.</span>
+        </div>}
+      </div>
     </div>
     {kind === 'full' && <VuePracticeTests />}
-    {instructionsOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="How to use mocks" tabIndex={-1} onKeyDown={(event) => {
-      if (event.key === 'Escape') { event.preventDefault(); closeInstructions(); }
-      if (event.key === 'Tab') { event.preventDefault(); instructionsCloseRef.current?.focus(); }
-    }}><div className="modal mock-instructions"><span className="rehearsal-badge">PHASE 1 REHEARSAL GUIDE</span><h2>How to use mocks</h2><p>Choose an available rehearsal and complete each section under timed conditions. You can resume an unfinished rehearsal from this page or History.</p><p>Official mock instructions, breaks and transitions remain unverified and are not reproduced here. Official catalogue shells stay unavailable until their verified Phase 2 definitions are imported; this rehearsal uses only isolated temporary questions.</p><div className="modal-actions"><button ref={instructionsCloseRef} className="button primary" onClick={closeInstructions}>GOT IT</button></div></div></div>}
+    {instructionsOpen && <RehearsalGuide close={closeInstructions} />}
+    {nextMock && nextAttempt && nextAttempt.id === restartCandidate && isStale(nextAttempt) &&
+      <ClearAttemptDialog title="Restart with the updated question bank?"
+        confirmLabel="CLEAR & RESTART" error="" busy={Boolean(busy)}
+        onCancel={() => setRestartCandidate('')}
+        onConfirm={() => {
+          setRestartCandidate('');
+          void restart(nextMock, nextAttempt.id);
+        }}>
+        This clears the unfinished {nextMock.label} and starts a new attempt. Completed results are not affected.
+      </ClearAttemptDialog>}
   </div></Shell>;
+}
+
+function RehearsalGuide({ close }: { close: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const dismiss = useRef<HTMLButtonElement>(null);
+  const heading = useId();
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    const root = document.documentElement;
+    const previousRoot = root.style.overflow;
+    const previousBody = document.body.style.overflow;
+    // Use the browser's top layer so the sticky mobile header is inert too.
+    dialog.showModal();
+    root.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+    dismiss.current?.focus();
+    return () => {
+      dialog.close();
+      root.style.overflow = previousRoot;
+      document.body.style.overflow = previousBody;
+    };
+  }, []);
+
+  return <dialog ref={ref} className="modal mock-instructions" aria-labelledby={heading}
+    onCancel={event => { event.preventDefault(); close(); }}
+    onPointerDown={event => { if (event.target === event.currentTarget) event.preventDefault(); }}
+    onKeyDown={event => {
+      if (event.key === 'Tab') { event.preventDefault(); dismiss.current?.focus(); }
+    }}>
+    <span className="rehearsal-badge">PHASE 1 REHEARSAL GUIDE</span>
+    <h2 id={heading}>How to use mocks</h2>
+    <p>Choose an available rehearsal and complete each section under timed conditions. You can resume an unfinished rehearsal from this page or History.</p>
+    <p>Official mock instructions, breaks and transitions remain unverified and are not reproduced here. Official catalogue shells stay unavailable until their verified Phase 2 definitions are imported. This rehearsal uses only isolated temporary questions.</p>
+    <div className="modal-actions"><button ref={dismiss} type="button" className="button primary" onClick={close}>GOT IT</button></div>
+  </dialog>;
 }
 
 function BootstrapBoundary({ loading, error, onRetry }: { loading: boolean; error: string; onRetry: () => void }) {
@@ -248,7 +354,7 @@ function PerformancePanel({ section, attempts, nextMock, firstMock, busy, launch
   const label = activeScope === 'Overall' ? activeScope : sectionNames[activeScope];
   const chartLabel = `${label} ${metric} performance chart`;
   const points = metric !== 'Raw Score' ? [] : attempts.flatMap(attempt => {
-    const submitted = Date.parse(attempt.submittedAt ?? '');
+    const submitted = submissionTime(attempt);
     if (!Number.isFinite(submitted) || !hasValidScore(attempt.score, attempt)) return [];
     const score = activeScope === 'Overall' ? attempt.score : attempt.score.bySection[activeScope];
     return score ? [{ id: attempt.id, submitted, earned: score.earned, possible: score.possible }] : [];

@@ -8,6 +8,25 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post(`${api}/test/reset`)).ok()).toBeTruthy();
 });
 
+test('Practice visit history accepts only validated saved positions and survives reloading the attempt', async ({ request }) => {
+  const created = await request.post(`${api}/attempts`, {
+    data: { activityType: 'practice', section: 'QR', questionCount: 4, mode: 'untimed' },
+  });
+  expect(created.ok()).toBeTruthy();
+  const attempt = await created.json();
+  expect(attempt.visitedIndexes).toEqual([0]);
+  const url = `${api}/attempts/${attempt.id}`;
+  for (const currentIndex of [3, 1, 3]) {
+    const saved = await request.patch(url, { data: { currentIndex, visitedIndexes: [2] } });
+    expect(saved.ok()).toBeTruthy();
+  }
+  expect((await request.patch(url, { data: { currentIndex: 4 } })).ok()).toBeFalsy();
+  expect(await (await request.get(url)).json()).toMatchObject({ currentIndex: 3, visitedIndexes: [0, 3, 1], responses: {} });
+  expect((await request.post(`${url}/submit`)).ok()).toBeTruthy();
+  await request.patch(url, { data: { currentIndex: 2 } });
+  expect(await (await request.get(url)).json()).toMatchObject({ status: 'submitted', visitedIndexes: [0, 3, 1] });
+});
+
 test('API accepts only loopback authority and loopback or absent origins', async ({ request }) => {
   const normal = await request.get(`${api}/health`);
   expect(normal.ok()).toBeTruthy();

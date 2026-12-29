@@ -215,6 +215,51 @@ test('Results remains contained through the desktop-to-mobile width band', async
   }
 });
 
+test.describe('Mobile result question selection', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('tapping a result number opens that exact exam question even after reviewing another one', async ({ page, request }) => {
+    expect((await request.post('http://127.0.0.1:4173/api/test/reset')).ok()).toBeTruthy();
+    await page.goto('/ucat/qbank/practice/subtest');
+    await page.getByRole('button', { name: /Verbal Reasoning/ }).tap();
+    await page.getByRole('button', { name: 'All Verbal Reasoning Question Types' }).tap();
+    await page.getByRole('button', { name: /4 mins, 0 seconds — 8 Questions/ }).tap();
+    await page.getByRole('button', { name: 'START PRACTICE' }).tap();
+    await expect(page.locator('.exam-status')).toContainText('1 of 8');
+    const attemptId = new URL(page.url()).pathname.split('/').at(-1);
+    const prompts = new Map<number, string>();
+    for (const number of [6, 8]) {
+      await page.getByRole('button', { name: 'Navigator', exact: true }).tap();
+      const dialog = page.getByRole('dialog', { name: 'Navigator' });
+      await dialog.getByRole('button', { name: `Question ${number}`, exact: true }).tap();
+      await expect(page.locator('.exam-status')).toContainText(`${number} of 8`);
+      prompts.set(number, await page.locator('.answer-pane h2').innerText());
+      if (number === 6) await page.locator('.option-row').first().tap();
+    }
+    expect(prompts.get(6)).not.toBe(prompts.get(8));
+    await page.getByRole('button', { name: 'Next', exact: true }).tap();
+    await page.getByRole('button', { name: 'End Review' }).tap();
+    await page.getByRole('dialog', { name: 'End Review' }).getByRole('button', { name: 'Yes', exact: true }).tap();
+    await expect(page).toHaveURL(`/results/${attemptId}`);
+    await page.getByRole('button', { name: 'GROUP BY UNIT' }).tap();
+    await expect(page.getByRole('heading', { name: 'Performance by unit' })).toBeVisible();
+    await page.getByRole('button', { name: 'QUESTION', exact: true }).tap();
+
+    for (const [number, prompt] of prompts) {
+      await page.locator('.timing-chart').getByText(String(number), { exact: true }).tap();
+      await expect(page).toHaveURL(`/review/${attemptId}/${number}`);
+      await expect(page.locator('.review-questionbar strong')).toHaveText(`Question ${number}`);
+      await expect(page.locator('.review-answer h2')).toHaveText(prompt);
+      await expect(page.locator('.review-pagination [aria-current="page"]')).toHaveText(String(number));
+      await page.reload();
+      await expect(page.locator('.review-answer h2')).toHaveText(prompt);
+      await expectNoHorizontalOverflow(page);
+      await page.getByRole('link', { name: 'Back to results' }).tap();
+      await expect(page).toHaveURL(`/results/${attemptId}`);
+    }
+  });
+});
+
 test('Results keeps missing score and legacy timing data explicitly unavailable', async ({ page, request }) => {
   const attemptId = await submittedPractice(request);
   await page.route(`**/api/attempts/${attemptId}`, async (route) => {
@@ -233,7 +278,10 @@ test('Results keeps missing score and legacy timing data explicitly unavailable'
   await expect(summary).toContainText('Time TakenUnavailable for this legacy attempt');
   await expect(summary.getByRole('button', { name: 'Retry Incorrect Questions' })).toHaveCount(0);
   await expect(page.getByText('Question outcomes are unavailable for this attempt.')).toBeVisible();
+  await expect(summary.getByRole('link', { name: 'REVIEW QUESTIONS' })).toHaveCount(0);
   await expect(page.getByRole('img', { name: 'Per-question outcomes' })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Per-question outcomes' })).toHaveCount(0);
+  await expect(page.locator('.timing-chart')).toHaveCount(0);
   const myPerformance = page.locator('.performance-row').filter({ hasText: 'My Performance' });
   await expect(myPerformance).toContainText('Unavailable');
   await expect(myPerformance.locator('b')).toHaveCount(0);
@@ -241,6 +289,10 @@ test('Results keeps missing score and legacy timing data explicitly unavailable'
   await page.getByRole('button', { name: 'GROUP BY UNIT' }).click();
   await expect(page.getByText('Unit performance is unavailable for this attempt.')).toBeVisible();
   await expectNoHorizontalOverflow(page);
+  await page.goto(`/review/${attemptId}/1`);
+  await page.getByRole('link', { name: 'Back to results' }).click();
+  await expect(page).toHaveURL(`/results/${attemptId}`);
+  await expect(page.getByText('Question outcomes are unavailable for this attempt.')).toBeVisible();
 });
 
 test('Full Mocks keeps the availability message clear of the launch controls during resize', async ({ page }) => {
@@ -277,7 +329,7 @@ test('Full Mocks keeps the availability message clear of the launch controls dur
 
 test('Mock instructions contain focus and restore it to the trigger on dismissal', async ({ page }) => {
   await page.goto('/ucat/qbank/full-exam-mocks');
-  const trigger = page.getByRole('button', { name: 'How to use mocks' });
+  const trigger = page.getByRole('button', { name: 'Rehearsal guide' });
   await trigger.click();
   const close = page.getByRole('button', { name: 'GOT IT' });
   await expect(close).toBeFocused();
@@ -305,7 +357,7 @@ test('Observed sidebar links, not only deep links, open every truthful boundary 
   await page.close();
 });
 
-test('Calendar remains an isolated numeric month shell with truthful navigation and responsive controls', async ({ page }) => {
+test('Calendar keeps month and week dates isolated with truthful navigation and responsive controls', async ({ page }) => {
   const dataRequests: string[] = [];
   page.on('request', (request) => {
     if (request.resourceType() === 'fetch' || request.resourceType() === 'xhr') {
@@ -338,11 +390,32 @@ test('Calendar remains an isolated numeric month shell with truthful navigation 
   await page.getByRole('button', { name: 'Previous month' }).click();
   await expect(monthHeading).toHaveText(labels.previous);
   await expect(page.getByRole('button', { name: 'TODAY' })).toBeEnabled();
-  await page.getByRole('button', { name: 'WEEK' }).click();
-  await expect(page.getByRole('button', { name: 'WEEK' })).toHaveAttribute('aria-pressed', 'true');
+  const week = page.getByRole('button', { name: 'WEEK', exact: true });
+  await week.click();
+  await expect(week).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'MONTH', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('.calendar-grid')).toHaveCount(0);
-  await expect(page.getByRole('status').filter({ hasText: 'Week view is not yet verified' })).toBeVisible();
+  const weekGrid = page.locator('.calendar-week-grid');
+  const days = weekGrid.locator('thead th[aria-label]');
+  await expect(days).toHaveCount(7);
+  await expect(days.first()).toContainText('Sun');
+  await expect(days.last()).toContainText('Sat');
+  const rows = weekGrid.locator('tbody tr');
+  await expect(rows).toHaveCount(48);
+  await expect(rows.first()).toHaveAttribute('data-time', '00:00');
+  await expect(rows.last()).toHaveAttribute('data-time', '23:30');
+  await expect(weekGrid.locator('tbody td')).toHaveCount(336);
+  expect((await weekGrid.locator('tbody td').allTextContents()).every(value => !value.trim())).toBe(true);
+  await expect(page.getByRole('status').filter({ hasText: 'No personal events are loaded' })).toBeVisible();
+  const beforeWeek = await days.allTextContents();
+  await page.getByRole('button', { name: 'Next week', exact: true }).click();
+  await expect(week).toHaveAttribute('aria-pressed', 'true');
+  await expect(days.first()).not.toHaveText(beforeWeek[0]);
+  await page.getByRole('button', { name: 'Previous week', exact: true }).click();
+  await expect(days).toHaveText(beforeWeek);
+  await page.getByRole('button', { name: 'MONTH', exact: true }).click();
+  await expect(monthHeading).toHaveText(labels.previous);
+  await expect(weekGrid).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Next month' }).click();
   await expect(monthHeading).toHaveText(labels.current);

@@ -32,6 +32,7 @@ db.exec(`
     timing_version INTEGER,
     elapsed_seconds INTEGER NOT NULL DEFAULT 0,
     current_index INTEGER NOT NULL DEFAULT 0,
+    visited_indexes TEXT NOT NULL DEFAULT '[]',
     current_section INTEGER NOT NULL DEFAULT 0,
     transition_pending INTEGER NOT NULL DEFAULT 0,
     question_ids TEXT NOT NULL,
@@ -51,6 +52,9 @@ if (!attemptColumns.some((column) => column.name === 'active_started_at')) {
 }
 if (!attemptColumns.some((column) => column.name === 'timing_version')) {
   db.exec('ALTER TABLE attempts ADD COLUMN timing_version INTEGER');
+}
+if (!attemptColumns.some((column) => column.name === 'visited_indexes')) {
+  db.exec("ALTER TABLE attempts ADD COLUMN visited_indexes TEXT NOT NULL DEFAULT '[]'");
 }
 
 export function resetForTests() {

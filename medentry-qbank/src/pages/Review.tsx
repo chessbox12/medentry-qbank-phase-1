@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Bell, Bookmark, Calculator, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Eye, Flag, Maximize2, Minimize2, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bell, Bookmark, Calculator, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Eye, EyeOff, Flag, List, Maximize2, Minimize2, Sparkles } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { CalculatorPanel } from '../components/CalculatorPanel';
@@ -12,6 +12,10 @@ import { responseOutcome } from '../scoreIntegrity';
 import type { Attempt, ResponseValue, ReviewQuestion } from '../types';
 
 type ReviewFilter = 'over-time' | 'incorrect' | 'flagged' | 'not-reviewed';
+const filterOptions = [
+  ['over-time', 'Over-Time'], ['incorrect', 'Incorrect'], ['flagged', 'Flagged'], ['not-reviewed', 'Not yet reviewed'],
+] as const;
+const mobileReview = '(max-width: 768px)';
 type ReviewOutcome = 'correct' | 'partial' | 'incorrect' | 'unanswered';
 type ReviewMetaUpdate = { note?: string; bookmarked?: boolean; mistakeReason?: string; reviewed?: boolean };
 type BookmarkIntent = { desired: boolean; confirmed: boolean; revision: number };
@@ -41,6 +45,7 @@ export function Review() {
   const [notesOpen, setNotesOpen] = useState(false);
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [filter, setFilter] = useState<ReviewFilter | null>(null);
   const [notReviewedSnapshot, setNotReviewedSnapshot] = useState<number[] | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
@@ -56,7 +61,8 @@ export function Review() {
   const previousReviewMarkKey = useRef('');
   const dragCleanup = useRef<() => void>(() => undefined);
   const filterTriggerRef = useRef<HTMLButtonElement>(null);
-  const railRef = useRef<HTMLDivElement>(null);
+  const drawerTriggerRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDialogElement>(null);
   const previousQuestionId = useRef<string | undefined>(undefined);
   const screenRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
@@ -76,6 +82,7 @@ export function Review() {
     setError('');
     setFilter(null);
     setFilterOpen(false);
+    setDrawerOpen(false);
     setNotReviewedSnapshot(null);
     setHideAnswers(false);
     setUcat(false);
@@ -107,6 +114,29 @@ export function Review() {
     return () => { current = false; };
   }, [id, loadRevision]);
   useEffect(() => () => dragCleanup.current(), []);
+  useLayoutEffect(() => {
+    const drawer = drawerRef.current;
+    if (!drawer) return;
+    if (drawerOpen) drawer.showModal();
+    else if (drawer.open) {
+      drawer.close();
+      const trigger = window.matchMedia(mobileReview).matches ? drawerTriggerRef.current : filterTriggerRef.current;
+      trigger?.focus({ preventScroll: true });
+    }
+  }, [drawerOpen]);
+  useEffect(() => {
+    const mobile = window.matchMedia(mobileReview);
+    const switchToolbar = () => {
+      // Dismiss only transient UI. The filter snapshot and answer settings
+      // belong to the review, independently of which toolbar is visible.
+      if (!drawerOpen && !filterOpen) return;
+      setFilterOpen(false);
+      setDrawerOpen(false);
+      if (mobile.matches) drawerTriggerRef.current?.focus({ preventScroll: true });
+    };
+    mobile.addEventListener('change', switchToolbar);
+    return () => mobile.removeEventListener('change', switchToolbar);
+  }, [drawerOpen, filterOpen]);
   const review = attempt?.review ?? [];
   const index = review.length ? Math.min(review.length - 1, requestedIndex) : 0;
   const question = review[index];
@@ -144,38 +174,22 @@ export function Review() {
         setFilter(null);
         setNotReviewedSnapshot(null);
       }
-      setFilterOpen(false);
+      if (!drawerOpen) setFilterOpen(false);
     }
-  }, [attempt?.id, filter, filteredPosition, id, question]);
-  useLayoutEffect(() => {
-    const rail = railRef.current;
-    if (!rail) return;
-    const revealCurrent = () => {
-      const active = rail.querySelector<HTMLElement>('[aria-current="page"]');
-      if (!active) return;
-      const item = active.getBoundingClientRect();
-      const bounds = rail.getBoundingClientRect();
-      if (item.left < bounds.left) rail.scrollLeft -= Math.ceil(bounds.left - item.left);
-      else if (item.right > bounds.right) rail.scrollLeft += Math.ceil(item.right - bounds.right);
-    };
-    revealCurrent();
-    const observer = new ResizeObserver(revealCurrent);
-    observer.observe(rail);
-    return () => observer.disconnect();
-  }, [attempt?.id, index, filteredPosition, filteredIndexes.length]);
+  }, [attempt?.id, drawerOpen, filter, filteredPosition, id, question]);
   useEffect(() => {
     const sync = () => setExpanded(Boolean(screenRef.current && document.fullscreenElement === screenRef.current));
     document.addEventListener('fullscreenchange', sync);
     return () => document.removeEventListener('fullscreenchange', sync);
   }, []);
   useEffect(() => {
-    if (!expanded || notesOpen || calculatorOpen || filterOpen || reportOpen || maiOpen) return;
+    if (!expanded || notesOpen || calculatorOpen || filterOpen || drawerOpen || reportOpen || maiOpen) return;
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !document.fullscreenElement) setExpanded(false);
     };
     document.addEventListener('keydown', escape);
     return () => document.removeEventListener('keydown', escape);
-  }, [expanded, notesOpen, calculatorOpen, filterOpen, reportOpen, maiOpen]);
+  }, [expanded, notesOpen, calculatorOpen, filterOpen, drawerOpen, reportOpen, maiOpen]);
   const toggleFullscreen = async () => {
     const screen = screenRef.current;
     if (!screen || fullscreenBusy) return;
@@ -204,14 +218,22 @@ export function Review() {
       : review.filter((item) => !isReviewed(item)).length,
   } satisfies Record<ReviewFilter, number>;
   const go = (next: number) => navigate(`/review/${id}/${Math.max(0, Math.min(review.length - 1, next)) + 1}`);
-  const applyFilter = (value: ReviewFilter) => {
-    setFilter(value);
+  const closeFilter = () => {
     setFilterOpen(false);
+    filterTriggerRef.current?.focus({ preventScroll: true });
+  };
+  const closeDrawer = () => {
+    setFilterOpen(false);
+    setDrawerOpen(false);
+  };
+  const applyFilter = (value: ReviewFilter | null) => {
+    setFilter(value);
+    if (!drawerOpen || (!value && filter === 'not-reviewed')) closeFilter();
     const unreviewed = value === 'not-reviewed'
       ? review.map((item, itemIndex) => ({ item, itemIndex })).filter(({ item }) => !isReviewed(item)).map(({ itemIndex }) => itemIndex)
       : null;
     setNotReviewedSnapshot(unreviewed);
-    window.requestAnimationFrame(() => filterTriggerRef.current?.focus());
+    if (!value) return;
     const first = value === 'not-reviewed' ? unreviewed?.[0] : review.map((item, itemIndex) => ({ item, itemIndex })).find(({ item }) => {
       if (value === 'over-time') return false;
       if (value === 'incorrect') return reviewState(item, attempt?.responses[item.id]) === 'incorrect';
@@ -343,23 +365,169 @@ export function Review() {
     setLeftWidth(Math.max(32, Math.min(68, next)));
   };
   if (!attempt) return <div className="center-message">{error ? <><p className="error-text" role="alert">{error}</p><button className="button primary" onClick={() => setLoadRevision((value) => value + 1)}>TRY AGAIN</button></> : 'Loading answer review…'}</div>;
-  if (!question) return <div className="center-message">{error || 'Answer review is unavailable for this attempt.'}</div>;
+  if (!question) return <div className="center-message"><div>
+    <p>{error || 'Answer review is unavailable for this attempt.'}</p>
+    <Link to={`/results/${attempt.id}`}>Back to results</Link>
+  </div></div>;
   const reviewName = attempt.activityType === 'practice' ? `MedEntry QBank (${attempt.label})` : attempt.label;
   const reviewTitle = `${reviewName} - ${review.length} Questions`;
-  return <div ref={screenRef} className={`review-screen ${ucat ? 'review-ucat' : ''} ${expanded ? 'review-expanded' : ''}`}>
+  const answerControlLabel = hideAnswers ? 'Show Answers' : 'Hide Answers';
+  const AnswerIcon = hideAnswers ? EyeOff : Eye;
+  const displayGroup = <div className="review-display-group">
+    <label className="toggle-control">
+      <input type="checkbox" role="switch" aria-label="UCAT View" checked={ucat} onChange={(event) => setUcat(event.target.checked)} />
+      <i aria-hidden="true" />UCAT View
+    </label>
+    <span aria-hidden="true" />
+    <button aria-label={answerControlLabel} aria-pressed={hideAnswers} onClick={() => setHideAnswers((value) => !value)}>
+      <AnswerIcon size={16} aria-hidden="true" /><span>{answerControlLabel}</span>
+    </button>
+  </div>;
+  const filterTrigger = <button ref={filterTriggerRef} aria-haspopup="listbox" aria-expanded={filterOpen}
+    aria-controls="review-result-filter" className={filter ? 'active' : ''} onClick={() => setFilterOpen((value) => !value)}>
+    Filters ({filter ? 1 : 0})<ChevronDown size={13} />
+  </button>;
+  const filterList = filterOpen && <div id="review-result-filter" className="review-filter-popover" role="listbox" aria-label="Filters">
+    <strong>{drawerOpen ? 'Select' : 'Filters'}</strong>
+    {filterOptions.map(([value, label]) => {
+      if (drawerOpen && value === 'not-reviewed') return null;
+      const count = filterCounts[value];
+      const selected = filter === value;
+      return <button role="option" aria-selected={selected} key={value} disabled={count === 0}
+        className={selected ? 'selected' : ''} onClick={() => applyFilter(drawerOpen && selected ? null : value)}>
+        <span>{label}</span>{value !== 'over-time' && <small>{count}</small>}
+      </button>;
+    })}
+    {(!drawerOpen || filter === 'not-reviewed') &&
+      <button className="review-filter-clear" disabled={!filter} onClick={() => applyFilter(null)}>Clear filters</button>}
+  </div>;
+  return <div ref={screenRef} className={expanded ? 'review-screen review-expanded' : 'review-screen'}>
     <header className="review-topbar"><div className="review-session-mark" data-review-session-mark role="img" aria-label="Review session status"><span aria-hidden="true"><Clock3 size={16} /><i /></span><ChevronRight className="review-session-chevron" size={12} aria-hidden="true" /></div><div className="review-top-actions"><button disabled aria-label="Help unavailable in review"><CircleHelp size={17} /></button><button disabled aria-label="Saved items unavailable in review"><Bookmark size={17} /></button><button disabled aria-label="Notifications unavailable in review"><Bell size={17} className="red-icon" /></button><button disabled className="review-account-control" aria-label="Account menu unavailable in review"><span><b>Evaluation User</b><small>Student</small></span><ChevronRight size={13} /></button></div></header>
     <aside className="review-icon-rail" aria-label="Compact navigation"><Link aria-label="Home" to="/"><ShellHomeIcon /></Link><Link aria-label="Calendar" to="/ucat/calendar"><ShellCalendarIcon /></Link><Link aria-label="Chat with Mai" to="/ucat/chatbot"><ShellChatIcon /></Link><Link aria-label="Live Teaching" to="/teaching/classes/bookings"><ShellLiveTeachingIcon /></Link><Link aria-label="Learn" to="/ucat/learn"><ShellLearnIcon /></Link><Link aria-label="QBank" to="/ucat/qbank/practice/subtest"><ShellQBankIcon className="active" /></Link><Link aria-label="Analytics" to="/ucat/analytics/performance"><ShellAnalyticsIcon /></Link><Link aria-label="Skill Trainers" to="/ucat/skill-trainers"><ShellSkillTrainersIcon /></Link><Link aria-label="Interviews" to="/interviews"><ShellInterviewsIcon /></Link><button disabled aria-label="University admissions unavailable in review"><ShellUniversityIcon /></button><Link aria-label="Community" to="/community"><ShellCommunityIcon /></Link></aside>
     {error && <div className="save-error" role="alert">{error}</div>}
-    <main className="review-main"><div className="review-heading"><div><div className="breadcrumb"><Link to="/ucat/qbank/history">History</Link> / <Link aria-label="Back to results" to={`/results/${attempt.id}`}>{attempt.activityType === 'practice' ? 'Practice Review' : 'Mock Review'}</Link> / <span>{reviewTitle}</span></div><Link className="review-mobile-back" aria-label="Back to results" to={`/results/${attempt.id}`}><ChevronLeft size={14} />{reviewTitle}</Link><h1>{reviewTitle}</h1></div><div className="review-controls"><label className="toggle-control"><input type="checkbox" role="switch" aria-label="UCAT View" checked={ucat} onChange={(event) => setUcat(event.target.checked)} /><i />UCAT View</label><button aria-pressed={hideAnswers} onClick={() => setHideAnswers((value) => !value)}><Eye size={16} />{hideAnswers ? 'Show Answers' : 'Hide Answers'}</button><button ref={filterTriggerRef} aria-haspopup="listbox" aria-expanded={filterOpen} aria-controls="review-result-filter" className={filter ? 'active' : ''} onClick={() => setFilterOpen((value) => !value)} onKeyDown={(event) => { if (event.key === 'Escape' && filterOpen) { event.preventDefault(); setFilterOpen(false); } }}>Filters ({filter ? 1 : 0})<ChevronDown size={13} /></button></div>{filterOpen && <div id="review-result-filter" className="review-filter-popover" role="listbox" aria-label="Filters" onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); setFilterOpen(false); window.requestAnimationFrame(() => filterTriggerRef.current?.focus()); } }}><strong>Filters</strong>{([['over-time', 'Over-Time'], ['incorrect', 'Incorrect'], ['flagged', 'Flagged'], ['not-reviewed', 'Not yet reviewed']] as const).map(([value, label]) => { const count = filterCounts[value]; return <button role="option" aria-selected={filter === value} key={value} disabled={count === 0} className={filter === value ? 'selected' : ''} onClick={() => applyFilter(value)}><span>{label}</span>{value !== 'over-time' && <small>{count}</small>}</button>; })}<button className="review-filter-clear" disabled={!filter} onClick={() => { setFilter(null); setNotReviewedSnapshot(null); setFilterOpen(false); window.requestAnimationFrame(() => filterTriggerRef.current?.focus()); }}>Clear filters</button></div>}</div>
-      <div className="review-questionbar"><div><strong>Question {index + 1}</strong><button aria-label="Bookmark question" aria-pressed={Boolean(meta?.bookmarked)} className={meta?.bookmarked ? 'active' : ''} onClick={() => { void toggleBookmark(); }}><Bookmark size={17} /></button><button onClick={() => setCalculatorOpen(true)} aria-label="Open calculator"><Calculator size={17} /></button></div><div><button aria-expanded={notesOpen} aria-controls="review-notes-panel" onClick={() => setNotesOpen((value) => !value)}>My Notes</button><span /> <button className="report-button" onClick={() => setReportOpen(true)}>Report</button><span /><button aria-label={expanded ? 'Exit fullscreen' : 'Enter fullscreen'} aria-pressed={expanded} aria-busy={fullscreenBusy} onClick={() => { void toggleFullscreen(); }}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button></div></div>
+    <main className="review-main">
+      <div className="review-heading" onKeyDown={(event) => {
+        if (event.key === 'Escape' && filterOpen) { event.preventDefault(); closeFilter(); }
+      }}>
+        <div>
+          <div className="breadcrumb"><Link to="/ucat/qbank/history">History</Link> / <Link aria-label="Back to results" to={`/results/${attempt.id}`}>{attempt.activityType === 'practice' ? 'Practice Review' : 'Mock Review'}</Link> / <span>{reviewTitle}</span></div>
+          <Link className="review-mobile-back" aria-label="Back to results" to={`/results/${attempt.id}`}><ChevronLeft size={14} />{reviewTitle}</Link>
+          <h1>{reviewTitle}</h1>
+        </div>
+        {!drawerOpen && <>
+          <div className="review-controls">{displayGroup}{filterTrigger}</div>
+          {filterList}
+        </>}
+      </div>
+      <div className={ucat ? 'review-questionbar review-ucat' : 'review-questionbar'}>
+        <div>
+          <strong>Question {index + 1}</strong>
+          <button aria-label="Bookmark question" aria-pressed={Boolean(meta?.bookmarked)} className={meta?.bookmarked ? 'active' : ''} onClick={() => { void toggleBookmark(); }}><Bookmark size={17} /></button>
+          <button onClick={() => setCalculatorOpen(true)} aria-label="Open calculator"><Calculator size={17} /></button>
+        </div>
+        <div>
+          <button aria-expanded={notesOpen} aria-controls="review-notes-panel" onClick={() => setNotesOpen((value) => !value)}>My Notes</button>
+          <span aria-hidden="true" />
+          <button className="report-button" onClick={() => setReportOpen(true)}>Report</button>
+          <button aria-label={expanded ? 'Exit fullscreen' : 'Enter fullscreen'} aria-pressed={expanded} aria-busy={fullscreenBusy} onClick={() => { void toggleFullscreen(); }}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
+        </div>
+      </div>
       <div className="review-content" key={question.id}><section className="review-stimulus" style={{ width: `${leftWidth}%` }}>{question.stimulus ? question.stimulus.split('\n').map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>) : !question.table ? <div className="review-prompt-only"><Flag size={24} /><p>{question.category}</p></div> : null}{question.table && <ReviewTable question={question} />}<ReviewAssets attemptId={attempt.id} question={question} role="question" /></section><button className="review-divider" role="separator" aria-orientation="vertical" aria-valuemin={32} aria-valuemax={68} aria-valuenow={leftWidth} onPointerDown={drag} onKeyDown={resizeWithKeyboard} aria-label="Resize review columns"><span aria-hidden="true">Ⅱ</span></button><section className="review-answer" style={{ width: `${100 - leftWidth}%` }}><h2>{question.prompt}</h2><AnswerReview question={question} response={response} hideAnswers={hideAnswers} />{!hideAnswers && <ReviewExplanation attemptId={attempt.id} question={question} response={response} onAskMai={() => setMaiOpen(true)} />}<div className="review-metadata"><h3>Timing</h3><div><span>My Timing<strong>Unavailable</strong></span><span>Fixture Average<strong>Unavailable</strong></span></div><h3>Why do you think you made a mistake?</h3><select value={meta?.mistakeReason ?? ''} onChange={(event) => saveMeta({ mistakeReason: event.target.value })}><option value="">Select</option><option>Misread the question</option><option>Knowledge gap</option><option>Ran out of time</option><option>Calculation error</option></select></div></section></div>
-      <footer className="review-pagination" aria-label="Review question navigation"><button disabled={filteredPosition <= 0} onClick={() => go(filteredIndexes[filteredPosition - 1])}><ChevronLeft size={15} /> PREV</button><div ref={railRef}>{filteredIndexes.map((value) => <button aria-current={value === index ? 'page' : undefined} key={value} className={value === index ? 'selected' : ''} onClick={() => go(value)}>{value + 1}</button>)}</div><button disabled={filteredPosition < 0 || filteredPosition === filteredIndexes.length - 1} onClick={() => go(filteredIndexes[filteredPosition + 1])}>NEXT <ChevronRight size={15} /></button></footer>
+      <ReviewPagination position={filteredPosition} indexes={filteredIndexes} go={go}
+        unanswered={(value) => !hideAnswers && reviewState(review[value], attempt.responses[review[value].id]) === 'unanswered'} />
     </main>
+    <button ref={drawerTriggerRef} className="review-filter-launcher" aria-label="Open review filters" aria-haspopup="dialog"
+      aria-expanded={drawerOpen} aria-controls="review-filter-modal" onClick={() => { setFilterOpen(false); setDrawerOpen(true); }}>
+      <List size={16} aria-hidden="true" />
+    </button>
+    <dialog ref={drawerRef} id="review-filter-modal" className="review-filter-modal" aria-labelledby="review-drawer-title"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && filterOpen) { event.preventDefault(); closeFilter(); }
+      }}
+      onCancel={(event) => { event.preventDefault(); closeDrawer(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) closeDrawer(); }}>
+      {drawerOpen && <>
+        <div className="review-filter-drawer">
+          <h2 id="review-drawer-title">Filter</h2>
+          {displayGroup}
+          <span>Filter By</span>
+          {filterTrigger}
+          {filterList}
+        </div>
+        <button className="review-filter-launcher" aria-label="Close review filters" onClick={closeDrawer}>
+          <List size={16} aria-hidden="true" />
+        </button>
+      </>}
+    </dialog>
     {notesOpen && <NotesPanel key={question.id} initial={meta?.note ?? ''} onClose={() => setNotesOpen(false)} onSave={(note) => saveMeta({ note })} />}
     {calculatorOpen && <CalculatorPanel onClose={() => setCalculatorOpen(false)} />}
     {reportOpen && <InfoModal title="Report a question" onClose={() => setReportOpen(false)}>External reporting is unavailable in this isolated Phase 1 rehearsal. No report has been sent.</InfoModal>}
     {maiOpen && <InfoModal title="Chat with Mai" onClose={() => setMaiOpen(false)}>Mai is not connected to the isolated Phase 1 evaluation build. The verified explanation remains available below the answer.</InfoModal>}
   </div>;
+}
+
+function revealNumber(rail: HTMLElement, item: HTMLElement | null) {
+  if (!item) return;
+  const box = item.getBoundingClientRect();
+  const bounds = rail.getBoundingClientRect();
+  const left = bounds.left + parseFloat(getComputedStyle(rail).paddingLeft);
+  if (box.left < left) rail.scrollLeft -= Math.ceil(left - box.left);
+  else if (box.right > bounds.right) rail.scrollLeft += Math.ceil(box.right - bounds.right);
+}
+
+function ReviewPagination({ position, indexes, go, unanswered }: {
+  position: number;
+  indexes: number[];
+  go: (index: number) => void;
+  unanswered: (index: number) => boolean;
+}) {
+  const railRef = useRef<HTMLDivElement>(null);
+  const [scrollable, setScrollable] = useState(false);
+  const last = indexes.length - 1;
+  const selected = indexes[position];
+  useLayoutEffect(() => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const current = rail.querySelector<HTMLButtonElement>('[aria-current="page"]');
+    // Browser Back can change the selection while the rail still owns focus.
+    if (rail.matches(':focus-within')) current?.focus({ preventScroll: true });
+    const update = () => {
+      setScrollable(rail.scrollWidth > rail.clientWidth);
+      revealNumber(rail, rail.querySelector<HTMLButtonElement>('button:focus') ?? current);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, [position, selected, last]);
+
+  const step = (next: number) => {
+    // A direction button becomes disabled at its boundary. Keep focus in the rail.
+    if (next === 0 || next === last) railRef.current?.querySelectorAll('button')[next]?.focus({ preventScroll: true });
+    go(indexes[next]);
+  };
+  const moveFocus = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
+    const offset = buttons.findIndex((button) => button === event.target);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? last
+      : event.key === 'ArrowLeft' ? offset - 1 : event.key === 'ArrowRight' ? offset + 1 : null;
+    if (next === null) return;
+    event.preventDefault();
+    buttons[Math.max(0, Math.min(last, next))]?.focus({ preventScroll: true });
+  };
+  return <footer className={scrollable ? 'review-pagination scrollable' : 'review-pagination'} aria-label="Review question navigation">
+    <button disabled={position <= 0} onClick={() => step(position - 1)}><ArrowLeft size={12} aria-hidden="true" />PREV</button>
+    <div ref={railRef} role="group" aria-label="Question numbers" onKeyDown={moveFocus}
+      onFocus={(event) => {
+        if (event.target.matches(':focus-visible')) revealNumber(event.currentTarget, event.target);
+      }}>
+      {indexes.map((value) => <button key={value} aria-current={value === selected ? 'page' : undefined}
+        className={value === selected ? 'selected' : unanswered(value) ? 'unanswered' : ''}
+        onClick={() => go(value)}>{value + 1}</button>)}
+    </div>
+    <button disabled={position < 0 || position === last} onClick={() => step(position + 1)}>NEXT<ArrowRight size={12} aria-hidden="true" /></button>
+  </footer>;
 }
 
 function mergeAttemptUpdate(current: Attempt | null, updated: Attempt, bookmarkIntents: Map<string, BookmarkIntent>) {

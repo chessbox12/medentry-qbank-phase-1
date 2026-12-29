@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
-  Bell, Bookmark, ChevronDown, ChevronLeft, CircleHelp, Clock3, Menu, X,
+  Bell, Bookmark, ChevronDown, ChevronLeft, Clock3, ExternalLink, Menu, X,
 } from 'lucide-react';
 import { Brand } from './Brand';
+import { HelpMenu } from './HelpMenu';
+import { admissionsBase, introductionPath, writtenPath } from '../admissions';
 import {
   ShellAnalyticsIcon, ShellCalendarIcon, ShellChatIcon, ShellCommunityIcon,
   ShellHomeIcon, ShellInterviewsIcon, ShellLearnIcon, ShellLiveTeachingIcon,
@@ -29,67 +31,122 @@ function StaticItem({ item, tag }: { item: readonly [React.ComponentType<{ size?
   const [Icon, label] = item;
   const route = observedRoutes[label as keyof typeof observedRoutes];
   const content = <><Icon size={16} /><span>{label}</span>{tag && <small>{tag}</small>}{['Live Teaching', 'Analytics', 'Interviews', 'University Admissions'].includes(label) && <ChevronDown size={12} className="nav-chevron" />}</>;
-  if (route) return <NavLink className="nav-static" to={route}>{content}</NavLink>;
+  if (route) return <NavLink className="nav-static" aria-label={label} to={route}>{content}</NavLink>;
   return <button className="nav-static" type="button" disabled aria-label={`${label} unavailable in this QBank evaluation`}>{content}</button>;
 }
 
-function AnalyticsNavigation() {
-  const location = useLocation();
-  const selected = location.pathname.startsWith('/ucat/analytics/');
-  const [expanded, setExpanded] = useState(selected);
-  useEffect(() => {
-    if (selected) setExpanded(true);
-  }, [selected]);
-  const open = expanded;
-  return <div className={`analytics-nav-group ${selected ? 'selected' : ''}`}>
-    <button className={`nav-static ${selected ? 'active' : ''}`} type="button" aria-controls="analytics-navigation-links" aria-expanded={open} onClick={() => setExpanded((value) => !value)}><ShellAnalyticsIcon size={16} /><span>Analytics</span><ChevronDown size={12} className={`nav-chevron ${open ? 'rotate' : ''}`} /></button>
-    {open && <div id="analytics-navigation-links" className="analytics-nav-links"><NavLink to="/ucat/analytics/performance">Performance</NavLink><NavLink to="/ucat/analytics/error-log">Errors</NavLink></div>}
-  </div>;
+const compactPreference = 'medentry.sidebar.compact';
+
+function readCompactPreference() {
+  try { return window.localStorage.getItem(compactPreference) === 'true'; }
+  catch { return false; }
 }
 
-function LiveTeachingNavigation() {
-  const location = useLocation();
-  const selectedClasses = location.pathname.startsWith('/teaching/classes/');
-  const selectedWorkshop = location.pathname.startsWith('/teaching/workshop/');
-  const selected = selectedClasses || selectedWorkshop;
-  const [expanded, setExpanded] = useState(selected);
+type SectionMenuProps = {
+  name: 'analytics' | 'interviews' | 'teaching' | 'qbank' | 'admissions';
+  label: string;
+  icon: React.ReactNode;
+  selected: boolean;
+  compact: boolean;
+  children: React.ReactNode;
+};
+
+function SectionMenu({ name, label, icon, selected, compact, children }: SectionMenuProps) {
+  const { pathname } = useLocation();
+  const [expanded, setExpanded] = useState(selected || (name === 'qbank' && !pathname.startsWith('/ucat/skill-trainers')));
+  const [floating, setFloating] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const group = useRef<HTMLDivElement>(null);
+  const open = compact ? floating : expanded;
+  const id = name + '-navigation-links';
+  const qbank = name === 'qbank';
+
   useEffect(() => {
     if (selected) setExpanded(true);
   }, [selected]);
-  const open = expanded;
-  return <div className={`teaching-nav-group ${selected ? 'selected' : ''}`}>
-    <button className={`nav-static ${selected ? 'active' : ''}`} type="button" aria-controls="teaching-navigation-links" aria-expanded={open} onClick={() => setExpanded((value) => !value)}><ShellLiveTeachingIcon size={16} /><span>Live Teaching</span><ChevronDown size={12} className={`nav-chevron ${open ? 'rotate' : ''}`} /></button>
-    {open && <div id="teaching-navigation-links" className="teaching-nav-links">
-      <NavLink className={selectedWorkshop ? 'active' : ''} to="/teaching/workshop/bookings">Dr. Ray&apos;s Workshop</NavLink>
-      <NavLink className={selectedClasses ? 'active' : ''} to="/teaching/classes/bookings">Classes</NavLink>
-      <button type="button" disabled aria-label="Simulated Exam unavailable until inspected">Simulated Exam</button>
-      <button type="button" disabled aria-label="UCAT Tutoring unavailable until inspected">UCAT Tutoring</button>
+
+  useLayoutEffect(() => { setFloating(false); }, [compact, pathname]);
+
+  useLayoutEffect(() => {
+    if (!compact || !floating) return;
+    const position = () => {
+      const box = trigger.current?.getBoundingClientRect();
+      const menu = panel.current;
+      if (!box || !menu) return;
+      if (window.innerWidth <= 768 || box.bottom <= 56 || box.top >= window.innerHeight) {
+        setFloating(false);
+        return;
+      }
+      const center = (box.top + box.bottom - menu.offsetHeight) / 2;
+      menu.style.top = Math.max(56, Math.min(center, window.innerHeight - menu.offsetHeight)) + 'px';
+    };
+    const outside = (event: PointerEvent) => {
+      if (!group.current?.contains(event.target as Node)) setFloating(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setFloating(false);
+      trigger.current?.focus({ preventScroll: true });
+    };
+    position();
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    window.addEventListener('resize', position);
+    window.addEventListener('scroll', position, true);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+      window.removeEventListener('resize', position);
+      window.removeEventListener('scroll', position, true);
+    };
+  }, [compact, floating]);
+
+  return <div ref={group} className={name + '-nav-group' + (selected ? ' selected' : '')}
+    onPointerEnter={event => {
+      if (!compact || event.pointerType !== 'mouse') return;
+      // A pointer moving across the rail must not cover a keyboard user's
+      // focused link. Clicking another trigger still transfers focus.
+      const focusedMenu = document.activeElement?.closest('.sidebar .nav-flyout');
+      if (!focusedMenu || focusedMenu === panel.current) setFloating(true);
+    }}
+    onPointerLeave={event => {
+      if (event.pointerType === 'mouse' && !panel.current?.contains(document.activeElement)) setFloating(false);
+    }}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFloating(false); }}
+  >
+    <button ref={trigger} className={(qbank ? 'qbank-heading' : 'nav-static') + (selected ? ' active' : '')}
+      type="button" aria-label={label} aria-controls={id} aria-expanded={open}
+      onClick={event => {
+        if (!compact) setExpanded(value => !value);
+        else if (event.detail === 0 || event.nativeEvent instanceof PointerEvent && event.nativeEvent.pointerType === 'touch') setFloating(value => !value);
+        else setFloating(true);
+      }}>
+      {icon}<span>{label}</span>{name === 'interviews' && <small>Free Trial</small>}
+      <ChevronDown size={12} className={open ? 'nav-chevron rotate' : 'nav-chevron'} />
+    </button>
+    {(open || qbank) && <div ref={panel} id={id} inert={!open}
+      className={(qbank ? 'qbank-links' : name + '-nav-links') + (compact && open ? ' nav-flyout' : '')}
+      onClick={event => { if ((event.target as HTMLElement).closest('a')) setFloating(false); }}>
+      {children}
     </div>}
   </div>;
 }
-
-function InterviewsNavigation() {
-  const location = useLocation();
-  const selected = location.pathname === '/interviews';
-  const [expanded, setExpanded] = useState(selected);
-  useEffect(() => {
-    if (selected) setExpanded(true);
-  }, [selected]);
-  return <div className={`interviews-nav-group ${selected ? 'selected' : ''}`}>
-    <button className={`nav-static ${selected ? 'active' : ''}`} type="button" aria-controls="interviews-navigation-links" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}><ShellInterviewsIcon size={16} /><span>Interviews</span><small>Free Trial</small><ChevronDown size={12} className={`nav-chevron ${expanded ? 'rotate' : ''}`} /></button>
-    {expanded && <div id="interviews-navigation-links" className="interviews-nav-links">
-      <NavLink to="/interviews">Home</NavLink>
-      <button type="button" disabled>Curriculum</button>
-      <button type="button" disabled>Interview Practice Bank</button>
-      <button type="button" disabled>Live Teaching</button>
-      <button type="button" disabled>Interview Tutoring</button>
-    </div>}
-  </div>;
+function AdmissionsResource({ slug, children }: { slug: string; children: string }) {
+  return <a href={'https://masterucat.medentry.edu.au' + admissionsBase + slug} target="_blank"
+    rel="noopener noreferrer" title="Open on MedEntry in a new tab">
+    {children}<ExternalLink size={12} aria-label="Opens MedEntry in a new tab" />
+  </a>;
 }
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(readCompactPreference);
+  const toggleSidebar = () => {
+    setCollapsed(!collapsed);
+    try { window.localStorage.setItem(compactPreference, String(!collapsed)); }
+    catch { /* Keep the session usable when preferences cannot be stored. */ }
+  };
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
   const mobileMenuRef = useRef<HTMLElement>(null);
@@ -141,14 +198,72 @@ export function Shell({ children }: { children: React.ReactNode }) {
     setMobileMenuOpen(false);
   }, [location.pathname]);
 
+  const compact = collapsed && !mobileMenuOpen;
+  const navigation = <>
+    <NavLink end aria-label="Home" className="home-row nav-static" to="/"><ShellHomeIcon size={16} /><span>Home</span></NavLink>
+    <div className="side-scroll">
+      <div className="side-label">UCAT ANZ</div>
+      {main.map(item => item[1] !== 'Live Teaching' ? <StaticItem key={item[1]} item={item} /> :
+        <SectionMenu key={item[1]} name="teaching" label="Live Teaching" icon={<ShellLiveTeachingIcon size={16} />}
+          compact={compact} selected={location.pathname.startsWith('/teaching/')}>
+          <NavLink to="/teaching/workshop/bookings">Dr. Ray&apos;s Workshop</NavLink>
+          <NavLink to="/teaching/classes/bookings">Classes</NavLink>
+          <button type="button" disabled aria-label="Simulated Exam unavailable until inspected">Simulated Exam</button>
+          <button type="button" disabled aria-label="UCAT Tutoring unavailable until inspected">UCAT Tutoring</button>
+        </SectionMenu>)}
+      <SectionMenu name="qbank" label="QBank" icon={<ShellQBankIcon size={16} />} compact={compact} selected={qbankSelected}>
+        <NavLink to="/ucat/qbank/practice/subtest">Practice</NavLink>
+        <NavLink to="/ucat/qbank/subtest-mocks">Subtest Mocks</NavLink>
+        <NavLink to="/ucat/qbank/full-exam-mocks">Full Mocks</NavLink>
+        <NavLink to="/ucat/qbank/history">History</NavLink>
+      </SectionMenu>
+      {bottom.map(item => {
+        if (item[1] === 'Analytics') return <SectionMenu key={item[1]} name="analytics" label="Analytics"
+          icon={<ShellAnalyticsIcon size={16} />} compact={compact} selected={location.pathname.startsWith('/ucat/analytics/')}>
+          <NavLink to="/ucat/analytics/performance">Performance</NavLink>
+          <NavLink to="/ucat/analytics/error-log">Errors</NavLink>
+        </SectionMenu>;
+        if (item[1] === 'Interviews') return <SectionMenu key={item[1]} name="interviews" label="Interviews"
+          icon={<ShellInterviewsIcon size={16} />} compact={compact} selected={location.pathname === '/interviews'}>
+          <NavLink to="/interviews">Home</NavLink>
+          <button type="button" disabled>Curriculum</button>
+          <button type="button" disabled>Interview Practice Bank</button>
+          <button type="button" disabled>Live Teaching</button>
+          <button type="button" disabled>Interview Tutoring</button>
+        </SectionMenu>;
+        if (item[1] === 'University Admissions') return <SectionMenu key={item[1]} name="admissions"
+          label="University Admissions" icon={<ShellUniversityIcon size={16} />} compact={compact}
+          selected={location.pathname.startsWith(admissionsBase)}>
+          <NavLink to={introductionPath + '1'} className={location.pathname.startsWith(introductionPath) ? 'active' : undefined}>Introduction</NavLink>
+          <AdmissionsResource slug="new-guide">Admissions Guide</AdmissionsResource>
+          <NavLink to={writtenPath + '1'} className={location.pathname.startsWith(writtenPath) ? 'active' : undefined}>Written Application Guide</NavLink>
+          <AdmissionsResource slug="work-experience">Virtual Work Experience</AdmissionsResource>
+          <AdmissionsResource slug="extra-experiences">Extra Experiences</AdmissionsResource>
+        </SectionMenu>;
+        return <StaticItem key={item[1]} item={item} />;
+      })}
+    </div>
+  </>;
+  const dismissMenu = () => {
+    setMobileMenuOpen(false);
+    mobileMenuButtonRef.current?.focus({ preventScroll: true });
+  };
+  const followNavigation = (event: MouseEvent<HTMLElement>) => {
+    if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const anchor = (event.target as Element).closest('a[href]');
+    if (!anchor || anchor.hasAttribute('target')) return;
+    window.scrollTo(0, 0);
+    if (mobileMenuOpen) setMobileMenuOpen(false);
+  };
+
   return (
-    <div className={`app-shell ${collapsed ? 'sidebar-collapsed' : ''}`}>
+    <div className={`app-shell ${compact ? 'sidebar-collapsed' : ''}`}>
       <header className="topbar">
         <div className="topbar-brand"><Brand compact={collapsed} /></div>
-        <button type="button" className="collapse-button" aria-controls="desktop-navigation" aria-expanded={!collapsed} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed((value) => !value)}><ChevronLeft size={14} /></button>
-        <button ref={mobileMenuButtonRef} className="mobile-menu-button" aria-controls="mobile-qbank-navigation" aria-expanded={mobileMenuOpen} aria-label={mobileMenuOpen ? 'Close QBank navigation' : 'Open QBank navigation'} onClick={() => setMobileMenuOpen((value) => !value)}>{mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}</button>
+        <button type="button" className="collapse-button" aria-controls="desktop-navigation" aria-expanded={!collapsed} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={toggleSidebar}><ChevronLeft size={14} /></button>
+        <button ref={mobileMenuButtonRef} className="mobile-menu-button" aria-controls="mobile-qbank-navigation" aria-expanded={mobileMenuOpen} aria-label={mobileMenuOpen ? 'Close QBank navigation' : 'Open QBank navigation'} onClick={() => setMobileMenuOpen((value) => !value)}>{mobileMenuOpen ? <X size={16} strokeWidth={1.5} /> : <Menu size={16} strokeWidth={1.5} />}</button>
         <div className="topbar-actions">
-          <TopbarUnavailableControl label="Help unavailable in this local evaluation"><CircleHelp size={17} /></TopbarUnavailableControl>
+          <HelpMenu key={location.pathname} dismissNavigation={() => setMobileMenuOpen(false)} />
           <TopbarUnavailableControl label="Saved items unavailable in this local evaluation"><Bookmark size={17} /></TopbarUnavailableControl>
           <TopbarUnavailableControl label="Notifications unavailable in this local evaluation"><Bell size={17} className="red-icon" /></TopbarUnavailableControl>
           <button
@@ -160,42 +275,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
           ><span className="local-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="8.25" r="3.25" /><path d="M5.75 19c.55-3.35 2.65-5.25 6.25-5.25s5.7 1.9 6.25 5.25" /></svg></span><span className="local-user"><span>Evaluation User</span><small>Student</small></span><ChevronDown size={13} /></button>
         </div>
       </header>
-      {mobileMenuOpen && <nav ref={mobileMenuRef} id="mobile-qbank-navigation" className="mobile-qbank-menu" aria-label="Mobile QBank navigation">
-        <NavLink end onClick={() => setMobileMenuOpen(false)} to="/">Home</NavLink>
-        <strong>UCAT ANZ</strong>
-        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/calendar">Calendar</NavLink>
-        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/chatbot">Chat with Mai</NavLink>
-        <NavLink onClick={() => setMobileMenuOpen(false)} to="/teaching/classes/bookings">Live Teaching · Classes</NavLink>
-        <NavLink onClick={() => setMobileMenuOpen(false)} to="/teaching/workshop/bookings">Live Teaching · Workshop</NavLink>
-        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/learn">Learn</NavLink>
-        <strong>QBank</strong>
-        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/qbank/practice/subtest">Practice</NavLink>
-        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/qbank/subtest-mocks">Subtest Mocks</NavLink>
-        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/qbank/full-exam-mocks">Full Mocks</NavLink>
-        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/qbank/history">History</NavLink>
-        <strong>More</strong>
-        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/analytics/performance">Analytics · Performance</NavLink>
-        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/analytics/error-log">Analytics · Errors</NavLink>
-        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/skill-trainers">Skill Trainers</NavLink>
-        <NavLink onClick={() => setMobileMenuOpen(false)} to="/interviews">Interviews · Free Trial</NavLink>
-        <NavLink onClick={() => setMobileMenuOpen(false)} to="/community">Community</NavLink>
-      </nav>}
-      <aside id="desktop-navigation" className="sidebar" aria-label="Desktop navigation">
-        <NavLink end className="home-row nav-static" to="/"><ShellHomeIcon size={16} /><span>Home</span></NavLink>
-        <div className="side-scroll">
-          <div className="side-label">UCAT ANZ</div>
-          {main.map((item) => item[1] === 'Live Teaching' ? <LiveTeachingNavigation key="Live Teaching" /> : <StaticItem key={item[1]} item={item} />)}
-          <div className={`qbank-heading ${qbankSelected ? 'active' : ''}`}><ShellQBankIcon size={16} /><span>QBank</span><ChevronDown size={12} className="nav-chevron rotate" /></div>
-          <div className="qbank-links">
-            <NavLink to="/ucat/qbank/practice/subtest">Practice</NavLink>
-            <NavLink to="/ucat/qbank/subtest-mocks">Subtest Mocks</NavLink>
-            <NavLink to="/ucat/qbank/full-exam-mocks">Full Mocks</NavLink>
-            <NavLink to="/ucat/qbank/history">History</NavLink>
-          </div>
-          {bottom.map((item) => item[1] === 'Analytics' ? <AnalyticsNavigation key="Analytics" /> : item[1] === 'Interviews' ? <InterviewsNavigation key="Interviews" /> : <StaticItem key={item[1]} item={item} />)}
-        </div>
-      </aside>
-      <main className="shell-workspace">{children}</main>
+      {mobileMenuOpen ? <>
+        <div className="mobile-menu-backdrop" aria-hidden="true" onClick={dismissMenu} />
+        <nav ref={mobileMenuRef} id="mobile-qbank-navigation" className="mobile-qbank-menu"
+          aria-label="Mobile QBank navigation" onClick={followNavigation}>{navigation}</nav>
+      </> : <aside id="desktop-navigation" className="sidebar" aria-label="Desktop navigation" onClick={followNavigation}>{navigation}</aside>}
+      <main className="shell-workspace" inert={mobileMenuOpen}>{children}</main>
     </div>
   );
 }

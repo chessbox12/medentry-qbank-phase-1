@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Clock3, Flag, X } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { newPracticeClock } from '../../server/practice-clock';
 import { api } from '../api';
 import { Brand } from '../components/Brand';
 import { CalculatorPanel } from '../components/CalculatorPanel';
@@ -18,6 +19,7 @@ function newSaveQueue() {
   return {
     tail: Promise.resolve(),
     failures: new Map<string, { payload: SavePayload; message: string }>(),
+    missingVisits: new Map<number, SavePayload>(),
     retrying: false,
   };
 }
@@ -26,6 +28,43 @@ function saveKey(payload: SavePayload) {
   if (payload.response) return 'answer:' + payload.response.questionId;
   if (payload.flag) return 'flag:' + payload.flag.questionId;
   return payload.currentIndex === undefined ? 'elapsed' : 'position';
+}
+
+function seenIdsOnLoad(attempt: Attempt) {
+  const section = attempt.activityType === 'full' ? sectionOrder[attempt.currentSection] : attempt.section;
+  const ids = section ? attempt.questionIds[section] : [];
+  const seen = new Set<string>();
+  const current = ids[attempt.currentIndex];
+  if (current) seen.add(current);
+  // Navigator jumps can leave gaps, including in attempts resumed on a later question.
+  if (attempt.activityType === 'practice' && Array.isArray(attempt.visitedIndexes)) {
+    for (const index of attempt.visitedIndexes) {
+      if (Number.isInteger(index) && index >= 0 && index < ids.length && ids[index]) seen.add(ids[index]);
+    }
+  }
+  return seen;
+}
+
+async function loadExamAttempt(id: string, isCurrent: () => boolean) {
+  let previousObservation: number | undefined;
+  for (let read = 0; read < 2; read++) {
+    const sentAt = performance.now();
+    const value = await api.attempt(id);
+    if (!isCurrent() || value.activityType !== 'practice' || value.mode !== 'timed'
+      || value.status !== 'active' || value.deadline === null) return value;
+    const observed = value.practiceObservedAt;
+    if (previousObservation !== undefined &&
+      (observed === undefined || !Number.isSafeInteger(observed) || observed < previousObservation)) break;
+    // A partial rollback can leave wall time between the sample and expiry.
+    // The sample was taken during the round trip, not necessarily at receipt.
+    // If delivery may have crossed expiry, confirm once before mounting inputs.
+    // Adding the whole round trip to the displayed clock could expire early.
+    const roundTrip = Math.ceil(performance.now() - sentAt);
+    if (observed === undefined || !Number.isSafeInteger(observed) || Date.now() >= value.deadline
+      || observed >= value.deadline || observed + roundTrip < value.deadline) return value;
+    previousObservation = observed;
+  }
+  throw new Error('Could not confirm the remaining Practice time. Please try again.');
 }
 
 export function Exam() {
@@ -59,6 +98,7 @@ export function Exam() {
   const elapsedRef = useRef(0);
   const elapsedBaseRef = useRef(0);
   const elapsedAnchorRef = useRef(0);
+  const practiceNowRef = useRef<(() => number) | null>(null);
   const autoRef = useRef(false);
   const saveQueue = useRef(newSaveQueue());
   const transitionAttemptRef = useRef<string | null>(null);
@@ -97,6 +137,7 @@ export function Exam() {
     elapsedRef.current = 0;
     elapsedBaseRef.current = 0;
     elapsedAnchorRef.current = 0;
+    practiceNowRef.current = null;
     autoRef.current = false;
     saveQueue.current = newSaveQueue();
     setSaveError('');
@@ -108,20 +149,22 @@ export function Exam() {
     quitAttemptRef.current = null;
     setQuitBusy(false);
     timeDecisionAttemptRef.current = null;
-    void api.attempt(id).then((value) => {
+    void loadExamAttempt(id, () => active && mountedRef.current).then((value) => {
       if (!active || !mountedRef.current) return;
       if (value.status === 'submitted') { navigate(`/results/${value.id}`, { replace: true }); return; }
       attemptRef.current = value;
       setAttempt(value);
-      const loadedSection = value.activityType === 'full' ? sectionOrder[value.currentSection] : value.section;
-      const loadedId = loadedSection ? value.questionIds[loadedSection][value.currentIndex] : undefined;
-      setSeenQuestionIds(loadedId ? new Set([loadedId]) : new Set());
+      setSeenQuestionIds(seenIdsOnLoad(value));
       setElapsed(value.elapsedSeconds);
       elapsedRef.current = value.elapsedSeconds;
       elapsedBaseRef.current = value.elapsedSeconds;
-      elapsedAnchorRef.current = Date.now();
+      if (value.activityType === 'practice' && value.mode === 'timed' && value.status === 'active') {
+        practiceNowRef.current = newPracticeClock(value.practiceObservedAt);
+      }
+      const now = practiceNowRef.current?.() ?? Date.now();
+      elapsedAnchorRef.current = now;
       setRemaining(value.mode === 'timed' && value.status === 'active'
-        ? Math.max(0, Math.ceil(((value.deadline ?? Date.now()) - Date.now()) / 1000))
+        ? Math.max(0, Math.ceil(((value.deadline ?? now) - now) / 1000))
         : 0);
     }).catch((cause: unknown) => {
       if (active && mountedRef.current) setError(cause instanceof Error ? cause.message : 'Attempt could not be loaded');
@@ -138,11 +181,11 @@ export function Exam() {
   const attemptStatus = attempt?.status;
   const attemptDeadline = attempt?.deadline;
 
-  // Each write sets absolute state. Only the latest unsaved value of each
-  // field needs replay, even if an earlier response was lost after commit.
+  // Answers and flags are absolute. Practice moves also record distinct visits.
   // A flush reads failures *inside* the queue, after any newer corrections.
   const enqueueSave = useCallback((attemptId: string, payload: SavePayload | 'flush') => {
     const queue = saveQueue.current;
+    const practice = attemptRef.current?.activityType === 'practice';
     const current = () => mountedRef.current && saveQueue.current === queue && attemptRef.current?.id === attemptId;
     const queued = payload === 'flush' ? null
       : { ...payload, mutationInitiatedAt: payload.mutationInitiatedAt ?? Date.now() };
@@ -151,13 +194,23 @@ export function Exam() {
       for (const write of pending) {
         if (!queued && !current()) return;
         const key = saveKey(write);
-        try {
-          await api.save(attemptId, write);
-          queue.failures.delete(key);
-        } catch (cause) {
-          const message = cause instanceof Error && cause.message ? cause.message : 'Attempt update was not saved';
-          queue.failures.set(key, { payload: write, message });
+        // Retry each missing visit once with its original timestamp. Even if an
+        // earlier retry fails, finish with the latest position on every pass.
+        const visits = practice && write.currentIndex !== undefined ? queue.missingVisits : null;
+        if (visits) visits.delete(write.currentIndex!);
+        const batch = visits ? [...visits.values(), write] : [write];
+        let message = '';
+        for (const item of batch) {
+          try {
+            await api.save(attemptId, item);
+            visits?.delete(item.currentIndex!);
+          } catch (cause) {
+            visits?.set(item.currentIndex!, item);
+            message ||= cause instanceof Error && cause.message ? cause.message : 'Attempt update was not saved';
+          }
         }
+        if (message) queue.failures.set(key, { payload: write, message });
+        else queue.failures.delete(key);
       }
       if (current()) setSaveError(queue.failures.values().next().value?.message ?? '');
     });
@@ -265,6 +318,7 @@ export function Exam() {
       elapsedRef.current = value.elapsedSeconds;
       elapsedBaseRef.current = value.elapsedSeconds;
       elapsedAnchorRef.current = Date.now();
+      practiceNowRef.current = null;
       setRemaining(0);
       setOvertime(0);
       setTimeExpiredOpen(false);
@@ -311,7 +365,7 @@ export function Exam() {
   useEffect(() => {
     if (!attemptId || attemptStatus !== 'active' || attemptMode !== 'timed') return;
     const update = () => {
-      const now = Date.now();
+      const now = practiceNowRef.current?.() ?? Date.now();
       const deadline = attemptDeadline ?? now;
       const value = Math.max(0, Math.ceil((deadline - now) / 1000));
       setRemaining(value);
@@ -333,8 +387,15 @@ export function Exam() {
         void completeSection();
       }
     };
-    update(); const timer = window.setInterval(update, 250);
-    return () => window.clearInterval(timer);
+    update();
+    const timer = window.setInterval(update, 250);
+    document.addEventListener('visibilitychange', update);
+    window.addEventListener('pageshow', update);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+      window.removeEventListener('pageshow', update);
+    };
   }, [attemptDeadline, attemptId, attemptMode, attemptStatus, completeSection]);
 
   useEffect(() => {
@@ -351,7 +412,7 @@ export function Exam() {
     const current = attemptRef.current;
     if (!current || current.id !== attemptId || current.status !== 'active' || submissionAttemptRef.current
       || quitAttemptRef.current || timeDecisionAttemptRef.current || timeExpiredOpen) return null;
-    const mutationInitiatedAt = Date.now();
+    const mutationInitiatedAt = practiceNowRef.current?.() ?? Date.now();
     if (current.mode === 'timed' && current.deadline !== null && mutationInitiatedAt >= current.deadline) return null;
     return { current, mutationInitiatedAt };
   }, [attemptId, timeExpiredOpen]);
@@ -397,9 +458,7 @@ export function Exam() {
       if (!mountedRef.current || queue !== saveQueue.current || attemptRef.current?.id !== attempt.id) return;
       attemptRef.current = value;
       setAttempt(value);
-      const nextSection = value.activityType === 'full' ? sectionOrder[value.currentSection] : value.section;
-      const nextQuestionId = nextSection ? value.questionIds[nextSection][value.currentIndex] : undefined;
-      setSeenQuestionIds(nextQuestionId ? new Set([nextQuestionId]) : new Set());
+      setSeenQuestionIds(seenIdsOnLoad(value));
       setElapsed(value.elapsedSeconds);
       elapsedRef.current = value.elapsedSeconds;
       elapsedBaseRef.current = value.elapsedSeconds;
@@ -467,8 +526,13 @@ export function Exam() {
   const isLastFullSection = attempt.activityType === 'full' && attempt.currentSection === sectionOrder.length - 1;
   const isFinalQuestion = attempt.currentIndex === ids.length - 1;
   const isPractice = attempt.activityType === 'practice';
-  const quitDialog = quitOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="quit-attempt-title" tabIndex={-1}><div className="modal quit-attempt-modal"><h2 id="quit-attempt-title">Quit QBank Attempt</h2><p>If you quit this attempt without grading, it will be marked as &quot;In Progress&quot; on the QBank practice history page. These questions will not re-appear in future attempts.</p><p>Are you sure you would like to quit?</p>{error && <p className="error-text" role="alert">{error}</p>}<div className="modal-actions"><button className="button outline" disabled={quitBusy} aria-busy={quitBusy} onClick={quitAttempt}>Quit</button><button className="button primary" disabled={quitBusy} onClick={() => setQuitOpen(false)}>Continue attempt</button></div></div></div>;
-  const finishDialog = confirmOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="finish-attempt-title" tabIndex={-1}><div className="modal">{isPractice ? <><h2 id="finish-attempt-title">End Review</h2><p>You have chosen to end the current review, but have {incomplete} incomplete questions. If you click Yes, you will NOT be able to return to this review.</p><p>Are you sure you want to end this review?</p>{error && <p className="error-text" role="alert">{error}</p>}<div className="modal-actions"><button className="button primary" disabled={submissionBusy} aria-busy={submissionBusy} onClick={completeSection}>Yes</button><button className="button outline" disabled={submissionBusy} onClick={() => setConfirmOpen(false)}>No</button></div></> : <><h2 id="finish-attempt-title">{isLastFullSection ? 'Submit full mock?' : attempt.activityType === 'full' ? 'End this section?' : 'End review?'}</h2><p>You have {incomplete} incomplete {incomplete === 1 ? 'question' : 'questions'}. {isLastFullSection ? 'All sections will remain locked and the final result will be created once.' : attempt.activityType === 'full' ? 'This section will be locked and cannot be reopened.' : 'Submitting reveals answers and makes this result immutable.'}</p>{error && <p className="error-text" role="alert">{error}</p>}<div className="modal-actions"><button className="button outline" disabled={submissionBusy} onClick={() => { setConfirmOpen(false); setNavigatorReturnToEnd(true); setNavigatorOpen(true); }}>CANCEL</button><button className="button primary" disabled={submissionBusy} aria-busy={submissionBusy} onClick={completeSection}>{isLastFullSection ? 'SUBMIT' : attempt.activityType === 'full' ? 'END SECTION' : 'SUBMIT'}</button></div></>}</div></div>;
+  // A stale confirmation can still receive a click before the first expiry tick.
+  // Only the explicit Time Expired actions may proceed after that boundary.
+  const confirmPracticeAction = (action: () => Promise<void>) => {
+    if (beginMutation()) void action();
+  };
+  const quitDialog = quitOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="quit-attempt-title" tabIndex={-1}><div className="modal quit-attempt-modal"><h2 id="quit-attempt-title">Quit QBank Attempt</h2><p>If you quit this attempt without grading, it will be marked as &quot;In Progress&quot; on the QBank practice history page. These questions will not re-appear in future attempts.</p><p>Are you sure you would like to quit?</p>{error && <p className="error-text" role="alert">{error}</p>}<div className="modal-actions"><button className="button outline" disabled={quitBusy} aria-busy={quitBusy} onClick={() => confirmPracticeAction(quitAttempt)}>Quit</button><button className="button primary" disabled={quitBusy} onClick={() => setQuitOpen(false)}>Continue attempt</button></div></div></div>;
+  const finishDialog = confirmOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="finish-attempt-title" tabIndex={-1}><div className="modal">{isPractice ? <><h2 id="finish-attempt-title">End Review</h2><p>You have chosen to end the current review, but have {incomplete} incomplete questions. If you click Yes, you will NOT be able to return to this review.</p><p>Are you sure you want to end this review?</p>{error && <p className="error-text" role="alert">{error}</p>}<div className="modal-actions"><button className="button primary" disabled={submissionBusy} aria-busy={submissionBusy} onClick={() => confirmPracticeAction(completeSection)}>Yes</button><button className="button outline" disabled={submissionBusy} onClick={() => setConfirmOpen(false)}>No</button></div></> : <><h2 id="finish-attempt-title">{isLastFullSection ? 'Submit full mock?' : attempt.activityType === 'full' ? 'End this section?' : 'End review?'}</h2><p>You have {incomplete} incomplete {incomplete === 1 ? 'question' : 'questions'}. {isLastFullSection ? 'All sections will remain locked and the final result will be created once.' : attempt.activityType === 'full' ? 'This section will be locked and cannot be reopened.' : 'Submitting reveals answers and makes this result immutable.'}</p>{error && <p className="error-text" role="alert">{error}</p>}<div className="modal-actions"><button className="button outline" disabled={submissionBusy} onClick={() => { setConfirmOpen(false); setNavigatorReturnToEnd(true); setNavigatorOpen(true); }}>CANCEL</button><button className="button primary" disabled={submissionBusy} aria-busy={submissionBusy} onClick={completeSection}>{isLastFullSection ? 'SUBMIT' : attempt.activityType === 'full' ? 'END SECTION' : 'SUBMIT'}</button></div></>}</div></div>;
   const timeExpiredDialog = timeExpiredOpen && <div className="time-expired-backdrop" role="dialog" aria-modal="true" aria-labelledby="time-expired-title" tabIndex={-1}><div className="time-expired-modal"><h2 id="time-expired-title">Time Expired</h2><div className="time-expired-content"><span className="time-expired-info" aria-hidden="true">i</span><div><strong>Your time has been reached.</strong><p>You have chosen to complete this QBank attempt under timed conditions, which allows you to receive accurate feedback and percentile rankings. Please choose how you would like to proceed.</p>{error && <p className="time-expired-error" role="alert">{error}</p>}<div className="time-expired-actions"><button ref={timeExpiredSwitchRef} disabled={timeDecisionBusy || submissionBusy} aria-busy={timeDecisionBusy} onClick={() => { void switchToUntimed(); }}>Switch to untimed mode</button><button ref={timeExpiredSubmitRef} disabled={timeDecisionBusy || submissionBusy} aria-busy={submissionBusy} onClick={() => { void submitExpiredAttempt(); }}>Submit for grading</button></div></div></div></div></div>;
 
   if (isPractice && prescoreOpen) return <>

@@ -127,6 +127,15 @@ function Session({ id }: { id: TrainerId }) {
     setPhase('running');
   }
 
+  function discardDraft() {
+    clock.current = null;
+    save({ ...store, draft: undefined });
+    setPanel(undefined);
+    setCalculator(false);
+    setElapsed(0);
+    setPhase('setup');
+  }
+
   function update(data: Answers, done = false) {
     const current = latest.current;
     if (!running || !current.draft || current.draft.started !== draft?.started) return;
@@ -250,7 +259,13 @@ function Session({ id }: { id: TrainerId }) {
         {panel === 'Tips and Tricks' && <p>{tip}</p>}
         {panel === 'Level and timing' && <Settings id={id} store={store} save={save} />}
         {panel === 'Rank' && <Rank history={history} />}
-        {panel === 'Restart this round?' && <><p>Starting a fresh round will discard the current answers.</p><button className="tr-outline" onClick={begin}>Restart</button></>}
+        {panel === 'Restart this round?' && <>
+          <p>Restarting or returning to setup discards this unfinished round. Your completed results will be kept.</p>
+          <div className="tr-actions">
+            <button className="tr-outline" onClick={begin}>Restart</button>
+            <button className="tr-skip" onClick={discardDraft}>Discard and return to setup</button>
+          </div>
+        </>}
         {panel === 'Progress' && <>
           <Evolution history={history} />
           <div className="tr-history">{history.map(r => <button key={r.started} onClick={() => {

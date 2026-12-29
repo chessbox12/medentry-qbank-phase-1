@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { Info } from 'lucide-react';
 import { sectionNames } from './Shell';
 import '../styles/vue-practice.css';
 
@@ -18,29 +19,83 @@ function validScores(value: unknown): value is Scores {
   });
 }
 
-function loadScores(paper: Paper) {
+// null is an empty paper. An unreadable record must never be overwritten as empty.
+function loadScores(paper: Paper): Scores | null | undefined {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(key(paper)) ?? 'null');
-    return validScores(value) ? value : null;
+    const raw = localStorage.getItem(key(paper));
+    if (raw === null) return null;
+    const value: unknown = JSON.parse(raw);
+    return validScores(value) ? value : undefined;
   } catch {
-    return null;
+    return undefined;
   }
 }
 
+function sameScores(left: ReturnType<typeof loadScores>, right: ReturnType<typeof loadScores>) {
+  return left && right ? sections.every(section => left[section] === right[section]) : left === right;
+}
+
+const conflict = 'These results changed in another tab. Your draft is still here. Cancel and reopen to see the latest scores.';
+const unavailable = 'Unable to read saved results on this device. Check browser storage before trying again.';
+
+function DecisionMarkHelp() {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [offset, setOffset] = useState<number | null>(null);
+  const show = (button: HTMLButtonElement) => {
+    const rect = button.getBoundingClientRect();
+    setOffset(rect.x + rect.width / 2 - window.innerWidth / 2);
+  };
+  useEffect(() => {
+    if (offset === null) return;
+    const dialog = trigger.current?.closest('dialog');
+    const dismiss = () => setOffset(null);
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      dismiss();
+    };
+    dialog?.addEventListener('keydown', dismissOnEscape);
+    window.addEventListener('resize', dismiss);
+    return () => {
+      dialog?.removeEventListener('keydown', dismissOnEscape);
+      window.removeEventListener('resize', dismiss);
+    };
+  }, [offset]);
+  return <span className="vue-mark-help" onMouseLeave={() => setOffset(null)}>
+    <button ref={trigger} type="button" aria-label="Decision Making score guidance"
+      aria-describedby={offset === null ? undefined : id}
+      onMouseEnter={event => show(event.currentTarget)}
+      onFocus={event => show(event.currentTarget)}
+      onClick={event => show(event.currentTarget)}
+      onBlur={() => setOffset(null)}><Info size={14} aria-hidden="true" /></button>
+    {offset !== null && <span role="tooltip" id={id} style={{ left: `clamp(calc(50% - 50vw + 8px), calc(50% + ${offset}px - var(--hint-width) / 2), calc(50% + 50vw - var(--hint-width) - 8px))` }}>
+      Use the Decision Making score out of 35 shown on the official UCAT practice test review screen.
+      <span>MedEntry and the live UCAT mark each Yes/No conclusion question out of two, giving a total of 47. Enter the original score out of 35 here.</span>
+    </span>}
+  </span>;
+}
+
 function ResultsDialog({ paper, scores, close, saved }: {
-  paper: Paper; scores: Scores | null; close: () => void; saved: (scores: Scores) => void;
+  paper: Paper; scores: ReturnType<typeof loadScores>; close: () => void; saved: (scores: Scores) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const [error, setError] = useState('');
+  const [original] = useState(scores);
+  const [saving, setSaving] = useState(false);
+  const warning = original === undefined || scores === undefined ? unavailable
+    : !sameScores(original, scores) ? conflict : error;
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
     return () => dialog.close();
   }, []);
   return <dialog className="vue-dialog" aria-labelledby={heading} ref={ref} onCancel={close}>
-    <form onSubmit={event => {
+    <form onSubmit={async event => {
       event.preventDefault();
+      if (saving) return;
       const fields = new FormData(event.currentTarget);
       const values = Object.fromEntries(sections.map(section => {
         const raw = fields.get(section);
@@ -50,23 +105,41 @@ function ResultsDialog({ paper, scores, close, saved }: {
         setError('Enter a whole number in the range shown for each subtest.');
         return;
       }
-      try {
+      const persist = () => {
+        if (!ref.current?.open) return;
+        const current = loadScores(paper);
+        if (original === undefined || current === undefined) return setError(unavailable);
+        if (!sameScores(original, current)) return setError(conflict);
         localStorage.setItem(key(paper), JSON.stringify(values));
+        saved(values);
+      };
+      setSaving(true);
+      try {
+        // Serialise cooperating tabs, and still re-read before writing on older browsers.
+        if (navigator.locks) await navigator.locks.request(key(paper), { ifAvailable: true }, lock => {
+          if (!lock) return setError('Another tab is saving this paper. Please try again.');
+          persist();
+        });
+        else persist();
       } catch {
         setError('Unable to save these results on this device. Allow browser storage and try again.');
-        return;
+      } finally {
+        setSaving(false);
       }
-      saved(values);
     }}>
       <h2 id={heading}>Enter Results for Practice Test {paper}</h2>
-      {sections.map(section => <label key={section}>{sectionNames[section]} (max: {maxima[section]})
-        <input type="number" name={section} required min={0} max={maxima[section]} step={1}
-          defaultValue={scores?.[section] ?? ''} onChange={() => setError('')} />
-      </label>)}
-      {error && <p role="alert">{error}</p>}
+      {sections.map(section => <div key={section} className="vue-score-field">
+        <div className="vue-score-caption">
+          <label htmlFor={heading + section}>{sectionNames[section]} (max: {maxima[section]})</label>
+          {section === 'DM' && <DecisionMarkHelp />}
+        </div>
+        <input id={heading + section} type="number" name={section} required min={0} max={maxima[section]} step={1}
+          defaultValue={original?.[section] ?? ''} onChange={() => setError('')} />
+      </div>)}
+      {warning && <p role="alert">{warning}</p>}
       <div className="vue-actions">
         <button type="button" onClick={close}>Cancel</button>
-        <button type="submit" className="vue-primary">Save Results</button>
+        <button type="submit" disabled={saving} className="vue-primary">Save Results</button>
       </div>
     </form>
   </dialog>;
@@ -75,6 +148,18 @@ function ResultsDialog({ paper, scores, close, saved }: {
 function PracticeTest({ paper }: { paper: Paper }) {
   const [open, setOpen] = useState(false);
   const [scores, setScores] = useState(() => loadScores(paper));
+  useEffect(() => {
+    const refresh = () => setScores(loadScores(paper));
+    const sync = (event: StorageEvent) => {
+      if (event.key === key(paper) || event.key === null) refresh();
+    };
+    window.addEventListener('storage', sync);
+    window.addEventListener('pageshow', refresh);
+    return () => {
+      window.removeEventListener('storage', sync);
+      window.removeEventListener('pageshow', refresh);
+    };
+  }, [paper]);
   const title = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   function close() {
@@ -86,6 +171,7 @@ function PracticeTest({ paper }: { paper: Paper }) {
       <span className="vue-mark" aria-hidden="true">UCAT</span>
       <div>
         <h3 id={title}>Practice Test {paper}</h3>
+        {scores === undefined && <p role="status">{unavailable}</p>}
         {scores && <p role="status">Saved on this device · {sections.map(section => section + ' ' + scores[section] + '/' + maxima[section]).join(' · ')}</p>}
       </div>
     </div>

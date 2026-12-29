@@ -1,7 +1,14 @@
 import { BANK_VERSION, definitions, publicQuestion, questionById, questionIds, responseScore } from '../server/fixtures';
 import type { Attempt, Bootstrap, ResponseValue, Section } from './types';
-import { assertValidQuestionResponse, updatedFlags } from '../server/response-validation';
+import { assertValidQuestionResponse, practiceVisits, updatedFlags } from '../server/response-validation';
 import { historySummary } from '../server/history';
+import { practiceClocks } from '../server/practice-clock';
+
+const clocks = practiceClocks();
+function practiceNow(attempt: Attempt) {
+  return attempt.activityType === 'practice' && attempt.mode === 'timed' && attempt.status === 'active'
+    ? clocks.now(attempt.id) : Date.now();
+}
 
 const sections: Section[] = ['VR', 'DM', 'QR', 'SJT'];
 const sectionNames: Record<Section, string> = {
@@ -289,6 +296,7 @@ function createAttempt(input: StartInput) {
     timingVersion: 1,
     elapsedSeconds: 0,
     currentIndex: 0,
+    ...(input.activityType === 'practice' && { visitedIndexes: [0] }),
     currentSection: 0,
     transitionPending: false,
     questionIds: ids,
@@ -299,6 +307,7 @@ function createAttempt(input: StartInput) {
     reviewMeta: {},
   };
   writeAttempts([attempt, ...readAttempts()]);
+  practiceNow(attempt);
   return structuredClone(attempt);
 }
 
@@ -349,11 +358,17 @@ function bootstrap(): Bootstrap {
 
 export const demoApi = {
   bootstrap: async () => bootstrap(),
-  attempt: async (id: string) => structuredClone(withExpiry(id).attempt),
+  attempt: async (id: string) => {
+    const { attempt } = withExpiry(id);
+    if (attempt.activityType === 'practice' && attempt.mode === 'timed' && attempt.status === 'active') {
+      return structuredClone({ ...attempt, practiceObservedAt: practiceNow(attempt) });
+    }
+    return structuredClone(attempt);
+  },
   start: async (input: StartInput) => createAttempt(input),
   save: async (id: string, input: SaveInput) => {
-    const receivedAt = Date.now();
     const record = withExpiry(id);
+    const receivedAt = practiceNow(record.attempt);
     const reachedTimedPracticeBoundary = assertTimedPracticeMutationBoundary(record.attempt, input, receivedAt);
     if (reachedTimedPracticeBoundary
       && !input.response?.questionId
@@ -395,6 +410,9 @@ export const demoApi = {
       responses,
       flags,
       currentIndex,
+      ...(attempt.activityType === 'practice' && attempt.status === 'active' && {
+        visitedIndexes: practiceVisits(attempt.visitedIndexes, activeQuestionIds.length, attempt.currentIndex, currentIndex),
+      }),
       elapsedSeconds: attempt.status === 'active' && attempt.mode === 'untimed' && Number.isFinite(input.elapsedSeconds) ? Math.max(attempt.elapsedSeconds, Number(input.elapsedSeconds)) : attempt.elapsedSeconds,
       reviewMeta,
       updatedAt: new Date().toISOString(),
@@ -406,7 +424,10 @@ export const demoApi = {
     if (record.attempt.activityType === 'full' && record.attempt.currentSection < sections.length - 1 && record.attempt.status !== 'submitted') {
       throw new Error('Complete each full-mock section before final submission');
     }
-    return saveAttempt(record.attempts, record.index, finalize(record.attempt));
+    const result = saveAttempt(record.attempts, record.index,
+      finalize(record.attempt, new Date(practiceNow(record.attempt)).toISOString()));
+    clocks.release(id);
+    return result;
   },
   switchToUntimed: async (id: string) => {
     const record = withExpiry(id);
@@ -414,14 +435,14 @@ export const demoApi = {
     if (attempt.activityType !== 'practice' || attempt.status !== 'active' || attempt.mode !== 'timed') {
       throw new Error('Only an active timed Practice attempt can switch to untimed mode');
     }
-    if (!attempt.deadline || attempt.deadline > Date.now()) {
+    const switchedAt = practiceNow(attempt);
+    if (!attempt.deadline || attempt.deadline > switchedAt) {
       throw new Error('Timed mode can only be changed after time expires');
     }
-    const switchedAt = Date.now();
     const startedAt = attempt.activeStartedAt ?? new Date(attempt.createdAt).getTime();
     const elapsedSeconds = attempt.elapsedSeconds
       + Math.max(1, Math.ceil(Math.max(0, switchedAt - startedAt) / 1000));
-    return saveAttempt(record.attempts, record.index, {
+    const result = saveAttempt(record.attempts, record.index, {
       ...attempt,
       mode: 'untimed',
       deadline: null,
@@ -429,6 +450,8 @@ export const demoApi = {
       elapsedSeconds,
       updatedAt: new Date(switchedAt).toISOString(),
     });
+    clocks.release(id);
+    return result;
   },
   endSection: async (id: string) => {
     const record = withExpiry(id);
@@ -484,5 +507,6 @@ export const demoApi = {
     if (record.attempt.status === 'submitted') throw new Error('Completed attempts are immutable');
     record.attempts.splice(record.index, 1);
     writeAttempts(record.attempts);
+    clocks.release(id);
   },
 };

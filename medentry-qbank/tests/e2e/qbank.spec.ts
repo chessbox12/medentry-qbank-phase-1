@@ -6,6 +6,17 @@ test.describe.configure({ mode: 'serial' });
 const evidence = resolve(process.cwd(), 'evaluation/local');
 mkdirSync(evidence, { recursive: true });
 
+async function settleCapture(page: Page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise<void>((resolveFrame) => requestAnimationFrame(() => resolveFrame()));
+    const finite = document.getAnimations().filter(animation =>
+      animation.playState === 'running' && Number.isFinite(animation.effect?.getComputedTiming().endTime),
+    );
+    await Promise.all(finite.map(animation => animation.finished));
+  });
+}
+
 test.beforeAll(async ({ request }) => {
   const response = await request.post('http://127.0.0.1:4173/api/test/reset');
   expect(response.ok()).toBeTruthy();
@@ -36,7 +47,7 @@ test('shell and all four QBank destinations render at desktop and mobile sizes',
   await expect(page.getByText('Full Diagnostic Mock', { exact: true })).toBeVisible();
   await expect(page.getByText('Full Mock 1', { exact: true })).toBeVisible();
   await expect(page.locator('.catalog-attempt').first()).toBeDisabled();
-  await page.getByRole('button', { name: 'How to use mocks' }).click();
+  await page.getByRole('button', { name: 'Rehearsal guide' }).click();
   await expect(page.getByRole('dialog', { name: 'How to use mocks' })).toContainText('isolated temporary questions');
   await page.getByRole('button', { name: 'GOT IT' }).click();
   await page.getByRole('button', { name: 'Percentile' }).click();
@@ -109,7 +120,7 @@ test('Practice reflows at the live MedEntry breakpoints without a refresh', asyn
   await expect(page.locator('.section-bubble svg')).toHaveCount(4);
 });
 
-test('Practice Category matches the retained reference geometry with an unfinished attempt', async ({ page, request }) => {
+test('Practice Category matches live geometry and hover with an unfinished attempt', async ({ page, request }) => {
   const started = await request.post('http://127.0.0.1:4173/api/attempts', {
     data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'timed' },
   });
@@ -118,30 +129,41 @@ test('Practice Category matches the retained reference geometry with an unfinish
   try {
     await page.setViewportSize({ width: 1440, height: 1130 });
     await page.goto('/ucat/qbank/practice/subtest');
-    await page.evaluate(() => {
-      sessionStorage.setItem('practice-section', 'VR');
-      sessionStorage.removeItem('practice-categories');
-    });
-    await page.goto('/ucat/qbank/practice/category');
+    await page.getByRole('button', { name: /Verbal Reasoning/ }).click();
+    await expect(page).toHaveURL(/practice\/category$/);
+    await page.mouse.move(0, 0);
+    const reading = page.getByRole('button', { name: 'Reading Comprehension', exact: true });
+    await expect(reading).toBeVisible();
     await expect(page.locator('.incomplete-banner')).toContainText('You have 1 incomplete QBank practice attempt.');
+    await settleCapture(page);
     const geometry = await page.evaluate(() => {
       const pageCard = document.querySelector<HTMLElement>('.practice-page')!.getBoundingClientRect();
       const heading = document.querySelector<HTMLElement>('.practice-heading')!.getBoundingClientRect();
+      const category = document.querySelector<HTMLElement>('.setup-content-category > h2')!.getBoundingClientRect();
       const first = document.querySelector<HTMLElement>('.category-card')!.getBoundingClientRect();
       const second = document.querySelectorAll<HTMLElement>('.category-card')[1].getBoundingClientRect();
       return {
         page: { x: pageCard.x, y: pageCard.y, width: pageCard.width },
         heading: { x: heading.x, y: heading.y, width: heading.width, height: heading.height },
+        category: { x: category.x, y: category.y, height: category.height },
         first: { x: first.x, y: first.y, width: first.width, height: first.height },
         second: { x: second.x, y: second.y, width: second.width, height: second.height },
       };
     });
     expect(geometry.page).toEqual({ x: 288, y: 88, width: 1120 });
     expect(geometry.heading).toEqual({ x: 288, y: 88, width: 1120, height: 86 });
-    expect(geometry.first).toEqual({ x: 568, y: 218, width: 816, height: 74 });
-    expect(geometry.second).toEqual({ x: 568, y: 308, width: 816, height: 74 });
-    await page.waitForTimeout(350);
+    expect(geometry.category).toEqual({ x: 568, y: 174, height: 24 });
+    expect(geometry.first).toEqual({ x: 568, y: 214, width: 816, height: 74 });
+    expect(geometry.second).toEqual({ x: 568, y: 304, width: 816, height: 74 });
+    await expect(reading).toHaveCSS('border-top-color', 'rgb(224, 224, 224)');
+    await reading.hover();
+    await expect(reading).toHaveCSS('border-top-color', 'rgb(220, 38, 38)');
+    await settleCapture(page);
+    expect(await reading.boundingBox()).toEqual({ x: 568, y: 302, width: 816, height: 74 });
     await page.screenshot({ path: resolve(evidence, 'practice-category.png') });
+    await page.mouse.move(0, 0);
+    await expect(reading).toHaveCSS('transform', 'none');
+    expect(await reading.boundingBox()).toEqual(geometry.second);
   } finally {
     expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).ok()).toBeTruthy();
   }
@@ -266,7 +288,8 @@ test('Practice preserves answers, flags, position and score across reload', asyn
     height: segment.getBoundingClientRect().height,
   }));
   expect(resultSegmentGeometry).toEqual({ x: 1135, y: 206, width: 248, height: 35 });
-  await page.waitForTimeout(350);
+  await expect(page.getByRole('button', { name: 'QUESTION', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await settleCapture(page);
   await page.screenshot({ path: resolve(evidence, 'practice-results.png') });
   await page.getByRole('link', { name: 'REVIEW QUESTIONS' }).click();
   await expect(page.getByText('Correct Answer', { exact: true })).toBeVisible();
@@ -287,7 +310,8 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   expect(matchedReviewGeometry.mainWidth).toBeGreaterThan(1300);
   expect(matchedReviewGeometry.splitRatio).toBeGreaterThan(0.6);
   expect(matchedReviewGeometry.splitRatio).toBeLessThan(0.62);
-  await page.waitForTimeout(350);
+  await expect(page.locator('.review-pagination [aria-current="page"]')).toHaveText('3');
+  await settleCapture(page);
   await page.screenshot({ path: resolve(evidence, 'answer-review.png'), fullPage: true });
   await page.locator('.review-pagination > div').getByRole('button', { name: '1', exact: true }).click();
   await page.setViewportSize({ width: 1280, height: 900 });

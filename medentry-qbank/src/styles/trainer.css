@@ -14,6 +14,7 @@
   align-items: center;
 }
 .tr-heading, .tr-info, .tr-actions, .tr-modal header, .tr-timer { justify-content: space-between; gap: 12px; }
+.tr-modal .tr-actions { flex-wrap: wrap; }
 .tr-heading { margin-bottom: 16px; }
 .tr-heading h1 { margin: 0; font: 700 24px/32px museo-sans, "Museo Sans", "Avenir Next", Avenir, Arial, sans-serif; }
 .tr-crumb { font-size: 14px; line-height: 20px; color: #888; margin-bottom: 16px; }
@@ -40,6 +41,7 @@
 .tr-stats button:hover { border-color: var(--red); }
 .tr-board, .tr-review, .tr-results { position: relative; border: 1px solid #dedede; border-radius: 6px; overflow: clip; }
 .tr-preview { display: grid; place-items: center; height: 526px; }
+[data-trainer="inference"] .tr-preview .tr-start { margin-top: 48px; }
 [data-trainer="inference"] .tr-preview { height: 326px; }
 [data-trainer="arithmetic"] .tr-preview { height: 490px; }
 [data-trainer="numeric-keypad"] .tr-preview { height: 608px; }
@@ -49,6 +51,7 @@
 .tr-preview .tr-split { display: block; }
 .tr-preview .tr-left { width: 100%; }
 .tr-preview .tr-dm { opacity: .33; }
+.tr-preview .tr-ti108 { opacity: .14; }
 .tr-preview .tr-arithmetic, .tr-preview .tr-verbal-passage { background: #f2f2f2; min-height: 100%; }
 .tr-primary, .tr-outline {
   border-radius: 6px; border: 1px solid var(--red); padding: 0 24px; min-height: 50px;
@@ -99,6 +102,37 @@
 .tr-good { color: #548025; }
 .tr-bad { color: #ba321c; }
 .tr-return { margin: 16px 0; }
+.tr-page :is(.tr-heading h1, .tr-info button, .tr-stats b, h3, .tr-dm h2, .tr-verbal-prompt, .tr-primary, .tr-outline),
+.skill-trainers-page :is(h1, .sidebar-catalogue-copy h2) { font-weight: 600; }
+.tr-board .tr-inference .tr-verbal-actions button { flex: none; min-width: 138px; }
+.tr-board .tr-inference .tr-verbal-actions button:disabled { opacity: .85; cursor: default; }
+.tr-page .tr-keyword-targets { gap: 8px; margin-top: 4px; }
+.tr-page .tr-keyword-targets strong { font-weight: 400; }
+.tr-page .tr-keyword .tr-right > .tr-primary { justify-content: center; }
+.tr-page .tr-keyword .tr-right { padding-inline: 20px; }
+.tr-page .tr-right .tr-timer { flex-wrap: wrap; }
+.tr-page .tr-graph-actions { flex-direction: row; flex-wrap: wrap; justify-content: space-between; }
+.tr-page .tr-graph-actions .tr-outline { padding: 0 16px; }
+.tr-page .tr-graph-question { line-height: 20px; }
+.tr-page .tr-graph-question p { margin-bottom: 8px; }
+.tr-page .tr-graph-question strong { line-height: 24px; }
+.tr-page .tr-keypad-target { column-gap: 6px; line-height: 40px; color: #999; }
+.tr-page .tr-keypad-actions { flex-basis: 214px; }
+.tr-page .tr-keypad-actions .tr-primary { width: min(100%,182px); }
+.tr-page .tr-ti108 { background: #216fa6; padding: 16px 8px 12px; }
+.tr-page .tr-ti108 .calculator-model span { font-size: 11px; }
+.tr-page .tr-ti108 .calculator-display { border: 6px solid #9da7af; }
+@container training (min-width: 761px) {
+  .tr-page .tr-arithmetic { gap: 48px; padding: 80px 16px 60px; }
+  .tr-page .tr-equation { margin-top: -16px; gap: 40px; }
+  .tr-page .tr-equation span { word-spacing: clamp(8px, 2.5cqi, 30px); }
+  .tr-page .tr-arithmetic .tr-timer { padding-top: 22px; }
+  .tr-preview .tr-arithmetic { justify-content: center; }
+  .tr-venn .tr-muted + h3, [data-trainer="venn-diagram"] .tr-muted + h3 { margin-top: 0; }
+  .tr-page .tr-keyword { grid-template-columns: minmax(0,1fr) 312px; }
+  .tr-page .tr-inference .tr-right { min-height: 434px; }
+  .tr-page .tr-inference .tr-left { max-height: max(434px, calc(100dvh - 286px)); }
+}
 .tr-modal { width: min(580px, 95vw); max-height: 90dvh; padding: 32px; border: 0; border-radius: 8px; color: #222; }
 .tr-modal::backdrop { background: #0008; }
 .tr-modal header { margin-bottom: 24px; }

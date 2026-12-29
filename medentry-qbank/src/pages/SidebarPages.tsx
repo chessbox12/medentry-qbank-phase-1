@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -27,6 +27,8 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Shell } from '../components/Shell';
+import { trainerIds } from '../trainers/model';
+import { loadProgress } from '../trainers/progress';
 
 export type SidebarPageId = 'home' | 'calendar' | 'chatbot' | 'live-classes' | 'live-class-recordings' | 'live-workshop' | 'live-workshop-resources' | 'learn' | 'analytics' | 'analytics-errors' | 'skill-trainers' | 'interviews' | 'community';
 
@@ -114,7 +116,7 @@ export const sidebarDestinations: Record<SidebarPageId, SidebarDestination> = {
     title: 'Skill Trainers',
     route: '/ucat/skill-trainers',
     icon: SlidersHorizontal,
-    boundary: 'Skill-trainer definitions and progress data require separate authorised reference evidence.',
+    boundary: 'Skill Trainer progress is saved in this browser.',
   },
   interviews: {
     id: 'interviews',
@@ -340,7 +342,9 @@ function LearnPage() {
             <span className="sidebar-catalogue-icon" aria-hidden="true"><Icon size={25} /></span>
             <div className="sidebar-catalogue-copy">
               <span className="sidebar-catalogue-eyebrow">{module.eyebrow}</span>
-              <h2 id={`learn-module-${index}-title`}>{module.title}</h2>
+              <h2 id={`learn-module-${index}-title`}>{module.eyebrow === 'Module 1'
+                ? <Link className="learn-module-link" to="/ucat/learn/module/57">{module.title}</Link>
+                : module.title}</h2>
               <span className="sidebar-catalogue-duration">{module.duration}</span>
               {module.eyebrow !== 'Introduction' && <div className="sidebar-progress-boundary"><i /><span>Progress unavailable locally</span></div>}
             </div>
@@ -366,19 +370,20 @@ function SkillTrainersPage() {
   return <Shell>
     <section className="page-card sidebar-destination-page skill-trainers-page" data-reference-status="functional-partial">
       <h1>Skill Trainers</h1>
-      <p id="trainer-access-boundary" className="sidebar-data-boundary" role="status">Trainer sessions and account levels are unavailable in this isolated evaluation.</p>
       <div className="skill-trainers-grid">
         {skillTrainers.map((trainer, index) => {
           const Icon = trainer.icon;
-          return <article aria-labelledby={`skill-trainer-${index}-title`} aria-describedby="trainer-access-boundary" className="skill-trainer-card" key={trainer.title}>
+          const id = trainerIds[index];
+          const progress = loadProgress(id);
+          return <Link aria-labelledby={`skill-trainer-${index}-title`} to={'/ucat/skill-trainers/' + id + '-trainer'} className="skill-trainer-card" key={trainer.title}>
             <span className="sidebar-catalogue-icon" aria-hidden="true"><Icon size={25} /></span>
             <div className="sidebar-catalogue-copy">
               <span className="sidebar-catalogue-eyebrow">{trainer.section}</span>
               <h2 id={`skill-trainer-${index}-title`}>{trainer.title}</h2>
               <p>{trainer.detail}</p>
-              <span className="skill-level-boundary">Level: <strong>Unavailable locally</strong></span>
+              <span className="skill-level-boundary">Level: <strong>{progress.history.length || progress.draft || !progress.automatic || progress.level !== 1 ? progress.level : 'N/A'}</strong>{progress.draft && ' · Resume'}</span>
             </div>
-          </article>;
+          </Link>;
         })}
       </div>
     </section>
@@ -589,55 +594,84 @@ function sameDate(left: Date, right: Date) {
   return sameMonth(left, right) && left.getDate() === right.getDate();
 }
 
-function sixWeekMonth(anchor: Date) {
-  const first = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
-  const start = new Date(first.getFullYear(), first.getMonth(), 1 - first.getDay());
-  return Array.from({ length: 42 }, (_, index) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + index));
+const weekFormatter = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short', year: 'numeric' });
+
+function dateOffset(day: Date, offset: number) {
+  // Calendar days, rather than fixed millisecond intervals, span daylight-saving changes.
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate() + offset);
+}
+
+function calendarDays(anchor: Date, view: 'month' | 'week') {
+  const first = view === 'month' ? new Date(anchor.getFullYear(), anchor.getMonth(), 1) : anchor;
+  return Array.from({ length: view === 'month' ? 42 : 7 }, (_, i) => dateOffset(first, i - first.getDay()));
+}
+
+function CalendarWeek({ days, today, label }: { days: Date[]; today: Date; label: string }) {
+  return <table className="calendar-week-grid" aria-label={label}>
+    <colgroup><col className="calendar-time-axis" /><col span={7} /></colgroup>
+    <thead><tr>
+      <th scope="col"><span className="visually-hidden">Time</span></th>
+      {days.map((day, index) => <th scope="col" key={day.getTime()} aria-label={dateFormatter.format(day)} aria-current={sameDate(day, today) ? 'date' : undefined}>
+        {dayHeadings[index][1]} <br />{day.getDate()}/{day.getMonth() + 1}
+      </th>)}
+    </tr></thead>
+    <tbody>{Array.from({ length: 48 }, (_, index) => {
+      const hour = Math.floor(index / 2);
+      const minute = index % 2 ? '30' : '00';
+      const time = `${String(hour).padStart(2, '0')}:${minute}`;
+      return <tr key={time} data-time={time}>
+        <th scope="row" aria-label={time}>{minute === '00' && `${hour % 12 || 12}${hour < 12 ? 'am' : 'pm'}`}</th>
+        {days.map((day) => <td key={day.getTime()} />)}
+      </tr>;
+    })}</tbody>
+  </table>;
 }
 
 function CalendarPage() {
-  const [today] = useState(() => new Date());
-  const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
+  const [today, setToday] = useState(() => new Date());
+  const [anchor, setAnchor] = useState(today);
   const [view, setView] = useState<'month' | 'week'>('month');
-  const days = useMemo(() => sixWeekMonth(month), [month]);
-  const monthLabel = monthFormatter.format(month);
-  const thisMonth = sameMonth(month, today);
+  const days = calendarDays(anchor, view);
+  const label = view === 'month' ? monthFormatter.format(anchor) : weekFormatter.formatRange(days[0], days[6]).replace(/\s+/g, ' ');
+  const current = view === 'month' ? sameMonth(anchor, today) : days.some((day) => sameDate(day, today));
 
-  const moveMonth = (offset: number) => {
-    setMonth((current) => new Date(current.getFullYear(), current.getMonth() + offset, 1));
-    setView('month');
-  };
+  useEffect(() => {
+    const timer = window.setTimeout(() => setToday(new Date()), dateOffset(today, 1).getTime() - Date.now() + 1);
+    return () => window.clearTimeout(timer);
+  }, [today]);
+
+  function move(offset: number) {
+    setAnchor((day) => view === 'week'
+      ? dateOffset(day, offset * 7)
+      : new Date(day.getFullYear(), day.getMonth() + offset, 1));
+  }
 
   return <Shell>
     <section className="page-card sidebar-destination-page calendar-page" data-reference-status="functional-partial">
       <h1>Calendar</h1>
-
-      <div className="calendar-toolbar">
-        <div className="calendar-month-navigation" role="group" aria-label="Calendar month navigation">
-          <button type="button" className="calendar-icon-button" aria-label="Previous month" title="Previous month" onClick={() => moveMonth(-1)}><ChevronLeft size={19} /></button>
-          <button type="button" className="calendar-icon-button" aria-label="Next month" title="Next month" onClick={() => moveMonth(1)}><ChevronRight size={19} /></button>
-          <h2 aria-live="polite">{monthLabel}</h2>
+      <div className="calendar-primary">
+        <div className="calendar-month-navigation" role="group" aria-label={`Calendar ${view} navigation`} data-view={view}>
+          <div className="calendar-arrows">
+            <button type="button" className="calendar-icon-button" aria-label={`Previous ${view}`} title={`Previous ${view}`} onClick={() => move(-1)}><ChevronLeft size={16} aria-hidden="true" /></button>
+            <button type="button" className="calendar-icon-button" aria-label={`Next ${view}`} title={`Next ${view}`} onClick={() => move(1)}><ChevronRight size={16} aria-hidden="true" /></button>
+          </div>
+          <h2 aria-live="polite">{label}</h2>
+          <button type="button" className="calendar-today" disabled={current} title={`This ${view}`} onClick={() => setAnchor(today)}>TODAY</button>
+          <div className="calendar-view-controls" role="group" aria-label="Calendar view">
+            <button type="button" aria-pressed={view === 'month'} onClick={() => setView('month')}>MONTH</button>
+            <button type="button" aria-pressed={view === 'week'} onClick={() => setView('week')}>WEEK</button>
+          </div>
         </div>
-        <div className="calendar-view-controls" role="group" aria-label="Calendar view">
-          <button type="button" disabled={thisMonth} title="This month" onClick={() => { setMonth(new Date(today.getFullYear(), today.getMonth(), 1)); setView('month'); }}>TODAY</button>
-          <button type="button" aria-pressed={view === 'month'} onClick={() => setView('month')}>MONTH</button>
-          <button type="button" aria-pressed={view === 'week'} onClick={() => setView('week')}>WEEK</button>
+        <div className="calendar-grid-wrap" role="region" aria-label={`Calendar ${view} dates`} tabIndex={0}>
+          {view === 'week' ? <CalendarWeek days={days} today={today} label={label} /> : <table className="calendar-grid" aria-label={label}>
+            <thead><tr>{dayHeadings.map(([full, short]) => <th scope="col" key={full}><abbr title={full}>{short}</abbr></th>)}</tr></thead>
+            <tbody>{Array.from({ length: 6 }, (_, row) => <tr key={row}>{days.slice(row * 7, row * 7 + 7).map((day) => <td key={day.getTime()} aria-label={dateFormatter.format(day)} className={sameMonth(day, anchor) ? '' : 'outside-month'}>
+              <span aria-current={sameDate(day, today) ? 'date' : undefined}>{day.getDate()}</span>
+            </td>)}</tr>)}</tbody>
+          </table>}
         </div>
+        <p className="calendar-data-boundary" role="status">No personal events are loaded in this isolated evaluation. Creating, moving and editing events is unavailable.</p>
       </div>
-
-      {view === 'month' ? <div className="calendar-grid-wrap">
-        <table className="calendar-grid" aria-label={monthLabel}>
-          <thead><tr>{dayHeadings.map(([full, short]) => <th scope="col" key={full}><abbr title={full}>{short}</abbr></th>)}</tr></thead>
-          <tbody>{Array.from({ length: 6 }, (_, row) => <tr key={row}>{days.slice(row * 7, row * 7 + 7).map((day) => <td key={day.toISOString()} aria-label={dateFormatter.format(day)} className={sameMonth(day, month) ? '' : 'outside-month'}>
-            <span aria-current={sameDate(day, today) ? 'date' : undefined}>{day.getDate()}</span>
-          </td>)}</tr>)}</tbody>
-        </table>
-      </div> : <div className="calendar-unverified-view" role="status">
-        <Info size={20} aria-hidden="true" />
-        <div><h2>Week view is not yet verified</h2><p>The reference exposes this control, but its layout and interactions have not been observed safely.</p></div>
-      </div>}
-
-      <p className="calendar-data-boundary" role="status">No personal events are loaded in this isolated evaluation. Creating, moving and editing events is unavailable.</p>
 
       <section className="calendar-resources" aria-labelledby="calendar-resources-title">
         <div className="calendar-resources-heading">

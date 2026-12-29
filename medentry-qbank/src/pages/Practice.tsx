@@ -1,13 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { AlertTriangle, ChevronLeft, Info, Play } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ChevronLeft, Info, Play } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
+import { ClearAttemptDialog } from '../components/ClearAttemptDialog';
 import { useAppState } from '../context';
 import { Shell, SectionIcon, sectionNames } from '../components/Shell';
 import type { ResponseValue, ReviewQuestion, Section } from '../types';
 
 type Step = 'subtest' | 'category' | 'time';
 const practiceRoot = '/ucat/qbank/practice';
+const qrMinimumCategories = 4;
 const timedChoices: Record<Section, { questions: number; durationSeconds: number }[]> = {
   VR: Array.from({ length: 11 }, (_, index) => {
     const questions = (index + 1) * 4;
@@ -27,14 +29,33 @@ const timedChoices: Record<Section, { questions: number; durationSeconds: number
   }),
 };
 const questionsPerUnit: Record<Section, number> = { VR: 4, DM: 5, QR: 4, SJT: 5 };
+function storedValue(key: string) {
+  try { return sessionStorage.getItem(key); }
+  catch { return null; }
+}
+
+function storeConfiguration(section: Section, categories: string[], scope: 'all' | 'specific') {
+  try {
+    // Invalidate the old selection first so a quota error can't combine
+    // a new section with a previous set of categories.
+    sessionStorage.removeItem('practice-categories');
+    sessionStorage.removeItem('practice-category-scope');
+    sessionStorage.setItem('practice-section', section);
+    if (categories.length) {
+      sessionStorage.setItem('practice-category-scope', scope);
+      sessionStorage.setItem('practice-categories', JSON.stringify(categories));
+    }
+  } catch { /* Keep the current setup in React state if storage is blocked. */ }
+}
+
 function storedSection(): Section | null {
-  const value = sessionStorage.getItem('practice-section');
+  const value = storedValue('practice-section');
   return value === 'VR' || value === 'DM' || value === 'QR' || value === 'SJT' ? value : null;
 }
 
 function storedCategories(): string[] {
   try {
-    const value: unknown = JSON.parse(sessionStorage.getItem('practice-categories') ?? '[]');
+    const value: unknown = JSON.parse(storedValue('practice-categories') ?? '[]');
     if (!Array.isArray(value)) return [];
     return [...new Set(value.filter((category): category is string => typeof category === 'string'))];
   } catch {
@@ -43,7 +64,7 @@ function storedCategories(): string[] {
 }
 
 function storedCategoryScope(): 'all' | 'specific' {
-  return sessionStorage.getItem('practice-category-scope') === 'all' ? 'all' : 'specific';
+  return storedValue('practice-category-scope') === 'all' ? 'all' : 'specific';
 }
 
 function durationLabel(durationSeconds: number) {
@@ -71,10 +92,8 @@ export function Practice() {
   const [actionError, setActionError] = useState('');
   const [removedAttemptIds, setRemovedAttemptIds] = useState<Set<string>>(() => new Set());
   const clearTriggerRef = useRef<HTMLButtonElement>(null);
-  const clearCancelRef = useRef<HTMLButtonElement>(null);
   const timedTabRef = useRef<HTMLButtonElement>(null);
   const untimedTabRef = useRef<HTMLButtonElement>(null);
-  const busyRef = useRef(busy);
   const mountedRef = useRef(false);
   const startOperationRef = useRef(0);
   const startPendingRef = useRef(false);
@@ -91,10 +110,20 @@ export function Practice() {
     const available = data.fixtureCounts[value];
     return [value, available > 0 ? Math.min(100, Math.round((completed.size / available) * 100)) : 0];
   })) as Record<Section, number>, [data]);
-  const activeCategories = data?.categories[activeSection] ?? [];
+  const isQR = activeSection === 'QR';
+  const bankCategories = data?.categories[activeSection] ?? [];
+  // Empty categories cannot contribute to the QR minimum or a persisted selection.
+  const activeCategories = isQR
+    ? [...new Set(bankCategories)].filter((category) => (data?.categoryCounts.QR[category] ?? 0) > 0)
+    : bankCategories;
+  const canChooseQR = isQR && activeCategories.length >= qrMinimumCategories;
+  const specificCategories = categoryScope === 'specific'
+    ? selectedCategories.filter((category) => activeCategories.includes(category))
+    : [];
   const categoriesAreValid = activeCategories.length > 0 && (categoryScope === 'all'
     ? selectedCategories.length === activeCategories.length && activeCategories.every((category) => selectedCategories.includes(category))
-    : selectedCategories.length === 1 && activeCategories.includes(selectedCategories[0]));
+    : specificCategories.length === selectedCategories.length
+      && (isQR ? specificCategories.length >= qrMinimumCategories : specificCategories.length === 1));
   const fixtureCount = data?.fixtureCounts[activeSection] ?? questionsPerUnit[activeSection];
   const selectionContract = data?.practiceSelection?.[activeSection];
   const scopedSelection = categoryScope === 'all'
@@ -131,38 +160,19 @@ export function Practice() {
   useLayoutEffect(() => {
     startOperationRef.current += 1;
     clearOperationRef.current += 1;
+    setDialog(null);
     if (startPendingRef.current || clearPendingRef.current) {
       startPendingRef.current = false;
       clearPendingRef.current = false;
       setBusy(false);
     }
   }, [location.pathname]);
-  useEffect(() => { busyRef.current = busy; }, [busy]);
-  useEffect(() => {
-    if (!dialog) return;
-    const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : clearTriggerRef.current;
-    const frame = window.requestAnimationFrame(() => clearCancelRef.current?.focus());
-    const handleKeys = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busyRef.current) { event.preventDefault(); setDialog(null); return; }
-      if (event.key !== 'Tab') return;
-      const modal = document.querySelector<HTMLElement>('.practice-clear-dialog');
-      const focusable = modal ? Array.from(modal.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')) : [];
-      if (!focusable.length) {
-        if (modal) { event.preventDefault(); modal.focus(); }
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable.at(-1)!;
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-    };
-    window.addEventListener('keydown', handleKeys);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      window.removeEventListener('keydown', handleKeys);
-      if (returnFocus?.isConnected && !returnFocus.matches(':disabled')) returnFocus.focus();
-    };
-  }, [dialog]);
+  const closeDialog = () => {
+    if (clearPendingRef.current) return;
+    setDialog(null);
+    setActionError('');
+    requestAnimationFrame(() => clearTriggerRef.current?.focus());
+  };
 
   const editConfiguration = () => {
     setActionError('');
@@ -176,21 +186,27 @@ export function Practice() {
     setMode('timed');
     setUnitsInput('1');
     setCount(timedChoices[value][0].questions);
-    sessionStorage.setItem('practice-section', value);
-    sessionStorage.removeItem('practice-categories');
-    sessionStorage.removeItem('practice-category-scope');
+    storeConfiguration(value, [], 'specific');
     navigate(`${practiceRoot}/category`);
   };
-  const chooseCategories = (values: string[], scope: 'all' | 'specific') => {
+  const saveCategories = (values: string[], scope: 'all' | 'specific') => {
     editConfiguration();
     setSelectedCategories(values);
     setCategoryScope(scope);
-    sessionStorage.setItem('practice-categories', JSON.stringify(values));
-    sessionStorage.setItem('practice-category-scope', scope);
+    storeConfiguration(activeSection, values, scope);
+  };
+  const toggleQRCategory = (category: string) => {
+    const next = specificCategories.includes(category)
+      ? specificCategories.filter((value) => value !== category)
+      : [...specificCategories, category];
+    saveCategories(next, 'specific');
+  };
+  const chooseCategories = (values: string[], scope: 'all' | 'specific') => {
+    saveCategories(values, scope);
     navigate(`${practiceRoot}/time`);
   };
   const start = async () => {
-    if (startPendingRef.current || clearPendingRef.current) return;
+    if (startPendingRef.current || clearPendingRef.current || !categoriesAreValid) return;
     if (mode === 'timed' && !timedCountIsValid) return;
     if (mode === 'untimed' && !unitsAreValid) {
       setActionError(unitsValidation || 'Choose a valid number of units.');
@@ -242,6 +258,7 @@ export function Practice() {
         return;
       }
       if (removed > 0) setRemovedAttemptIds((current) => new Set([...current, ...removedIds]));
+      if (!failures.length) setDialog(null);
       let refreshFailure: unknown;
       if (removed > 0) {
         try { await refresh(); } catch (cause) { refreshFailure = cause; }
@@ -254,7 +271,6 @@ export function Practice() {
         setActionError(removed > 0 ? `${message} ${removed} ${removed === 1 ? 'attempt was' : 'attempts were'} cleared; retry to clear the remaining ${failures.length}.${refreshMessage}` : message);
         return;
       }
-      setDialog(null);
       if (refreshFailure) setActionError(refreshFailure instanceof Error ? `Attempts were cleared, but QBank could not refresh: ${refreshFailure.message}` : 'Attempts were cleared, but QBank could not refresh.');
       if (restartRequired) navigate(`${practiceRoot}/subtest`);
     }
@@ -338,7 +354,16 @@ export function Practice() {
           <h1>Practice</h1>
           {import.meta.env.DEV && import.meta.env.VITE_SAVED_REVIEW === 'true' &&
             <a className="button outline" href="/ucat/qbank/saved">Review saved questions</a>}
-          {incomplete.length > 0 && <div className="incomplete-banner"><span>{staleIncomplete.length > 0 ? `${staleIncomplete.length} unfinished QBank practice ${staleIncomplete.length === 1 ? 'attempt uses' : 'attempts use'} an older question bank. Clear ${staleIncomplete.length === 1 ? 'it' : 'them'} to restart safely.` : `You have ${incomplete.length} incomplete QBank practice ${incomplete.length === 1 ? 'attempt' : 'attempts'}.`}</span><div>{resumableIncomplete[0] && <button className="button primary" onClick={() => navigate(incomplete.length > 1 ? '/ucat/qbank/history?attemptState=inprogress' : `/attempt/${resumableIncomplete[0].id}`)}>CONTINUE</button>}<button ref={clearTriggerRef} className="button outline" onClick={() => setDialog(staleIncomplete.length > 0 ? 'stale' : 'all')}>{staleIncomplete.length > 0 ? 'CLEAR & RESTART' : 'CLEAR'}</button></div></div>}
+          {incomplete.length > 0 && <div className="incomplete-banner">
+            <span>{staleIncomplete.length > 0 ? `${staleIncomplete.length} unfinished QBank practice ${staleIncomplete.length === 1 ? 'attempt uses' : 'attempts use'} an older question bank. Clear ${staleIncomplete.length === 1 ? 'it' : 'them'} to restart safely.` : `You have ${incomplete.length} incomplete QBank practice ${incomplete.length === 1 ? 'attempt' : 'attempts'}.`}</span>
+            <div>
+              {resumableIncomplete[0] && <button className="button primary" onClick={() => navigate(incomplete.length > 1 ? '/ucat/qbank/history?attemptState=inprogress' : `/attempt/${resumableIncomplete[0].id}`)}>CONTINUE</button>}
+              <button ref={clearTriggerRef} className="button outline" disabled={busy} onClick={() => {
+                setActionError('');
+                setDialog(staleIncomplete.length > 0 ? 'stale' : 'all');
+              }}>{staleIncomplete.length > 0 ? 'CLEAR & RESTART' : 'CLEAR'}</button>
+            </div>
+          </div>}
         </div>
         <div className="practice-layout">
           <aside className="setup-rail">
@@ -354,9 +379,16 @@ export function Practice() {
               <i aria-hidden="true" /><span>Retry incorrect</span><Info size={16} aria-hidden="true" />
             </label>
           </aside>
-          <section className={`setup-content setup-content-${step}`} key={step}>
+          <section className={`setup-content setup-content-${step}`} data-section={activeSection} key={step}>
             {step !== 'subtest' && <button type="button" className="practice-mobile-back" onClick={() => navigate(`${practiceRoot}/${step === 'time' ? 'category' : 'subtest'}`)}><ChevronLeft size={14} />{step === 'time' ? 'Category' : 'Subtest'}</button>}
-            {loading && <p>Loading QBank…</p>}{(actionError || error) && <p className="error-text" role="alert">{actionError || error}</p>}
+            {loading && !error && <p role="status">Loading QBank…</p>}
+            {!data && error && <div role="alert" className="practice-load-error error-text">
+              <span>{error}</span>
+              <button className="button primary" aria-disabled={loading} aria-busy={loading} onClick={() => {
+                if (!loading) void refresh().catch(() => undefined);
+              }}>{loading ? 'TRYING…' : 'TRY AGAIN'}</button>
+            </div>}
+            {data && !dialog && (actionError || error) && <p className="error-text" role="alert">{actionError || error}</p>}
             {step === 'subtest' && data && <>
               <div className="setup-title-row"><h2>Subtest</h2><button className="text-button" onClick={() => navigate('/ucat/qbank/history')}>View previous attempts</button></div>
               <p className="setup-prompt">Which subtest would you like to practice?</p>
@@ -369,8 +401,20 @@ export function Practice() {
             </>}
             {step === 'category' && data && <>
               <h2>Category</h2>
-              <button className={`category-card all ${categoryScope === 'all' && categoriesAreValid && selectedCategories.length === activeCategories.length ? 'selected' : ''}`} disabled={activeCategories.length === 0} onClick={() => chooseCategories(activeCategories, 'all')}>All {sectionNames[activeSection]} Question Types</button>
-              {activeCategories.map((category) => <button key={category} className={`category-card ${categoryScope === 'specific' && selectedCategories.includes(category) ? 'selected' : ''}`} onClick={() => chooseCategories([category], 'specific')}>{category}<AlertTriangle size={15} /></button>)}
+              {canChooseQR && <p className="category-prompt">Please select at least {qrMinimumCategories} categories</p>}
+              <button className={`category-card all ${categoryScope === 'all' && categoriesAreValid ? 'selected' : ''}`} disabled={activeCategories.length === 0} onClick={() => chooseCategories(activeCategories, 'all')}>
+                <span>All {sectionNames[activeSection]} Question Types</span>
+              </button>
+              {canChooseQR && <>
+                {activeCategories.map((category) => <label key={category} className="category-card category-option">
+                  <input type="checkbox" checked={specificCategories.includes(category)} onChange={() => toggleQRCategory(category)} />
+                  <span>{category}</span><AlertTriangle size={16} aria-hidden="true" />
+                </label>)}
+                <button type="button" className="button category-continue" disabled={specificCategories.length < qrMinimumCategories} onClick={() => chooseCategories(specificCategories, 'specific')}>
+                  CONTINUE <ArrowRight size={12} aria-hidden="true" />
+                </button>
+              </>}
+              {!isQR && activeCategories.map((category) => <button key={category} className={`category-card ${specificCategories.includes(category) ? 'selected' : ''}`} onClick={() => chooseCategories([category], 'specific')}>{category}<AlertTriangle size={15} /></button>)}
               {activeCategories.length === 0 && <p role="status">No practice categories are available for this subtest.</p>}
             </>}
             {step === 'time' && data && <>
@@ -399,7 +443,14 @@ export function Practice() {
           </section>
         </div>
       </div>
-      {dialog && <div className="modal-backdrop practice-clear-dialog" role="dialog" aria-modal="true" aria-labelledby="practice-clear-title" tabIndex={-1}><div className="modal"><h2 id="practice-clear-title">{dialog === 'stale' ? 'Restart with the updated question bank?' : 'Clear unfinished attempts?'}</h2><p>{dialog === 'stale' ? `This removes ${staleIncomplete.length} incompatible unfinished attempt${staleIncomplete.length === 1 ? '' : 's'} and returns you to Practice setup. Completed results are not affected.` : `This removes ${incomplete.length} unfinished attempt${incomplete.length === 1 ? '' : 's'}. Completed results are not affected.`}</p><div className="modal-actions"><button ref={clearCancelRef} className="button outline" disabled={busy} onClick={() => setDialog(null)}>CANCEL</button><button className="button primary" disabled={busy} onClick={clear}>{dialog === 'stale' ? 'CLEAR & RESTART' : 'CLEAR'}</button></div></div></div>}
+      {dialog && <ClearAttemptDialog
+        title={dialog === 'stale' ? 'Restart with the updated question bank?' : 'Clear unfinished attempts?'}
+        confirmLabel={dialog === 'stale' ? 'CLEAR & RESTART' : 'CLEAR'}
+        error={actionError} busy={busy} onConfirm={clear} onCancel={closeDialog}>
+        {dialog === 'stale'
+          ? `This removes ${staleIncomplete.length} incompatible unfinished attempt${staleIncomplete.length === 1 ? '' : 's'} and returns you to Practice setup. Completed results are not affected.`
+          : `This removes ${incomplete.length} unfinished attempt${incomplete.length === 1 ? '' : 's'}. Completed results are not affected.`}
+      </ClearAttemptDialog>}
     </Shell>
   );
 }

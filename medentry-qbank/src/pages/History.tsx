@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CircleHelp, Trash2 } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
+import { ClearAttemptDialog } from '../components/ClearAttemptDialog';
 import { EmptyState, SectionIcon, Shell, activityNames, sectionNames } from '../components/Shell';
 import { useAppState } from '../context';
 import { hasValidScore } from '../scoreIntegrity';
@@ -61,7 +62,6 @@ export function History() {
   const actionRef = useRef('');
   const operationRef = useRef(0);
   const removeTriggerRef = useRef<HTMLElement | null>(null);
-  const removeCancelRef = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -77,27 +77,19 @@ export function History() {
     setActionError('');
     setRemoveId('');
   }, [tab]);
+  const openRemove = (trigger: HTMLButtonElement, id: string) => {
+    removeTriggerRef.current = trigger;
+    setActionError('');
+    setRemoveId(id);
+  };
   const closeRemove = () => {
+    if (actionRef.current) return;
     setRemoveId('');
+    setActionError('');
     requestAnimationFrame(() => {
       if (removeTriggerRef.current?.isConnected && !removeTriggerRef.current.matches(':disabled')) removeTriggerRef.current.focus();
     });
   };
-  useEffect(() => {
-    if (!removeId) return;
-    const frame = requestAnimationFrame(() => removeCancelRef.current?.focus());
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      if (actionRef.current) return;
-      closeRemove();
-    };
-    window.addEventListener('keydown', escape);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener('keydown', escape);
-    };
-  }, [removeId]);
   const attempts = useMemo(() => (data?.attempts ?? []).filter((attempt) => {
     if (removedAttemptIds.has(attempt.id)) return false;
     const attemptDate = historyDateKey(attempt.status === 'submitted' ? attempt.submittedAt : attempt.updatedAt);
@@ -259,7 +251,7 @@ export function History() {
 
   if (!data) return <Shell><div className="page-card history-page"><h1>History</h1><HistoryBootstrapBoundary loading={loading} error={error} onRetry={() => { void refresh().catch(() => undefined); }} /></div></Shell>;
 
-  return <Shell><div className="page-card history-page"><h1>History</h1>{actionError && <p className="error-text" role="alert">{actionError}</p>}
+  return <Shell><div className="page-card history-page"><h1>History</h1>{!removeId && actionError && <p className="error-text" role="alert">{actionError}</p>}
     {view === 'questions' && failedAttempts > 0 && <div role="alert" className="error-text">
       Could not load questions from {failedAttempts} {failedAttempts === 1 ? 'attempt' : 'attempts'}.{' '}
       <button className="text-button" onClick={() => setQuestionReload((value) => value + 1)}>TRY AGAIN</button>
@@ -273,7 +265,7 @@ export function History() {
         const score = attempt.score;
         const validScore = hasValidScore(score, attempt);
         const practiceRetryable = attempt.activityType !== 'practice' || Boolean(validScore && score.incorrect + score.partial + score.unanswered > 0);
-        return <article className="history-row" key={attempt.id}><span className="section-bubble pink"><SectionIcon section={displaySection} size={22} /></span><div className="history-copy"><strong>{attempt.label}</strong><span>{count} Questions{attempt.submittedAt ? ` / ${formatHistoryTimestamp(attempt.submittedAt)}` : attempt.status === 'submitted' ? ' / Submission date unavailable' : ''}</span>{restartRequired && <span className="stale-attempt-note" role="status">Question bank updated · restart required</span>}</div><div className="history-actions">{attempt.status !== 'submitted' ? restartRequired ? <><button className="text-button" disabled={busy} onClick={() => restart(attempt)}>CLEAR &amp; RESTART</button><button className="icon-button" disabled={busy} aria-label={`Delete ${attempt.label}`} onClick={(event) => { removeTriggerRef.current = event.currentTarget; setRemoveId(attempt.id); }}><Trash2 size={16} /></button></> : <><button className="text-button" disabled={busy} onClick={() => navigate(`/attempt/${attempt.id}`)}>CONTINUE</button><button className="icon-button" disabled={busy} aria-label={`Delete ${attempt.label}`} onClick={(event) => { removeTriggerRef.current = event.currentTarget; setRemoveId(attempt.id); }}><Trash2 size={16} /></button></> : <><span className="history-score">{validScore ? `${score.earned}/${score.possible}` : 'Score unavailable'}</span><button className="text-button green" disabled={busy} onClick={() => navigate(`/results/${attempt.id}`)}>REVIEW</button>{attempt.activityType !== 'full' && practiceRetryable && <button className="text-button" disabled={busy} onClick={() => retry(attempt)}>RETRY</button>}</>}</div></article>;
+        return <article className="history-row" key={attempt.id}><span className="section-bubble pink"><SectionIcon section={displaySection} size={22} /></span><div className="history-copy"><strong>{attempt.label}</strong><span>{count} Questions{attempt.submittedAt ? ` / ${formatHistoryTimestamp(attempt.submittedAt)}` : attempt.status === 'submitted' ? ' / Submission date unavailable' : ''}</span>{restartRequired && <span className="stale-attempt-note" role="status">Question bank updated · restart required</span>}</div><div className="history-actions">{attempt.status !== 'submitted' ? restartRequired ? <><button className="text-button" disabled={busy} onClick={() => restart(attempt)}>CLEAR &amp; RESTART</button><button className="icon-button" disabled={busy} aria-label={`Delete ${attempt.label}`} onClick={(event) => openRemove(event.currentTarget, attempt.id)}><Trash2 size={16} /></button></> : <><button className="text-button" disabled={busy} onClick={() => navigate(`/attempt/${attempt.id}`)}>CONTINUE</button><button className="icon-button" disabled={busy} aria-label={`Delete ${attempt.label}`} onClick={(event) => openRemove(event.currentTarget, attempt.id)}><Trash2 size={16} /></button></> : <><span className="history-score">{validScore ? `${score.earned}/${score.possible}` : 'Score unavailable'}</span><button className="text-button green" disabled={busy} onClick={() => navigate(`/results/${attempt.id}`)}>REVIEW</button>{attempt.activityType !== 'full' && practiceRetryable && <button className="text-button" disabled={busy} onClick={() => retry(attempt)}>RETRY</button>}</>}</div></article>;
       })}</div> : <EmptyState title="No matching attempts" detail="No attempts match the selected filters." />}
     </section><aside className="history-filter"><h3>Filter</h3><label>Subtest<select value={section} onChange={(event) => { updateFilters(event.target.value as Section | '', '', status); }}><option value="">Select</option>{(['VR', 'DM', 'QR', 'SJT'] as Section[]).map((value) => <option key={value} value={value}>{sectionNames[value]}</option>)}</select></label>
       {categories.size > 0 && <label>Category<select value={category} onChange={(event) => updateFilters(section, event.target.value, status)}>
@@ -281,14 +273,10 @@ export function History() {
         {Array.from(categories, ([id, label]) => <option key={id} value={label}>{label}</option>)}
       </select></label>}
       <hr />{view === 'questions' ? <fieldset><legend>Review Status</legend>{[['all','All'],['reviewed','Reviewed'],['not-reviewed','Not Reviewed']].map(([value,label]) => <label className="radio-row" key={value}><input type="radio" name="review-status" checked={reviewStatus === value} onChange={() => { setReviewStatus(value as typeof reviewStatus); setActionError(''); }} />{label}</label>)}</fieldset> : <fieldset><legend>Attempt State</legend>{[['all','All'],['active','In Progress'],['submitted','Complete']].map(([value,label]) => <label className="radio-row" key={value}><input type="radio" name="status" checked={status === value} onChange={() => { updateFilters(section, category, value); }} />{label}</label>)}</fieldset>}<hr /><div className="history-date-range"><span>Date Range</span><label>From<input aria-label="From date" type="date" value={from} onChange={(event) => { const value = event.target.value; setFrom(value); if (!value || (to && to < value)) setTo(''); setActionError(''); }} /></label><label>To<input aria-label="To date" type="date" value={to} min={from || undefined} disabled={!from} onChange={(event) => { setTo(event.target.value); setActionError(''); }} /></label></div><button className="text-button" onClick={() => { updateFilters('', '', 'all'); setReviewStatus('all'); setFrom(''); setTo(''); setActionError(''); }}>CLEAR</button></aside></div>
-    {removeId && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="clear-attempt-title" tabIndex={-1} onKeyDown={(event) => {
-      if (event.key !== 'Tab') return;
-      const buttons = [removeCancelRef.current, event.currentTarget.querySelector<HTMLButtonElement>('.modal-actions .primary:not(:disabled)')].filter((button): button is HTMLButtonElement => Boolean(button));
-      if (!buttons.length) { event.preventDefault(); event.currentTarget.focus(); return; }
-      const first = buttons[0]; const last = buttons.at(-1)!;
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-    }}><div className="modal"><h2 id="clear-attempt-title">Clear this unfinished attempt?</h2><p>Its local answers, flags and timer state will be removed. Completed results remain immutable.</p><div className="modal-actions"><button ref={removeCancelRef} className="button outline" disabled={busy} onClick={closeRemove}>CANCEL</button><button className="button primary" disabled={busy} onClick={remove}>CLEAR</button></div></div></div>}
+    {removeId && <ClearAttemptDialog title="Clear this unfinished attempt?"
+      onCancel={closeRemove} onConfirm={remove} busy={busy} error={actionError}>
+      Its local answers, flags and timer state will be removed. Completed results remain immutable.
+    </ClearAttemptDialog>}
   </div></Shell>;
 }
 
@@ -307,8 +295,11 @@ function formatHistoryTimestamp(value: string) {
 function historyDateKey(value: string | null | undefined) {
   const date = parseHistoryDate(value);
   if (!date) return '';
-  const storedDate = value?.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
-  return storedDate ?? date.toISOString().slice(0, 10);
+  // The two date inputs refer to the local day shown on the row. The ISO
+  // prefix is the storage day and can differ around midnight and DST.
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
 }
 
 function parseHistoryDate(value: string | null | undefined) {

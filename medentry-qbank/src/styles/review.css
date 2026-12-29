@@ -1,11 +1,88 @@
 /* Results/Review-owned overrides. See orchestration/roles/review.md. */
 
-/* Authorised live measurements use 24/32 Museo Sans and 42px controls. */
+.page-card.results-page { padding-top: 24px; }
+.results-page h1 { margin-bottom: 24px; }
+
+/* Keep the two actions in the same summary column until the live 640px
+   breakpoint. Below it they follow Performance, without duplicate controls. */
+.results-layout {
+  grid-template-columns: minmax(100px, 1fr) minmax(0, 3fr);
+  grid-template-areas: "summary details" "actions details";
+  grid-template-rows: auto 1fr;
+  gap: 0 24px;
+}
+
+.attempt-summary {
+  grid-area: summary;
+  min-width: 0;
+  padding-right: 24px;
+  padding-bottom: 0;
+  border-right: 1px solid #e5e5e5;
+  border-bottom: 0;
+  overflow-wrap: anywhere;
+}
 .attempt-summary h2 {
-  margin: 0;
+  margin: 0 0 16px;
   font-size: 16px;
   line-height: 24px;
   font-weight: 600;
+}
+.attempt-summary > div,
+.attempt-summary .retry-link {
+  margin: 0;
+  padding: 12px 0;
+  gap: 12px;
+  align-items: flex-start;
+}
+.attempt-summary > div > svg,
+.attempt-summary .retry-link svg {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.attempt-summary > div > span { min-width: 0; color: #494949; }
+.attempt-summary strong,
+.attempt-summary .retry-link {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 400;
+}
+.attempt-summary strong { color: #202020; }
+.attempt-summary .retry-link { width: 100%; text-align: left; }
+
+.result-detail { grid-area: details; min-width: 0; padding-top: 64px; }
+.results-page .result-segment { top: 2px; }
+.result-actions {
+  grid-area: actions;
+  min-width: 0;
+  padding-right: 24px;
+  border-right: 1px solid #e5e5e5;
+}
+.result-actions > .button.wide {
+  display: flex;
+  margin-top: 24px;
+  padding: 16px 0;
+  line-height: 16px;
+  letter-spacing: 1.2px;
+  overflow-wrap: anywhere;
+  text-align: center;
+  text-decoration: none;
+}
+.result-actions > a.button { border: 0; }
+.result-actions > .button + .button.outline { margin-top: 16px; }
+
+@media (max-width: 639px) {
+  .page-card.results-page { padding: 16px; }
+  .results-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "summary" "details" "actions";
+    grid-template-rows: auto auto auto;
+  }
+  .attempt-summary, .result-actions { padding-right: 0; border-right: 0; }
+  .result-actions { margin-top: 40px; padding-bottom: 16px; }
+  .result-actions > .button.wide { margin-top: 0; }
+  .result-actions > .button + .button.outline { margin-top: 25px; }
 }
 
 .review-heading h1 {
@@ -14,14 +91,122 @@
   font-weight: 600;
 }
 
-.review-controls > button,
-.toggle-control {
+.review-controls {
+  flex-shrink: 0;
+}
+
+.review-display-group {
+  display: flex;
+  align-items: center;
+  height: 43px;
+  border: 1px solid #a0a0a0;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.review-display-group .toggle-control {
+  width: 151px;
+  height: 100%;
+  gap: 16px;
+  padding: 0 0 0 12px;
+  border: 0;
+  cursor: pointer;
+}
+
+.toggle-control input:focus-visible + i {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.toggle-control input:checked + i {
+  background: var(--red);
+}
+
+.review-display-group > span {
+  width: 1px;
+  height: 24px;
+  background: #a0a0a0;
+}
+
+.review-display-group > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 135px;
   height: 42px;
-  border-color: #a0a0a0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+@media (min-width: 1024px) {
+  .review-display-group > button[aria-pressed="true"] {
+    width: 141px;
+  }
 }
 
 .review-controls > button:last-child {
+  height: 42px;
+  margin-left: 8px;
+  border: 1px solid #a0a0a0;
   border-radius: 6px;
+}
+
+.review-controls > button.active {
+  border-color: var(--red);
+}
+
+/* UCAT View changes the question strip, independently of fullscreen. */
+.review-questionbar.review-ucat {
+  background: #2b6ca5;
+  color: #fff;
+}
+
+.review-questionbar .report-button {
+  color: #ff9102;
+  transition: none;
+}
+
+@media (min-width: 601px) {
+  .review-questionbar {
+    padding: 8px 24px;
+  }
+
+  .review-questionbar > div:last-child {
+    gap: 0;
+  }
+
+  .review-questionbar > div:last-child > span {
+    border-left: 2px solid #e0e0e0;
+  }
+
+  .review-questionbar > div:last-child > button {
+    display: grid;
+    place-items: center;
+    padding: 0;
+  }
+
+  .review-questionbar > div:last-child > .report-button {
+    width: 85px;
+    border-right: 2px solid #e0e0e0;
+    height: 20px;
+    padding-inline: 20px;
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 400;
+  }
+
+  .review-questionbar > div:last-child > button:first-child {
+    padding-inline: 20px;
+  }
+
+  .review-questionbar > div:last-child > button:last-child {
+    margin-left: 12px;
+    padding: 2px 0 0 4px;
+  }
 }
 
 .review-session-mark > .review-session-chevron {
@@ -109,14 +294,6 @@
   line-height: 24px;
 }
 
-/* The measured 1280 control group reserves exactly 135px for Hide Answers. */
-.review-controls > button:nth-child(2) {
-  width: 135px;
-  padding-right: 10px;
-  padding-left: 10px;
-  justify-content: center;
-}
-
 /* Keep the fixture chart categorical: unequal heights would imply timing data. */
 .result-detail > .timing-unavailable {
   position: absolute;
@@ -125,10 +302,6 @@
   right: 0;
   margin: 0;
   color: #777;
-}
-
-.result-detail {
-  min-width: 0;
 }
 
 .result-unavailable {
@@ -142,6 +315,9 @@
 .result-detail > .timing-chart span.unanswered {
   height: 10px;
 }
+
+.result-detail > .timing-chart span.incorrect,
+.chart-legend .incorrect-dot { background: var(--red); }
 
 /*
  * The retained 1440px result plots inside the detail panel rather than from
@@ -157,12 +333,63 @@
   overscroll-behavior-x: contain;
 }
 
-.result-detail > .timing-chart > div {
-  min-width: 3ch;
+.timing-chart > a {
+  flex: 1;
+  min-width: max(3ch, 24px);
+  min-height: 44px;
+  padding-top: 14px;
+  text-align: center;
+  border-radius: 4px;
+  text-decoration: none;
+}
+
+.timing-chart > a:is(:hover, :focus-visible),
+.unit-questions > a:is(:hover, :focus-visible) {
+  background: #fff4f2;
+}
+
+.timing-chart > a:is(:hover, :focus-visible) small,
+.unit-questions > a:is(:hover, :focus-visible),
+.unit-summary:is(:hover, :focus-visible) > span {
+  color: var(--red-dark);
+  text-decoration: underline;
+}
+
+.timing-chart > a:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
 }
 
 .unit-breakdown > div {
+  display: block;
+  padding-block: 8px;
+}
+
+.unit-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
+  padding-block: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.unit-questions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.unit-questions > a {
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 36px;
+  color: inherit;
+  text-decoration: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
 }
 
 .unit-breakdown small {
@@ -176,10 +403,27 @@
   white-space: nowrap;
 }
 
-.result-detail > .chart-legend {
-  margin-top: 73px;
-  margin-bottom: 63px;
+.chart-axis-label {
+  margin: 30px 14px 0 59px;
+  text-align: center;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 700;
+  color: #000;
 }
+
+.result-detail > .chart-legend {
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 15px 0 62px;
+  color: #000;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.chart-legend > div { display: flex; align-items: center; gap: 8px; }
+.chart-legend > div > span { margin-left: 0; }
+.result-detail > h2 { font-size: 16px; line-height: 24px; }
 
 /* Reference performance tracks start at x=843 and use 52px row spacing. */
 .result-detail > .performance-row {
@@ -189,29 +433,6 @@
 
 .result-detail > h2 + .performance-row {
   margin-top: 35px;
-}
-
-/*
- * Between the full desktop canvas and the 768px mobile shell, the persistent
- * 256px sidebar leaves too little room for the 260px summary plus the chart.
- * Stack only the Results columns in that band; the shell itself still changes
- * at its observed 768px breakpoint.
- */
-@media (min-width: 769px) and (max-width: 959px) {
-  .results-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .attempt-summary {
-    padding-right: 0;
-    padding-bottom: 20px;
-    border-right: 0;
-    border-bottom: 1px solid #e5e5e5;
-  }
-
-  .result-detail > .performance-row {
-    grid-template-columns: minmax(150px, 42%) minmax(0, 1fr);
-  }
 }
 
 /* The retained 1440px review keeps both the prompt and ASK MAI on one line. */
@@ -309,19 +530,65 @@
   line-height: 1;
 }
 
-/* Reference pagination keeps the directional controls against the surface edges. */
+/* Only the numbers scroll. Extra vertical space belongs to overflowing rails. */
 .review-pagination {
-  justify-content: stretch;
+  display: grid;
+  grid-template-columns: 63px minmax(0, 1fr) 71px;
+  gap: 16px;
+  padding: 8px 24px 8px var(--pagination-inset, 24px);
+}
+
+.review-pagination.scrollable {
+  padding-block: 16px;
 }
 
 .review-pagination > button {
-  flex: 0 0 auto;
+  height: 36px;
+  padding: 0;
+  gap: 8px;
+  color: #202020;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 1.2px;
+}
+
+.review-pagination > button:last-child {
+  justify-content: flex-end;
+}
+
+.review-pagination > button:disabled {
+  opacity: .25;
+}
+
+.review-pagination button:enabled {
+  cursor: pointer;
 }
 
 .review-pagination > div {
-  flex: 1 1 auto;
   min-width: 0;
+  gap: 8px;
+  overflow: auto hidden;
   overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.review-pagination > div button {
+  flex-basis: 36px;
+  width: 36px;
+  padding: 0;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.review-pagination > div button.unanswered {
+  background: #feedeb;
+  color: #000;
+}
+
+.review-pagination > div button:focus-visible {
+  outline: 2px solid #202020;
+  outline-offset: -3px;
 }
 
 .review-pagination > div button:first-child {
@@ -396,7 +663,7 @@
     width: 100%;
     max-width: none;
     height: calc(100vh - 56px);
-    grid-template-rows: 140px 40px minmax(0, 1fr) 54px;
+    grid-template-rows: 140px 40px minmax(0, 1fr) auto;
   }
 
   .review-heading {
@@ -407,19 +674,210 @@
   }
 }
 
-/* Between the observed 600 and 768 states the complete desktop control group
-   no longer fits beside the title. Remove it before it can overlap content;
-   the split review panes remain in place until the observed 600px stack. */
-@media (min-width: 601px) and (max-width: 700px) {
-  .review-controls,
-  .review-filter-popover {
+@media (max-width: 1279px) {
+  .review-controls > button:last-child {
+    min-width: 128px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .review-heading h1 {
+    font-size: 16px;
+    line-height: 24px;
+  }
+
+  .review-display-group > button {
+    width: 40px;
+  }
+
+  .review-display-group > button > span {
     display: none;
   }
 }
 
+@media (min-width: 640px) and (max-width: 768px) {
+  .review-heading h1 {
+    font-size: 20px;
+    line-height: 28px;
+  }
+}
+
+.review-filter-launcher {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .review-controls,
+  .review-heading > .review-filter-popover {
+    display: none;
+  }
+
+  .review-filter-launcher {
+    position: fixed;
+    z-index: 70;
+    bottom: 16px;
+    left: 0;
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: #fff;
+    color: #000;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .16);
+    cursor: pointer;
+  }
+
+  .review-filter-launcher[aria-expanded="true"] {
+    visibility: hidden;
+  }
+
+  .review-filter-modal {
+    position: fixed;
+    inset: 56px 0 0;
+    width: 100%;
+    height: auto;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: rgba(32, 32, 32, .4);
+    color: #202020;
+  }
+
+  .review-filter-modal::backdrop {
+    background: transparent;
+  }
+
+  .review-expanded .review-filter-modal {
+    top: 0;
+  }
+
+  .review-filter-modal .review-filter-launcher {
+    left: min(240px, 100% - 48px);
+  }
+
+  .review-filter-drawer {
+    width: min(262px, 100% - 26px);
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 24px 24px 80px;
+    background: #fff;
+  }
+
+  .review-filter-drawer h2 {
+    margin: 0 0 16px;
+    font-size: 16px;
+    line-height: 24px;
+  }
+
+  .review-filter-drawer .review-display-group {
+    display: grid;
+    gap: 24px;
+    height: auto;
+    margin-bottom: 24px;
+    border: 0;
+  }
+
+  .review-filter-drawer .toggle-control {
+    height: 24px;
+    padding: 0;
+  }
+
+  .review-filter-drawer .review-display-group > span {
+    display: none;
+  }
+
+  .review-filter-drawer .review-display-group > button,
+  .review-filter-drawer > button {
+    width: 100%;
+    height: 38px;
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .review-filter-drawer .review-display-group > button > span {
+    display: inline;
+  }
+
+  .review-filter-drawer > button {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    height: 46px;
+    padding-inline: 14px;
+  }
+
+  .review-filter-drawer .review-filter-popover {
+    position: static;
+    width: 100%;
+    gap: 0;
+    padding: 0;
+    border-color: #e5e7eb;
+  }
+
+  .review-filter-drawer .review-filter-popover button {
+    height: 40px;
+  }
+
+  /* Keep the list launcher clear of compact navigation and PREV. */
+  .review-icon-rail {
+    padding-bottom: 64px;
+  }
+
+  .review-expanded .review-pagination {
+    --pagination-inset: 56px;
+    --launcher-clearance: 40px;
+  }
+}
+
+@media (width < 768px) {
+  .review-pagination,
+  .review-pagination.scrollable {
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+    padding: 0 16px;
+  }
+
+  .review-pagination > button {
+    height: 48px;
+  }
+
+  .review-pagination > button:first-child {
+    margin-left: var(--launcher-clearance, 0px);
+    width: 63px;
+  }
+
+  .review-pagination > button:last-child {
+    justify-self: end;
+    width: 71px;
+  }
+
+  .review-pagination > div {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    padding: 8px 0 16px var(--launcher-clearance, 0px);
+    /* Leave the fixed drawer handle clear, including during a swipe. */
+    scroll-padding-left: var(--launcher-clearance, 0px);
+    clip-path: inset(0 0 0 var(--launcher-clearance, 0px));
+  }
+}
+
+@media (640px <= width < 768px) {
+  .review-pagination > div {
+    padding-bottom: 24px;
+  }
+}
+
 /*
- * The retained mobile shell begins at 600px: controls disappear, the rail is
- * removed, and passage/question panes become one scroll region while the
+ * The retained mobile shell begins at 600px. The rail is removed and the
+ * passage/question panes become one scroll region while the
  * navigator remains pinned to the bottom of the review card.
  */
 @media (max-width: 600px) {
@@ -435,7 +893,7 @@
     width: 100%;
     max-width: none;
     height: calc(100vh - 56px);
-    grid-template-rows: auto auto minmax(0, 1fr) 56px;
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
   }
 
   .review-heading {
@@ -466,17 +924,13 @@
     white-space: nowrap;
   }
 
-  .review-controls {
-    display: none;
-  }
-
-  .review-filter-popover {
-    display: none;
+  .review-screen:not(.review-expanded) .review-questionbar {
+    margin-right: 12px;
   }
 
   .review-questionbar {
     min-width: 0;
-    min-height: 82px;
+    min-height: 84px;
     position: relative;
     padding: 8px 12px;
     align-items: flex-start;
@@ -497,10 +951,13 @@
 
   .review-questionbar .report-button {
     display: inline-flex;
+    justify-content: center;
     position: absolute;
-    top: 8px;
-    right: 12px;
-    color: #bd7c33;
+    top: 14px;
+    right: 8px;
+    width: 83px;
+    height: 20px;
+    padding: 0 20px;
   }
 
   .review-questionbar > div:last-child > button:last-child {
@@ -523,34 +980,117 @@
   }
 
   .review-pagination {
-    min-width: 0;
-    padding-right: 8px;
-    padding-left: 8px;
-    gap: 8px;
-  }
-
-  .review-pagination > div {
-    min-width: 0;
-    max-width: 62vw;
+    --launcher-clearance: 24px;
   }
 }
 
-@media (max-width: 768px) {
-  .result-detail > .timing-unavailable {
-    position: static;
-    margin: 0 0 10px;
+/* Short landscape screens need a real reading area even when the title wraps.
+   Let the document grow around the card, keeping the questions independently
+   scrollable and the footer reachable below the fold. */
+@media (orientation: landscape) and (max-height: 432px) {
+  .review-screen:not(.review-expanded) .review-main {
+    height: auto;
+    min-height: calc(100dvh - 56px);
+    grid-template-rows: auto auto minmax(36px, 1fr) auto;
   }
 
+  .review-screen:not(.review-expanded) .review-content {
+    contain: size;
+  }
+}
+
+@media (max-width: 768px) and (max-height: 432px) and (orientation: landscape) {
+  .review-screen:not(.review-expanded) {
+    padding: 72px 16px 16px;
+  }
+
+  .review-screen:not(.review-expanded) .review-main {
+    min-height: 100dvh;
+    grid-template-rows: auto auto minmax(78px, 1fr) auto;
+  }
+
+  .review-screen:not(.review-expanded) :is(.review-icon-rail, .review-divider) {
+    display: none;
+  }
+
+  .review-screen:not(.review-expanded) .review-content {
+    display: block;
+    overflow: auto;
+  }
+
+  .review-screen:not(.review-expanded) :is(.review-stimulus, .review-answer) {
+    width: 100% !important;
+    overflow: visible;
+  }
+}
+
+@media (min-width: 601px) and (max-height: 432px) {
+  .review-screen:not(.review-expanded) .review-questionbar {
+    height: 40px;
+    padding-block: 0;
+  }
+}
+
+@media (601px <= width <= 768px) and (max-height: 432px) {
+  .review-screen:not(.review-expanded) .review-heading {
+    min-height: 132px;
+    padding: 18px 24px;
+    overflow-wrap: anywhere;
+  }
+
+  .review-screen:not(.review-expanded) :is(.review-questionbar, .review-content) {
+    margin-right: 12px;
+  }
+
+  .review-screen:not(.review-expanded) .review-pagination {
+    grid-template-columns: 63px minmax(0, 1fr) 71px;
+    gap: 16px;
+    padding: 8px 24px 8px 40px;
+  }
+
+  .review-screen:not(.review-expanded) .review-pagination.scrollable {
+    padding-block: 16px;
+  }
+
+  .review-screen:not(.review-expanded) .review-pagination > button {
+    height: 36px;
+  }
+
+  .review-screen:not(.review-expanded) .review-pagination > div {
+    grid-area: auto;
+    padding: 0;
+  }
+}
+
+@media (min-width: 769px) and (max-height: 432px) {
+  .review-screen:not(.review-expanded) .review-heading {
+    min-height: 124px;
+  }
+
+  .review-screen:not(.review-expanded) .review-heading > .review-filter-popover {
+    max-height: calc(100dvh - 180px);
+    overflow-y: auto;
+  }
+
+  .review-screen:not(.review-expanded) .review-heading > .review-filter-popover > button {
+    flex-shrink: 0;
+  }
+
+  /* The normal 122px of vertical padding can exceed the entire pane. */
+  .review-screen:not(.review-expanded) :is(.review-stimulus, .review-answer) {
+    padding-block: 0;
+  }
+}
+
+/* From 769px the sidebar takes another 256px. Keep short sets fully
+   visible and constrain scrolling to the plot for longer attempts. */
+@media (max-width: 1024px) {
   .result-detail > .timing-chart {
-    height: 270px;
-    margin-right: 0;
-    margin-left: 0;
+    margin-inline: 0;
+    gap: 6px;
   }
 
-  .result-detail > .chart-legend {
-    margin-top: 22px;
-    margin-bottom: 54px;
-  }
+  .chart-axis-label { margin-inline: 0; }
 
   .result-detail > .performance-row {
     grid-template-columns: minmax(118px, 35%) minmax(0, 1fr);
@@ -560,5 +1100,4 @@
   .result-detail > h2 + .performance-row {
     margin-top: 20px;
   }
-
 }

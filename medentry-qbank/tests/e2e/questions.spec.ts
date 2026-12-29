@@ -224,6 +224,107 @@ test('ordinary Practice quit confirmation preserves the in-progress attempt', as
   }
 });
 
+test('Practice remembers unanswered visits through reload, Navigator jumps, Prescore cancellation and History Continue', async ({ page, request }) => {
+  const url = 'http://127.0.0.1:4173/api/attempts';
+  const started = await request.post(url, {
+    data: { activityType: 'practice', section: 'QR', categories: [], questionCount: 4, mode: 'timed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const { id, label } = await started.json() as Attempt;
+  const navigator = page.getByRole('dialog', { name: 'Navigator' });
+  const openNavigator = page.getByRole('button', { name: /Navigator/i });
+  const statuses = page.getByRole('table', { name: 'Question status' }).locator('tbody td:nth-child(2)');
+  const firstTwo = ['Incomplete', 'Incomplete', 'Unseen', 'Unseen'];
+  const skippedThird = ['Incomplete', 'Incomplete', 'Unseen', 'Incomplete'];
+  const positionSaved = (index: number) => page.waitForResponse(response =>
+    response.url().endsWith(`/api/attempts/${id}`) && response.request().method() === 'PATCH'
+    && response.request().postDataJSON().currentIndex === index);
+
+  try {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(`/attempt/${id}`);
+    const secondSave = positionSaved(1);
+    await page.getByRole('button', { name: /Next/i }).click();
+    expect((await secondSave).ok()).toBeTruthy();
+    await openNavigator.click();
+    await expect(statuses).toHaveText(firstTwo);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(statuses).toHaveText(firstTwo);
+    await page.reload();
+    await openNavigator.click();
+    await expect(navigator.getByRole('button', { name: 'Question 2' })).toHaveAttribute('aria-current', 'page');
+    await expect(statuses).toHaveText(firstTwo);
+
+    const fourthSave = positionSaved(3);
+    await navigator.getByRole('button', { name: 'Question 4' }).click();
+    expect((await fourthSave).ok()).toBeTruthy();
+    await page.reload();
+    await expect(page.locator('.exam-status')).toContainText('4 of 4');
+    await page.getByRole('button', { name: /Next/i }).click();
+    await expect(page.getByRole('heading', { name: 'Quantitative Reasoning Review Prescore' })).toBeVisible();
+    await expect(statuses).toHaveText(skippedThird);
+    await page.getByRole('button', { name: 'End Review' }).click();
+    const end = page.getByRole('dialog', { name: 'End Review' });
+    await expect(end).toContainText('4 incomplete questions');
+    await end.getByRole('button', { name: 'No', exact: true }).click();
+    await expect(end).toBeHidden();
+    await expect(statuses).toHaveText(skippedThird);
+
+    await page.getByRole('button', { name: 'Question 2' }).click();
+    await expect(page.locator('.exam-status')).toContainText('2 of 4');
+    const quit = page.getByRole('button', { name: /Quit Question Bank/i });
+    const dialog = page.getByRole('dialog', { name: 'Quit QBank Attempt' });
+    await quit.click();
+    await dialog.getByRole('button', { name: 'Continue attempt' }).click();
+    await expect(dialog).toBeHidden();
+    await openNavigator.click();
+    await expect(statuses).toHaveText(skippedThird);
+    await navigator.getByRole('button', { name: 'Close' }).click();
+    await quit.click();
+    await dialog.getByRole('button', { name: 'Quit', exact: true }).click();
+    await expect(page).toHaveURL(/\/ucat\/qbank\/history$/);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByRole('article').filter({ hasText: label }).getByRole('button', { name: 'CONTINUE' }).click();
+    await expect(page).toHaveURL(new RegExp(`/attempt/${id}$`));
+    await expect(page.locator('.exam-status')).toContainText('2 of 4');
+    await openNavigator.click();
+    await expect(statuses).toHaveText(skippedThird);
+    await expect(navigator).toContainText('4 Unseen/Incomplete');
+  } finally {
+    expect((await request.delete(`${url}/${id}`)).ok()).toBeTruthy();
+  }
+});
+
+test('Practice uses the current question and only valid saved visits when loading older or malformed attempts', async ({ page, request }) => {
+  const url = 'http://127.0.0.1:4173/api/attempts';
+  const started = await request.post(url, {
+    data: { activityType: 'practice', section: 'QR', categories: [], questionCount: 4, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const attempt = await started.json() as Attempt;
+  let visitedIndexes: unknown;
+  try {
+    await page.route(`**/api/attempts/${attempt.id}`, route => route.request().method() === 'GET'
+      ? route.fulfill({ json: { ...attempt, currentIndex: 2, visitedIndexes } })
+      : route.continue());
+    const statuses = page.getByRole('table', { name: 'Question status' }).locator('tbody td:nth-child(2)');
+    const openNavigator = page.getByRole('button', { name: /Navigator/i });
+    await page.goto(`/attempt/${attempt.id}`);
+    await openNavigator.click();
+    await expect(statuses).toHaveText(['Unseen', 'Unseen', 'Incomplete', 'Unseen']);
+    visitedIndexes = [0, 0, '1', 1.5, -1, 4, null];
+    await page.reload();
+    await openNavigator.click();
+    await expect(statuses).toHaveText(['Incomplete', 'Unseen', 'Incomplete', 'Unseen']);
+    visitedIndexes = { 0: 1 };
+    await page.reload();
+    await openNavigator.click();
+    await expect(statuses).toHaveText(['Unseen', 'Unseen', 'Incomplete', 'Unseen']);
+  } finally {
+    expect((await request.delete(`${url}/${attempt.id}`)).ok()).toBeTruthy();
+  }
+});
+
 test('Practice Prescore keeps submission failures visible and permits a safe retry', async ({ page, request }) => {
   const started = await request.post('http://127.0.0.1:4173/api/attempts', {
     data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'untimed' },
@@ -627,6 +728,178 @@ test('calculator supports native keyboard activation and restores focus without 
   }
 });
 
+test('QR calculator supports six rows, memory, percentages and bounded dragging on Exam and Review', async ({ page, request }) => {
+  const api = 'http://127.0.0.1:4173/api';
+  const started = await request.post(`${api}/attempts`, {
+    data: { activityType: 'practice', section: 'QR', categories: [], questionCount: 4, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const { id } = await started.json() as Attempt;
+  const trigger = page.getByRole('button', { name: 'Open calculator' });
+  const panel = page.getByRole('dialog', { name: 'Calculator' });
+  const display = panel.locator('.calculator-display');
+  const memory = panel.locator('.calculator-memory');
+  const key = (name: string) => panel.getByRole('button', { name, exact: true });
+  const enter = async (sequence: string[], expected: string) => {
+    for (const name of sequence) await key(name).click();
+    await expect(display).toHaveText(expected);
+  };
+
+  try {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    for (const screen of ['Exam', 'Review']) {
+      if (screen === 'Review') expect((await request.post(`${api}/attempts/${id}/submit`)).ok()).toBeTruthy();
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await page.goto(screen === 'Exam' ? `/attempt/${id}` : `/review/${id}/1`);
+      await trigger.click();
+      await expect(key('Close calculator')).toBeFocused();
+      await expect(display).toHaveText('0');
+      expect(await display.evaluate((node) => getComputedStyle(node, '::after').content)).toBe('"."');
+      expect(await panel.boundingBox()).toEqual({ x: 600, y: 212, width: 288, height: 500 });
+      expect(await panel.locator('.calculator-screen').boundingBox()).toMatchObject({ y: 278, width: 246, height: 52 });
+      await expect(panel.locator('.calculator-grid button')).toHaveText([
+        '+/-', '√', '%', '÷', 'MRC', 'M —', 'M+', 'x',
+        '7', '8', '9', '-', '4', '5', '6', '+', '1', '2', '3', '=', 'ON/C', '0', '.',
+      ]);
+      expect(await key('√').boundingBox()).toMatchObject({ y: 432, width: 46, height: 31 });
+      expect(await key('=').boundingBox()).toMatchObject({ y: 596, width: 46, height: 72 });
+      await expect(panel).toHaveCSS('background-color', 'rgb(80, 122, 189)');
+      await expect(panel.locator('header')).toHaveCSS('background-color', 'rgb(13, 109, 170)');
+      await expect(key('+')).toHaveCSS('background-color', 'rgb(222, 31, 42)');
+      await expect(key('7')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+
+      await enter(['9', '√'], '3');
+      await enter(['M+', '7', 'MRC'], '3');
+      await expect(memory).toBeVisible();
+      await enter(['MRC'], '3');
+      await expect(memory).toHaveCount(0);
+      await enter(['8', 'MRC'], '0');
+      await enter(['9', 'M+', 'CLEAR'], '0');
+      await enter(['MRC'], '9');
+      await enter(['4', 'M —', 'MRC'], '5');
+      await enter(['MRC', 'CLEAR', '8', '%'], '8');
+      await enter(['9'], '9');
+      await enter(['CLEAR', '5', '×', '4', '%'], '0.2');
+      await enter(['CLEAR', '8', '+', '5', '%'], '8.4');
+      await enter(['='], '8.4');
+      await enter(['CLEAR', '8', '÷', '4', '%'], '200');
+      await enter(['CLEAR', '5', '+/-'], '-5');
+      await enter(['6'], '6');
+      await enter(['+/-', '×', '4', '='], '-24');
+      await enter(['CLEAR', '5', '÷', '0', '='], 'Error');
+      await expect(panel.locator('.calculator-error')).toHaveText('E');
+      expect(await display.evaluate((node) => getComputedStyle(node, '::after').content)).toBe('"0."');
+      await key('CLEAR').click();
+      for (const input of ['7', '+', '2', 'Enter']) await page.keyboard.press(input);
+      await expect(display).toHaveText('9');
+      await enter(['CLEAR', '9', '-', '5', '%'], '8.55');
+
+      await page.mouse.move(660, 230);
+      await page.mouse.down();
+      await page.mouse.move(360, 90, { steps: 4 });
+      await page.mouse.up();
+      await page.mouse.move(960, 550);
+      expect(await panel.boundingBox()).toMatchObject({ x: 300, y: 72 });
+      await page.setViewportSize({ width: 320, height: 480 });
+      await expect.poll(() => panel.boundingBox()).toEqual({ x: 24, y: 8, width: 288, height: 464 });
+      await expect(display).toHaveText('8.55');
+      await expect(key('CLEAR')).toBeInViewport();
+      await page.keyboard.press('Escape');
+      await expect(panel).toBeHidden();
+      await expect(trigger).toBeFocused();
+      await page.reload();
+      await expect(trigger).toBeVisible();
+      await expect(panel).toBeHidden();
+      await trigger.click();
+      await expect(display).toHaveText('0');
+      await key('Close calculator').click();
+      await expect(trigger).toBeFocused();
+    }
+  } finally {
+    expect((await request.post(`${api}/test/reset`)).ok()).toBeTruthy();
+  }
+});
+
+test('QR calculator keeps physical keys, entry clearing and repeat equals scoped to Exam and Review panels', async ({ page, request }) => {
+  const api = 'http://127.0.0.1:4173/api';
+  const started = await request.post(`${api}/attempts`, {
+    data: { activityType: 'practice', section: 'QR', categories: [], questionCount: 4, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const { id } = await started.json() as Attempt;
+  const trigger = page.getByRole('button', { name: 'Open calculator' });
+  const panel = page.getByRole('dialog', { name: 'Calculator' });
+  const display = panel.locator('.calculator-display');
+  const press = async (sequence: string[], expected: string) => {
+    for (const key of sequence) await page.keyboard.press(key);
+    await expect(display, sequence.join(' ')).toHaveText(expected);
+  };
+
+  try {
+    for (const screen of ['Exam', 'Review']) {
+      if (screen === 'Review') expect((await request.post(`${api}/attempts/${id}/submit`)).ok()).toBeTruthy();
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await page.goto(screen === 'Exam' ? `/attempt/${id}` : `/review/${id}/1`);
+      await trigger.click();
+      const close = panel.getByRole('button', { name: 'Close calculator' });
+      await expect(close).toBeFocused();
+      await press(['7', '-', '2', 'Enter'], '5');
+      await press(['c', '4', '.', '3', '+', '2', 'Enter'], '6.3');
+      await press(['c', '8', '/', '4', 'Enter'], '2');
+      await press(['c', '3', 'Shift+Digit8', '4', 'Enter'], '12');
+      await press(['Enter'], '36');
+      await press(['c', '8', '+', '5', 'Shift+Digit5'], '8.4');
+      await press(['Enter'], '8.4');
+      await press(['c', '1', '2', 'Backspace'], '0');
+      await press(['7', '+', '3', 'Backspace', '2', 'Enter'], '9');
+      await press(['c', '7', '+', '3', 'c', '2', 'Enter'], '9');
+      await press(['c', '7', '+', '3', 'c', 'c', '2', 'Enter'], '9');
+      await press(['c', '2', '3', 'Delete'], '23');
+      await press(['c'], '0');
+      await press(['4', '+', '3', '='], '3');
+      await press(['Enter'], '7');
+      await press(['Enter'], '10');
+      await press(['c', '8', '-', '2', 'Enter', 'Enter'], '4');
+      await press(['c', '2', '*', '3', 'Enter', 'Enter'], '12');
+      await press(['c', '4', '*', '3', 'Enter', 'Enter'], '48');
+      await press(['c', '8', '/', '2', 'Enter', 'Enter'], '2');
+      await press(['c', '5', '/', '2', 'Enter', 'Enter'], '1.25');
+      await press(['c', '8', '+', '2', 'Enter', '4', 'Enter'], '4');
+      await press(['c', '8', '-', '2', '-', '1', 'Enter'], '5');
+      await press(['c', '2', '+', 'Enter'], '2');
+      const clear = panel.getByRole('button', { name: 'CLEAR', exact: true });
+      await clear.focus();
+      await press(['Enter'], '0');
+      await press(['5', '.', '.', '3', 'Enter'], '5.3');
+      await press(['c', ...'12345678901'], '1234567890');
+      await press(['c', ...'.12345678901'], '0.12345678');
+      await press(['c', ...'12.12345678901'], '12.1234567');
+      await press(['c', '1', '/'], '1');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(clear).toBeFocused();
+      await press(['3', 'Enter'], '0.33333333');
+
+      // Moving focus out disables arithmetic. Returning to a button restores native Enter.
+      await trigger.focus();
+      await expect(trigger).toBeFocused();
+      await press(['c', '9'], '0.33333333');
+      await panel.getByRole('button', { name: '5', exact: true }).focus();
+      await press(['Enter'], '5');
+      await page.keyboard.press('Escape');
+      await expect(panel).toBeHidden();
+      await expect(trigger).toBeFocused();
+      if (screen === 'Exam') {
+        await expect(page.locator('.exam-status')).toContainText('1 of 4');
+        await expect(page.locator('.option-row input:checked')).toHaveCount(0);
+      } else {
+        await expect(page.locator('.review-questionbar strong')).toHaveText('Question 1');
+      }
+    }
+  } finally {
+    expect((await request.post(`${api}/test/reset`)).ok()).toBeTruthy();
+  }
+});
+
 test('active save and section-transition failures are announced as alerts', async ({ page, request }) => {
   const practiceResponse = await request.post('http://127.0.0.1:4173/api/attempts', {
     data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'untimed' },
@@ -716,6 +989,56 @@ test('an acknowledged correction supersedes a failed answer and a lost flag ackn
   }
 });
 
+for (const failures of [1, 2]) {
+  test(`Practice saves a missed visit before restoring the latest jump after ${failures} position failure(s)`, async ({ page, request }) => {
+    const root = 'http://127.0.0.1:4173/api/attempts';
+    const started = await request.post(root, {
+      data: { activityType: 'practice', section: 'QR', questionCount: 4, mode: 'timed' },
+    });
+    expect(started.ok()).toBeTruthy();
+    const { id } = await started.json() as Attempt;
+    const writes: { currentIndex: number; mutationInitiatedAt: number }[] = [];
+    let secondVisits = 0;
+    try {
+      await page.route(`**/api/attempts/${id}`, async route => {
+        if (route.request().method() !== 'PATCH') return route.continue();
+        const body = route.request().postDataJSON();
+        if (body.currentIndex === undefined) return route.continue();
+        writes.push(body);
+        if (body.currentIndex === 1 && ++secondVisits <= failures) {
+          return route.fulfill({ status: 503, json: { error: `Visit failed ${secondVisits}` } });
+        }
+        return route.continue();
+      });
+      await page.goto(`/attempt/${id}`);
+      await page.getByRole('button', { name: /Next/i }).click();
+      const alert = page.getByRole('alert');
+      await expect(alert).toHaveText('Visit failed 1');
+      await page.getByRole('button', { name: /Navigator/i }).click();
+      await page.getByRole('button', { name: 'Question 4' }).click();
+      await expect(page.locator('.exam-status')).toContainText('4 of 4');
+      if (failures === 2) {
+        await expect(alert).toHaveText('Visit failed 2');
+        expect(writes.map(write => write.currentIndex)).toEqual([1, 1, 3]);
+        expect(await (await request.get(`${root}/${id}`)).json()).toMatchObject({ currentIndex: 3 });
+        await page.getByRole('button', { name: 'RETRY SAVE' }).click();
+      }
+      await expect(alert).toHaveCount(0);
+      expect(writes.map(write => write.currentIndex)).toEqual(failures === 1 ? [1, 1, 3] : [1, 1, 3, 1, 3]);
+      expect(writes[0].mutationInitiatedAt).toEqual(expect.any(Number));
+      expect(writes[1]).toEqual(writes[0]);
+      if (failures === 2) expect(writes.slice(3)).toEqual([writes[0], writes[2]]);
+      await page.reload();
+      await expect(page.locator('.exam-status')).toContainText('4 of 4');
+      await page.getByRole('button', { name: /Navigator/i }).click();
+      await expect(page.getByRole('table', { name: 'Question status' }).locator('tbody td:nth-child(2)'))
+        .toHaveText(['Incomplete', 'Incomplete', 'Unseen', 'Incomplete']);
+    } finally {
+      expect((await request.delete(`${root}/${id}`)).ok()).toBeTruthy();
+    }
+  });
+}
+
 test('a failed untimed heartbeat cannot permanently block submission', async ({ page, request }) => {
   await page.clock.install();
   const root = 'http://127.0.0.1:4173/api/attempts';
@@ -743,6 +1066,212 @@ test('a failed untimed heartbeat cannot permanently block submission', async ({ 
   expect(saved.elapsedSeconds).toBeGreaterThanOrEqual(10);
   expect(saved.status).toBe('submitted');
 });
+
+test('timed Practice advances through clock rollback and catches up on tab and page resume', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const created = await request.post(root, {
+    data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'timed' },
+  });
+  expect(created.ok()).toBeTruthy();
+  const attempt = await created.json() as Attempt;
+  const deadline = attempt.deadline!;
+  const url = root + '/' + attempt.id;
+  try {
+    await page.clock.install();
+    await page.goto('/attempt/' + attempt.id);
+    const timer = page.getByRole('timer');
+    await expect(timer).toBeVisible();
+    await page.clock.pauseAt(new Date(deadline - 4_500));
+    await expect(timer).toHaveText('Time remaining 00:05');
+    await page.clock.setSystemTime(new Date(deadline - 60_000));
+    await page.clock.runFor(1_300);
+    await expect(timer).toHaveText('Time remaining 00:04');
+    const saved = page.waitForResponse(response => response.url().endsWith('/api/attempts/' + attempt.id)
+      && response.request().method() === 'PATCH');
+    await page.getByRole('button', { name: 'Next', exact: true }).dispatchEvent('click');
+    const position = await saved;
+    expect(position.ok()).toBeTruthy();
+    const payload = position.request().postDataJSON();
+    expect(payload.currentIndex).toBe(1);
+    expect(payload.mutationInitiatedAt).toBeGreaterThan(deadline - 3_500);
+    expect(payload.mutationInitiatedAt).toBeLessThan(deadline - 3_000);
+    await expect(page.locator('.exam-status')).toContainText('2 of 4');
+
+    // Timers remain paused. Resume events alone must reconcile a missed deadline.
+    await page.clock.setSystemTime(new Date(deadline + 2_400));
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(page.getByRole('dialog', { name: 'Time Expired' })).toBeVisible();
+    await expect(timer).toHaveText('Overtime 00:02');
+    await page.clock.setSystemTime(new Date(deadline - 60_000));
+    await page.clock.runFor(2_250);
+    await expect(timer).toHaveText('Overtime 00:04');
+    await page.clock.setSystemTime(new Date(deadline + 7_400));
+    await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+    await expect(timer).toHaveText('Overtime 00:07');
+    await expect(page.locator('.exam-status')).toContainText('2 of 4');
+  } finally {
+    await request.delete(url);
+  }
+});
+
+test('reloading with an expired Practice observation blocks edits even when the browser clock is behind', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const created = await request.post(root, {
+    data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'timed' },
+  });
+  expect(created.ok()).toBeTruthy();
+  const attempt = await created.json() as Attempt;
+  const url = root + '/' + attempt.id;
+  const deadline = attempt.deadline!;
+  const writes: string[] = [];
+  try {
+    await page.goto('/attempt/' + attempt.id);
+    await expect(page.getByRole('timer')).toContainText('Time remaining');
+    // Model a warm adapter whose clock already saw expiry before the wall clock rolled back.
+    await page.route('**/api/attempts/' + attempt.id, async route => {
+      const method = route.request().method();
+      if (method !== 'GET') {
+        writes.push(method);
+        return route.continue();
+      }
+      const response = await route.fetch();
+      const json = await response.json();
+      await route.fulfill({ response, json: { ...json, practiceObservedAt: deadline + 5_000 } });
+    });
+    await page.addInitScript(earlyTime => {
+      Date.now = () => earlyTime;
+      // Attempt edits on the first mounted question, before relying on modal focus or backdrop.
+      const observer = new MutationObserver(() => {
+        const answer = document.querySelector<HTMLInputElement>('.option-row input');
+        if (!answer) return;
+        observer.disconnect();
+        answer.click();
+        document.querySelector<HTMLButtonElement>('[aria-label="Flag for review"]')!.click();
+        document.querySelector<HTMLButtonElement>('.next-button')!.click();
+        document.documentElement.dataset.editsAttemptedAt = String(Date.now());
+      });
+      observer.observe(document, { childList: true, subtree: true });
+    }, deadline - 20_000);
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-edits-attempted-at', String(deadline - 20_000));
+    await expect(page.getByRole('dialog', { name: 'Time Expired' })).toBeVisible();
+    await expect(page.getByRole('timer')).toHaveText(/^Overtime 00:(0[5-9]|[1-5]\d)$/);
+    await expect(page.locator('.option-row input').first()).not.toBeChecked();
+    await expect(page.getByRole('button', { name: 'Flag for review' })).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('.exam-status')).toContainText('1 of 4');
+    expect(await (await request.get(url)).json()).toMatchObject({
+      status: 'active', mode: 'timed', currentIndex: 0, flags: [], responses: {},
+    });
+    expect(writes).toEqual([]);
+  } finally {
+    await request.delete(url);
+  }
+});
+
+for (const [rollback, uncertain] of [[10_000, false], [10_000, true], [2_001, false], [2_100, false], [2_200, false]] as const) {
+  test(`delayed Practice read across expiry ${uncertain ? 'stops after one inconclusive confirmation' : 'confirms expiry before enabling edits'} after ${rollback}ms rollback`, async ({ page, request }) => {
+    const root = 'http://127.0.0.1:4173/api/attempts';
+    const created = await request.post(root, {
+      data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'timed' },
+    });
+    expect(created.ok()).toBeTruthy();
+    const attempt = await created.json() as Attempt;
+    const path = '/api/attempts/' + attempt.id;
+    const writes: string[] = [];
+    page.on('request', req => {
+      if (req.url().endsWith(path) && req.method() !== 'GET') writes.push(req.method());
+    });
+    try {
+      await page.addInitScript(({ path, deadline, uncertain, rollback }) => {
+        const send = window.fetch.bind(window);
+        const elapsed = performance.now.bind(performance);
+        let delay = 0;
+        let confirmations = 0;
+        Date.now = () => deadline - 200 - rollback + delay;
+        performance.now = () => elapsed() + delay;
+        window.fetch = async (input, init) => {
+          if (input !== path || (init?.method ?? 'GET') !== 'GET') return send(input, init);
+          // Strict Mode can dispatch two initial reads before either resolves.
+          const initial = delay === 0;
+          const response = await send(input, init);
+          const data = await response.json();
+          if (initial) {
+            delay = Math.max(delay, 2_200);
+            return Response.json({ ...data, practiceObservedAt: deadline - 200 });
+          }
+          document.documentElement.dataset.confirmations = String(++confirmations);
+          if (uncertain && confirmations === 1) {
+            delay += 200;
+            return Response.json({ ...data, practiceObservedAt: deadline - 100 });
+          }
+          return Response.json({ ...data, practiceObservedAt: deadline + 2_000 });
+        };
+        const observer = new MutationObserver(() => {
+          const next = document.querySelector<HTMLButtonElement>('.next-button');
+          if (!next) return;
+          observer.disconnect();
+          next.click();
+          document.documentElement.dataset.triedMove = 'true';
+        });
+        observer.observe(document, { childList: true, subtree: true });
+      }, { path, deadline: attempt.deadline!, uncertain, rollback });
+      await page.goto('/attempt/' + attempt.id);
+      const expired = page.getByRole('dialog', { name: 'Time Expired' });
+      if (uncertain) {
+        await expect(page.getByRole('alert')).toContainText('Could not confirm the remaining Practice time');
+        await expect(page.locator('html')).toHaveAttribute('data-confirmations', '1');
+        await expect(page.locator('.exam-screen')).toHaveCount(0);
+        await expect(expired).toHaveCount(0);
+        await page.getByRole('button', { name: 'TRY AGAIN' }).click();
+      }
+      await expect(expired).toBeVisible();
+      await expect(page.locator('html')).toHaveAttribute('data-confirmations', uncertain ? '2' : '1');
+      await expect(page.locator('html')).toHaveAttribute('data-tried-move', 'true');
+      await expect(page.locator('.exam-status')).toContainText('1 of 4');
+      expect(writes).toEqual([]);
+    } finally {
+      await request.delete(root + '/' + attempt.id);
+    }
+  });
+}
+
+for (const confirmation of ['Quit', 'Yes']) {
+  test(`a stale ${confirmation} confirmation cannot bypass the timed Practice decision before the next tick`, async ({ page, request }) => {
+    const root = 'http://127.0.0.1:4173/api/attempts';
+    const created = await request.post(root, {
+      data: { activityType: 'practice', section: 'VR', questionCount: 1, mode: 'timed' },
+    });
+    expect(created.ok()).toBeTruthy();
+    const attempt = await created.json() as Attempt;
+    const url = root + '/' + attempt.id;
+    const writes: string[] = [];
+    page.on('request', req => {
+      if (req.url().includes('/api/attempts/' + attempt.id) && req.method() !== 'GET') writes.push(req.method());
+    });
+    try {
+      await page.goto('/attempt/' + attempt.id);
+      if (confirmation === 'Quit') {
+        await page.getByRole('button', { name: 'Quit Question Bank' }).click();
+      } else {
+        await page.getByRole('button', { name: 'Next', exact: true }).click();
+        await page.getByRole('button', { name: 'End Review' }).click();
+      }
+      const confirm = page.getByRole('dialog').getByRole('button', { name: confirmation, exact: true });
+      await confirm.evaluate((button, deadline) => {
+        Date.now = () => deadline;
+        (button as HTMLButtonElement).click();
+      }, attempt.deadline!);
+      await expect(page.getByRole('dialog', { name: 'Time Expired' })).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(1);
+      await expect(page.locator('.question-layout')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Switch to untimed mode' })).toBeEnabled();
+      expect(await (await request.get(url)).json()).toMatchObject({ status: 'active', mode: 'timed' });
+      expect(writes).toEqual([]);
+    } finally {
+      await request.delete(url);
+    }
+  });
+}
 
 test('clicks at the deadline before the timer tick cannot strand the timeout decision', async ({ page, request }) => {
   const root = 'http://127.0.0.1:4173/api';
@@ -907,7 +1436,17 @@ test('isolated Full Mock handoffs survive reload and catalogue round trips witho
     data: { activityType: 'full', definitionId: 'phase1-full-rehearsal' },
   });
   expect(started.ok()).toBeTruthy();
-  const attempt = await started.json() as { id: string };
+  const attempt = await started.json() as Attempt;
+  const sections = ['VR', 'DM', 'QR', 'SJT'] as const;
+  const globalIds = sections.flatMap(section => attempt.questionIds[section]);
+  const sectionStarts = new Map<number, string>();
+  const recordSectionStart = async (section: typeof sections[number]) => {
+    const ids = attempt.questionIds[section];
+    await expect(page.locator('.exam-status')).toContainText(`1 of ${ids.length}`);
+    const number = globalIds.indexOf(ids[0]) + 1;
+    expect(number).toBeGreaterThan(0);
+    sectionStarts.set(number, await page.locator('.answer-pane h2').innerText());
+  };
   let sectionSubmits = 0;
   let sectionBegins = 0;
   const countSectionSubmit = async (route: Route) => {
@@ -925,6 +1464,7 @@ test('isolated Full Mock handoffs survive reload and catalogue round trips witho
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/attempt/${attempt.id}`);
     await expect(page.locator('.exam-screen')).toBeVisible();
+    await recordSectionStart('VR');
     await page.getByRole('button', { name: 'Navigator' }).click();
     const navigator = page.getByRole('dialog', { name: 'Question Navigator' });
     const endReview = navigator.getByRole('button', { name: 'END REVIEW' });
@@ -971,6 +1511,7 @@ test('isolated Full Mock handoffs survive reload and catalogue round trips witho
     await startNext.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
     await expect(page.locator('.exam-screen')).toBeVisible();
     await expect(page.locator('.question-layout.question-dm')).toBeVisible();
+    await recordSectionStart('DM');
     expect(sectionBegins).toBe(1);
     const active = await (await request.get(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).json() as {
       status: string;
@@ -987,10 +1528,16 @@ test('isolated Full Mock handoffs survive reload and catalogue round trips witho
       const begun = await request.post(`http://127.0.0.1:4173/api/attempts/${attempt.id}/section/begin`);
       expect(begun.ok()).toBeTruthy();
       expect(await begun.json()).toMatchObject({ status: 'active', currentSection: section + 1 });
+      if (section === 1) {
+        await page.reload();
+        await expect(page.locator('.question-layout.question-qr')).toBeVisible();
+        await recordSectionStart('QR');
+      }
     }
 
     await page.reload();
     await expect(page.locator('.question-layout.question-sjt')).toBeVisible();
+    await recordSectionStart('SJT');
     await page.getByRole('button', { name: 'Navigator' }).click();
     await page.getByRole('dialog', { name: 'Question Navigator' }).getByRole('button', { name: 'END REVIEW' }).click();
     const submitDialog = page.getByRole('dialog', { name: 'Submit full mock?' });
@@ -999,12 +1546,23 @@ test('isolated Full Mock handoffs survive reload and catalogue round trips witho
     await submit.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
     await expect(page).toHaveURL(new RegExp(`/results/${attempt.id}$`));
     expect(sectionSubmits).toBe(2);
-    const submitted = await (await request.get(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).json() as {
-      status: string;
-      submittedAt: string | null;
-    };
+    const submitted = await (await request.get(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).json() as Attempt;
     expect(submitted.status).toBe('submitted');
     expect(submitted.submittedAt).toBeTruthy();
+    // Each active section restarts at one. Review uses one sequence across
+    // the entire submission, even after another question was last reviewed.
+    expect(submitted.review?.map(question => question.id)).toEqual(globalIds);
+    expect(sectionStarts.size).toBe(sections.length);
+    const marks = page.getByRole('group', { name: 'Per-question outcomes' });
+    await expect(marks.getByRole('link')).toHaveCount(globalIds.length);
+    for (const [number, prompt] of [...sectionStarts].reverse()) {
+      await marks.getByText(String(number), { exact: true }).click();
+      await expect(page).toHaveURL(`/review/${attempt.id}/${number}`);
+      await expect(page.locator('.review-answer h2')).toHaveText(prompt);
+      await expect(page.locator('.review-pagination [aria-current="page"]')).toHaveText(String(number));
+      await page.getByRole('link', { name: 'Back to results' }).click();
+      await expect(page).toHaveURL(`/results/${attempt.id}`);
+    }
 
     await page.goto('/ucat/qbank/history/full-exam');
     const completed = page.locator('.history-row', { hasText: 'Full Diagnostic Mock — Phase 1 Rehearsal' });
@@ -1304,9 +1862,13 @@ test('timed Practice expiry keeps the question visible until an explicit durable
   let switchRequests = 0;
   let markSwitchCompleted!: () => void;
   const switchCompleted = new Promise<void>((resolve) => { markSwitchCompleted = resolve; });
+  const initiated: number[] = [];
 
   await page.route(`**/api/attempts/${switchedAttempt.id}`, async (route) => {
-    if (route.request().method() !== 'PATCH' || !(route.request().postDataJSON() as Record<string, unknown>).response) return route.continue();
+    if (route.request().method() !== 'PATCH') return route.continue();
+    const body = route.request().postDataJSON();
+    if (body.response || body.flag) initiated.push(body.mutationInitiatedAt);
+    if (!body.response) return route.continue();
     markResponseStarted();
     await responseSaveGate;
     await route.fulfill({ response: await route.fetch() });
@@ -1324,7 +1886,10 @@ test('timed Practice expiry keeps the question visible until an explicit durable
     const queuedFlag = page.getByRole('button', { name: 'Flag for review' });
     await queuedFlag.click();
     await expect(queuedFlag).toHaveAttribute('aria-pressed', 'true');
-    expect((await request.post(`http://127.0.0.1:4173/api/test/expire/${switchedAttempt.id}`)).ok()).toBeTruthy();
+    expect(initiated).toHaveLength(1);
+    const expiry = await request.post(`http://127.0.0.1:4173/api/test/expire/${switchedAttempt.id}`);
+    expect(expiry.ok()).toBeTruthy();
+    const { mutationCutoff } = await expiry.json();
     await page.evaluate(() => {
       const actualNow = Date.now.bind(Date);
       Date.now = () => actualNow() + 60 * 60 * 1000;
@@ -1400,6 +1965,10 @@ test('timed Practice expiry keeps the question visible until an explicit durable
     releaseResponseSave();
     await expect.poll(() => switchRequests).toBe(1);
     await switchCompleted;
+    expect(initiated).toHaveLength(2);
+    expect(initiated.every(Number.isSafeInteger)).toBe(true);
+    expect(initiated[1]).toBeGreaterThanOrEqual(initiated[0]);
+    expect(initiated[1]).toBeLessThan(mutationCutoff);
     await expect(dialog).toBeHidden();
     await expect(page.getByRole('timer')).toContainText(/^Time elapsed \d{2}:\d{2}$/);
     await expect(page.locator('.option-row').first().locator('input')).toBeChecked();

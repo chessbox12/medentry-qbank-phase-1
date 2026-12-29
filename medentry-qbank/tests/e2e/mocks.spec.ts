@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page, type Route } from '@playwright/test';
+import type { Bootstrap } from '../../src/types.js';
 
 const apiRoot = 'http://127.0.0.1:4173/api';
 
@@ -7,6 +8,111 @@ test.describe.configure({ mode: 'serial' });
 test.beforeEach(async ({ request }) => {
   const response = await request.post(`${apiRoot}/test/reset`);
   expect(response.ok()).toBeTruthy();
+});
+
+for (const catalogue of [
+  { path: 'subtest-mocks/4', label: 'subtest', count: 6, top: 708, height: 244 },
+  { path: 'full-exam-mocks', label: 'exam', count: 26, top: 723, height: 220 },
+]) {
+  test(`Mock filters support keyboard selection and measured empty states for ${catalogue.label} mocks`, async ({ page }) => {
+    let creates = 0;
+    page.on('request', request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/attempts') creates++;
+    });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(`/ucat/qbank/${catalogue.path}`);
+    const tabs = page.getByRole('tablist', { name: 'Mock filter' });
+    const tab = (name: string) => tabs.getByRole('tab', { name, exact: true });
+    const current = async (name: string) => {
+      await expect(tab(name)).toBeFocused();
+      await expect(tab(name)).toHaveAttribute('aria-selected', 'true');
+      await expect(tab(name)).toHaveAttribute('tabindex', '0');
+      await expect(tabs.locator('[aria-selected="false"][tabindex="-1"]')).toHaveCount(3);
+      await expect(page.getByRole('tabpanel', { name, exact: true })).toHaveAttribute('id', (await tab(name).getAttribute('aria-controls'))!);
+    };
+    await expect(tabs.getByRole('tab')).toHaveText(['All', 'Continue', 'Attempted', 'Unattempted']);
+    await expect(tab('All')).toHaveCSS('transition-duration', '0s');
+    await tab('All').focus();
+    await current('All');
+    await page.keyboard.press('ArrowLeft');
+    await current('Unattempted');
+    await expect(page.locator('.mock-row.official')).toHaveCount(catalogue.count);
+    await page.keyboard.press('ArrowRight');
+    await current('All');
+    await page.keyboard.press('ArrowRight');
+    await current('Continue');
+    await expect(tab('Continue')).toHaveCSS('border-bottom-color', 'rgb(242, 71, 58)');
+    await expect(tab('All')).toHaveCSS('color', 'rgb(73, 73, 73)');
+    const empty = page.getByRole('tabpanel').getByRole('status');
+    await expect(empty).toContainText(`No ${catalogue.label} mocks found`);
+    await expect(empty.locator('.mock-search-icon')).toHaveCSS('background-color', 'rgb(229, 231, 235)');
+    await expect(empty.locator('strong')).toHaveCSS('font-size', '20px');
+    await expect(empty.locator('strong')).toHaveCSS('font-weight', '700');
+    await expect.poll(() => empty.evaluate(el => [el, ...el.children].map(node => {
+      const rect = node.getBoundingClientRect();
+      return [Math.round(rect.y + window.scrollY), Math.round(rect.height)];
+    }))).toEqual([[catalogue.top, catalogue.height], [catalogue.top + 40, 56],
+      [catalogue.top + 112, 28], [catalogue.top + 156, catalogue.height - 196]]);
+    await tab('Attempted').click();
+    await current('Attempted');
+    await expect(empty).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('tabpanel')).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await current('Attempted');
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expectNoHorizontalOverflow(page);
+      await expectInsideViewport(page, empty.locator('.mock-filter-hint'));
+      await page.keyboard.press('End');
+      await current('Unattempted');
+      await expect(page.locator('.mock-row.official .catalog-attempt')).toHaveCount(catalogue.count);
+      await expectAllDisabled(page.locator('.mock-row.official .catalog-attempt'));
+      await page.keyboard.press('Home');
+      await current('All');
+      await page.keyboard.press('ArrowRight');
+      await current('Continue');
+    }
+    await page.reload();
+    await expect(tab('All')).toHaveAttribute('aria-selected', 'true');
+    expect(creates).toBe(0);
+  });
+}
+
+test('SJT catalogue direct loads and reloads retain unavailable official actions on desktop and mobile', async ({ page }) => {
+  const mutations: string[] = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/attempts') mutations.push(request.method());
+  });
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: width === 1280 ? 720 : 844 });
+    await page.goto('/ucat/qbank/subtest-mocks/4');
+    for (const reload of [false, true]) {
+      if (reload) await page.reload();
+      const heading = page.getByRole('heading', { name: 'Situational Judgement', exact: true });
+      await expect(heading).toBeVisible();
+      await expect(page).toHaveURL('/ucat/qbank/subtest-mocks/4');
+      await expect(page.locator('.mock-section-rail button').last()).toHaveAttribute('aria-pressed', 'true');
+      await expect.poll(() => page.locator('.mock-section-rail').evaluate(rail => {
+        const row = rail.querySelector('[aria-pressed="true"]')!.getBoundingClientRect();
+        const bounds = rail.getBoundingClientRect();
+        return row.left >= bounds.left - 1 && row.right <= bounds.right + 1;
+      })).toBe(true);
+      if (width === 1280) {
+        await expect.poll(async () => Math.round((await heading.boundingBox())?.x ?? -1)).toBe(538);
+        await expectBox(heading, { x: 538, y: 168, height: 24 });
+        await expect(heading).toHaveCSS('font-size', '20px');
+        await expect(heading).toHaveCSS('font-weight', '600');
+        await expect(heading).toHaveCSS('line-height', '24px');
+      }
+      const official = page.locator('.mock-row.official .catalog-attempt');
+      await expect(official).toHaveCount(6);
+      await expectAllDisabled(official);
+      await expect(official).toHaveText(Array(6).fill('UNAVAILABLE'));
+      await expectNoHorizontalOverflow(page);
+    }
+  }
+  expect(mutations).toEqual([]);
 });
 
 test('Mocks and History keep initial Bootstrap loading and failures explicit and retryable', async ({ page }) => {
@@ -57,6 +163,126 @@ test('Mocks and History keep initial Bootstrap loading and failures explicit and
   }
 });
 
+test('Full Mocks help opens the Learn guide in the same tab and returns without starting a mock', async ({ page }) => {
+  const catalogue = '/ucat/qbank/full-exam-mocks';
+  const destination = '/ucat/learn/using-the-practice-section/1';
+  const guide = page.getByRole('link', { name: 'How to use mocks', exact: true });
+  const rehearsalGuide = page.getByRole('button', { name: 'Rehearsal guide', exact: true });
+  let creates = 0;
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/attempts') creates++;
+  });
+  await page.goto('/ucat/qbank/subtest-mocks/4');
+  await expect(page.locator('.mock-row.official')).toHaveCount(6);
+  await expect(guide).toHaveCount(0);
+  await expect(rehearsalGuide).toHaveCount(0);
+  for (const { width, height, x, y } of [
+    { width: 1280, height: 720, x: 312, y: 144 },
+    { width: 390, height: 844, x: 40, y: 128 },
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.goto(catalogue);
+    await expect(guide).toHaveAttribute('href', destination);
+    await expect(guide).toHaveCSS('color', 'rgb(33, 150, 243)');
+    await expect(guide).toHaveCSS('font-size', '14px');
+    await expect(guide).toHaveCSS('line-height', '20px');
+    await expect(guide).toHaveCSS('font-weight', '400');
+    await expect(guide).toHaveCSS('transition-duration', '0s');
+    await expect.poll(() => guide.boundingBox()).toMatchObject({ x, y, height: 20 });
+    await expectBox(guide.locator('svg'), { width: 14, height: 14 });
+    await expect(page.locator('.mock-row.rehearsal').getByRole('button', { name: 'Rehearsal guide' })).toHaveCount(1);
+    await expect(page.locator('.mock-row.official button:enabled')).toHaveCount(0);
+    if (width === 390) await guide.press('Enter');
+    else await guide.click();
+    await expect(page).toHaveURL(destination);
+    await expect(page.getByRole('dialog', { name: 'How to use mocks' })).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL(catalogue);
+    await expect(guide).toBeVisible();
+    await expect(page.locator('.mock-row.official .catalog-attempt:disabled')).toHaveCount(26);
+  }
+  await page.setViewportSize({ width: 667, height: 320 });
+  await rehearsalGuide.click();
+  const dialog = page.getByRole('dialog', { name: 'How to use mocks' });
+  const dismiss = dialog.getByRole('button', { name: 'GOT IT' });
+  await expect(dismiss).toBeFocused();
+  await expect(dismiss).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.mock-instructions')).toHaveCSS('overflow-y', 'auto');
+  await page.keyboard.press('Shift+Tab');
+  await expect(dismiss).toBeFocused();
+  await dismiss.click();
+  await expect(dialog).toBeHidden();
+  await expect(rehearsalGuide).toBeFocused();
+  await expect(page).toHaveURL(catalogue);
+  expect(creates).toBe(0);
+});
+
+test('Full Mocks rehearsal guide blocks the phone menu, restores focus and releases scroll on close and navigation', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/ucat/qbank/subtest-mocks/4');
+  await page.getByRole('button', { name: 'Open QBank navigation' }).click();
+  await page.getByRole('navigation', { name: 'Mobile QBank navigation' }).getByRole('link', { name: 'Full Mocks', exact: true }).click();
+  const trigger = page.getByRole('button', { name: 'Rehearsal guide', exact: true });
+  const dismiss = page.getByRole('button', { name: 'GOT IT' });
+  const dialog = page.getByRole('dialog', { name: 'How to use mocks' });
+  const menu = page.locator('.mobile-menu-button');
+  const scrollStyles = () => page.evaluate(() => [document.documentElement.style.overflow, document.body.style.overflow]);
+  await expect(trigger).toBeVisible();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(scrollStyles).toEqual(['', '']);
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  await expect(dismiss).toBeFocused();
+  await expect.poll(scrollStyles).toEqual(['hidden', 'hidden']);
+  const lockedY = await page.evaluate(() => window.scrollY);
+  expect(lockedY).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => document.elementFromPoint(25, 27)?.matches('dialog.mock-instructions:modal'))).toBe(true);
+  await page.mouse.click(25, 27);
+  await expect(dialog).toBeVisible();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#mobile-qbank-navigation')).toHaveCount(0);
+  await expect(dismiss).toBeFocused();
+  await menu.evaluate(element => (element as HTMLElement).focus());
+  await expect(dismiss).toBeFocused();
+  await page.mouse.wheel(0, -200);
+  await page.keyboard.press('Tab');
+  await expect(dismiss).toBeFocused();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(lockedY);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect.poll(scrollStyles).toEqual(['', '']);
+  await trigger.click();
+  await expect(dismiss).toBeFocused();
+  await page.goBack();
+  await expect(page).toHaveURL('/ucat/qbank/subtest-mocks/4');
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(scrollStyles).toEqual(['', '']);
+  await menu.click();
+  await expect(page.getByRole('navigation', { name: 'Mobile QBank navigation' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect.poll(scrollStyles).toEqual(['', '']);
+});
+
+test('Full Mocks help remains reachable with no available rehearsal or launch action', async ({ page }) => {
+  await page.route('**/api/bootstrap', async route => {
+    const response = await route.fetch();
+    const body = await response.json() as { definitions: Array<Record<string, unknown>> };
+    for (const definition of body.definitions) {
+      if (definition.type === 'full') definition.available = false;
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/ucat/qbank/full-exam-mocks');
+  await expect(page.locator('.mock-row.official .catalog-attempt:disabled')).toHaveCount(26);
+  await expect(page.locator('.mock-row.rehearsal')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Rehearsal guide', exact: true })).toHaveCount(0);
+  await expect(page.locator('.launch-panel')).toContainText('No rehearsal is available');
+  await expect(page.locator('.launch-panel button:enabled, .mock-row button:enabled')).toHaveCount(0);
+  await page.getByRole('link', { name: 'How to use mocks', exact: true }).click();
+  await expect(page).toHaveURL('/ucat/learn/using-the-practice-section/1');
+});
+
 test('mock catalogues match retained desktop geometry and isolate rehearsal actions', async ({ page, request }) => {
   const activeSubtest = await startAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
 
@@ -98,16 +324,16 @@ test('mock catalogues match retained desktop geometry and isolate rehearsal acti
   }
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByRole('tab', { name: 'Continue', exact: true }).click();
   await expect(page.locator('.mock-row')).toHaveCount(1);
   await page.getByRole('link', { name: 'Full Mocks', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('tab', { name: 'All', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.mock-row.official')).toHaveCount(26);
   await page.getByRole('link', { name: 'Subtest Mocks', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('tab', { name: 'All', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.mock-section-rail button').first()).toHaveAttribute('aria-pressed', 'true');
 
-  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByRole('tab', { name: 'Continue', exact: true }).click();
   await expect(page.locator('.mock-row')).toHaveCount(1);
   await expect(page.locator('.mock-row.rehearsal')).toContainText('Phase 1 Rehearsal');
   await page.getByRole('button', { name: 'CONTINUE', exact: true }).click();
@@ -133,7 +359,7 @@ test('mock catalogues match retained desktop geometry and isolate rehearsal acti
   await expect(page.locator('.vue-row a')).toHaveCount(4);
   await expect(page.locator('.vue-row button:enabled')).toHaveCount(4);
 
-  const instructionsTrigger = page.getByRole('button', { name: 'How to use mocks' });
+  const instructionsTrigger = page.getByRole('button', { name: 'Rehearsal guide', exact: true });
   await instructionsTrigger.click();
   const guide = page.getByRole('dialog', { name: 'How to use mocks' });
   const instructionsClose = guide.getByRole('button', { name: 'GOT IT' });
@@ -152,10 +378,10 @@ test('mock catalogues match retained desktop geometry and isolate rehearsal acti
   await expect(page.locator('.performance-panel.full .chart-unavailable')).not.toContainText('Overall Scaled Score data is unavailable');
   await expectBox(page.locator('.performance-panel.full .chart-unavailable'), { x: 312, width: 320, height: 353 });
   await expect(page.locator('.chart-empty')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByRole('tab', { name: 'Continue', exact: true }).click();
   await expect(page.locator('.mock-filter-empty')).toContainText('No exam mocks found');
   await expect(page.locator('.vue-row')).toHaveCount(4);
-  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await page.getByRole('tab', { name: 'All', exact: true }).click();
 
   for (const viewport of [
     { width: 1024, height: 768, stacked: false },
@@ -172,6 +398,186 @@ test('mock catalogues match retained desktop geometry and isolate rehearsal acti
     await expectInsideViewport(page, page.locator('.vue-row').first());
     await expect.poll(() => page.locator('.mock-row').first().evaluate((element) => getComputedStyle(element).flexDirection)).toBe(viewport.stacked ? 'column' : 'row');
   }
+});
+
+test('VUE results keep measured card geometry and reachable actions through rotation', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/full-exam-mocks');
+  const first = page.getByRole('article', { name: 'Practice Test A' });
+  const enter = first.getByRole('button', { name: /enter results/i });
+  const paperTitle = first.getByRole('heading', { name: 'Practice Test A', level: 3 });
+  await expect(enter).toBeVisible();
+  await expectBox(first, { x: 312, width: 912, height: 100 });
+  await expect(first).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(first).toHaveCSS('border-color', 'rgb(229, 231, 235)');
+  await expect(paperTitle).toHaveCSS('color', 'rgb(32, 32, 32)');
+  await expect(paperTitle).toHaveCSS('font-size', '16px');
+  await expect(paperTitle).toHaveCSS('line-height', '24px');
+  await expect(paperTitle).toHaveCSS('font-weight', '500');
+  await expectBox(first.getByRole('link', { name: /attempt/i }), { x: 947, width: 96, height: 50 });
+  await expectBox(enter, { x: 1059, width: 140, height: 50 });
+  await expect(enter).toHaveCSS('letter-spacing', '1.2px');
+  await expect(enter).toHaveCSS('color', 'rgb(0, 0, 0)');
+  await expect(enter).toHaveCSS('transition-duration', '0s');
+  await enter.click();
+
+  const dialog = page.getByRole('dialog', { name: /Enter Results for Practice Test A/i });
+  const card = dialog.locator('form');
+  const title = dialog.getByRole('heading');
+  const inputs = dialog.getByRole('spinbutton');
+  const cancel = dialog.getByRole('button', { name: /cancel/i });
+  const save = dialog.getByRole('button', { name: /save results/i });
+  await expect(card).toHaveCSS('border-radius', '6px');
+  await expect(title).toHaveCSS('font-size', '24px');
+  await expect(title).toHaveCSS('font-weight', '600');
+  await expect(title).toHaveCSS('line-height', '24px');
+  await expect(inputs).toHaveCount(4);
+  await expect(inputs.first()).toHaveCSS('border-color', 'rgb(160, 160, 160)');
+  await expect(inputs.first()).toHaveCSS('border-radius', '6px');
+  for (const button of [cancel, save]) {
+    await expect(button).toHaveCSS('letter-spacing', '1.2px');
+    await expect(button).toHaveCSS('text-transform', 'uppercase');
+    await expect(button).toHaveCSS('font-weight', '600');
+    await expect(button).toHaveCSS('font-size', '12px');
+    await expect(button).toHaveCSS('line-height', '16px');
+    await expect(button).toHaveCSS('padding', '16px');
+  }
+
+  for (const layout of [
+    { width: 1280, height: 720, x: 259, y: 48, cardWidth: 762, cardHeight: 610, paddingX: 60, paddingY: 60, headingHeight: 24 },
+    { width: 769, height: 900, x: 16, y: 48, cardWidth: 737, cardHeight: 610, paddingX: 60, paddingY: 60, headingHeight: 24 },
+    { width: 768, height: 900, x: 16, y: 64, cardWidth: 736, cardHeight: 610, paddingX: 60, paddingY: 60, headingHeight: 24 },
+    { width: 640, height: 900, x: 16, y: 64, cardWidth: 608, cardHeight: 610, paddingX: 60, paddingY: 60, headingHeight: 24 },
+    { width: 639, height: 900, x: 16, y: 64, cardWidth: 607, cardHeight: 618, paddingX: 24, paddingY: 64, headingHeight: 24 },
+    { width: 390, height: 844, x: 16, y: 64, cardWidth: 358, cardHeight: 642, paddingX: 24, paddingY: 64, headingHeight: 48 },
+    { width: 667, height: 320, x: 16, y: 64, cardWidth: 635, cardHeight: 610, paddingX: 60, paddingY: 60, headingHeight: 24 },
+  ]) {
+    const { width, height, x, y, cardWidth, cardHeight, paddingX, paddingY, headingHeight } = layout;
+    await page.setViewportSize({ width, height });
+    await expect(dialog).toHaveCSS('padding-top', `${y}px`);
+    await expectBox(card, { x, y, width: cardWidth, height: cardHeight });
+    const column = { x: x + paddingX, width: cardWidth - 2 * paddingX };
+    const headingY = y + paddingY;
+    await expectBox(title, { ...column, y: headingY, height: headingHeight });
+    const firstY = headingY + headingHeight + 48;
+    for (let i = 0; i < 4; i++) {
+      await expectBox(inputs.nth(i), { ...column, y: firstY + i * 98, height: 50 });
+    }
+    const actionsY = firstY + 3 * 98 + 74;
+    const right = column.x + column.width;
+    await expectBox(cancel, { x: right - 230, y: actionsY, width: 89, height: 50 });
+    await expectBox(save, { x: right - 130, y: actionsY, width: 130, height: 50 });
+    await expectNoHorizontalOverflow(page);
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+
+  await expect(save).not.toBeInViewport();
+  await dialog.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await expect(cancel).toBeInViewport({ ratio: 1 });
+  await cancel.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(enter).toBeFocused();
+  await expect(first.getByRole('status')).toHaveCount(0);
+});
+
+test('VUE phone edits only persist for the selected paper and restore focus', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 900 });
+  await page.goto('/ucat/qbank/full-exam-mocks');
+  const rows = page.locator('.vue-row');
+  const dialog = page.getByRole('dialog');
+  const inputs = dialog.getByRole('spinbutton');
+  const values = ['12', '21', '34', '49'];
+  const enter = rows.nth(1).getByRole('button', { name: /enter results/i });
+  await expect(enter).toBeVisible();
+  await expectBox(rows.nth(1), { x: 40, width: 560, height: 100 });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expectNoHorizontalOverflow(page);
+    const row = rows.nth(1);
+    const attempt = row.getByRole('link', { name: /attempt/i });
+    await expectBox(row, { x: 40, width: width - 80 });
+    await expectBox(attempt, { width: 96, height: 50 });
+    await expectBox(enter, { width: 140, height: 50 });
+    const title = await row.locator('.vue-info').boundingBox();
+    const link = await attempt.boundingBox();
+    const trigger = await enter.boundingBox();
+    expect(link!.y).toBeGreaterThanOrEqual(title!.y + title!.height);
+    if (width === 320) expect(trigger!.y).toBeGreaterThanOrEqual(link!.y + link!.height);
+    else expect(trigger!.x - link!.x - link!.width).toBe(16);
+  }
+  await enter.click();
+  await expect(dialog).toHaveAccessibleName('Enter Results for Practice Test B');
+  for (const [i, score] of values.entries()) await inputs.nth(i).fill(score);
+  await dialog.getByRole('button', { name: /save results/i }).click();
+  await expect(enter).toBeFocused();
+  await page.reload();
+  await expect(rows.getByRole('status')).toHaveCount(1);
+  await expect(rows.nth(1).getByRole('status')).toContainText('Saved on this device');
+  await enter.click();
+  for (const [i, score] of values.entries()) await expect(inputs.nth(i)).toHaveValue(score);
+  await inputs.first().fill('44');
+  await page.keyboard.press('Escape');
+  await expect(enter).toBeFocused();
+  await enter.click();
+  await expect(inputs.first()).toHaveValue('12');
+  await dialog.getByRole('button', { name: /cancel/i }).click();
+  await expect(enter).toBeFocused();
+  await rows.first().getByRole('button', { name: /enter results/i }).click();
+  for (let i = 0; i < 4; i++) await expect(inputs.nth(i)).toHaveValue('');
+});
+
+test('VUE results refresh in a second tab and a stale draft cannot overwrite a newer save', async ({ page, context }) => {
+  const peer = await context.newPage();
+  const path = '/ucat/qbank/full-exam-mocks';
+  await Promise.all([page.goto(path), peer.goto(path)]);
+  const row = (tab: Page, paper: string) => tab.getByRole('article', { name: 'Practice Test ' + paper });
+  const enter = (tab: Page, paper: string) => row(tab, paper).getByRole('button', { name: /enter results/i });
+  const fill = async (tab: Page, scores: string[]) => {
+    const fields = tab.getByRole('dialog').getByRole('spinbutton');
+    for (const [index, score] of scores.entries()) await fields.nth(index).fill(score);
+  };
+  const save = async (paper: string, scores: string[]) => {
+    await enter(page, paper).click();
+    await fill(page, scores);
+    await page.getByRole('button', { name: /save results/i }).click();
+    await expect(enter(page, paper)).toBeFocused();
+  };
+
+  const trigger = enter(peer, 'A');
+  const dialog = peer.getByRole('dialog');
+  const fields = dialog.getByRole('spinbutton');
+  const draft = ['18', '22', '19', '31'];
+  const latest = ['37', '26', '34', '58'];
+  await expect(trigger).toBeVisible();
+  await save('A', ['11', '12', '13', '14']);
+  await expect(row(peer, 'A').getByRole('status')).toContainText('VR 11/44');
+  await trigger.click();
+  await fill(peer, draft);
+
+  // The native dialog makes the list inert, but updates to other papers must still arrive.
+  await save('B', ['21', '24', '28', '40']);
+  await expect(peer.locator('.vue-row').nth(1).locator('[role="status"]')).toContainText('VR 21/44');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await save('A', latest);
+  await expect(dialog.getByRole('alert')).toContainText('These results changed in another tab.');
+  const submit = dialog.getByRole('button', { name: /save results/i });
+  await submit.click();
+  await expect(submit).toBeEnabled();
+  await expect(dialog.getByRole('alert')).toContainText('These results changed in another tab.');
+  for (const [index, score] of draft.entries()) await expect(fields.nth(index)).toHaveValue(score);
+
+  await dialog.getByRole('button', { name: /cancel/i }).click();
+  await expect(trigger).toBeFocused();
+  await expect(row(peer, 'A').getByRole('status')).toContainText('VR 37/44');
+  await expect(row(peer, 'B').getByRole('status')).toContainText('VR 21/44');
+  await expect(peer.locator('.vue-row').getByRole('status')).toHaveCount(2);
+  await trigger.click();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  for (const [index, score] of latest.entries()) await expect(fields.nth(index)).toHaveValue(score);
+  await page.reload();
+  await expect(row(page, 'A').getByRole('status')).toContainText('VR 37/44');
+  await expect(row(page, 'B').getByRole('status')).toContainText('VR 21/44');
 });
 
 test('both mock catalogues follow the measured 1280px layout and launch only a local rehearsal', async ({ page, request }) => {
@@ -260,7 +666,7 @@ test('official mock shells stay unavailable under pointer, keyboard and stale cl
     for (const button of await page.locator('.mock-row.official .catalog-attempt').all()) {
       await button.evaluate((element: HTMLButtonElement) => element.click());
     }
-    await page.getByRole('button', { name: 'All', exact: true }).focus();
+    await page.getByRole('tab', { name: 'All', exact: true }).focus();
     for (let index = 0; index < 32; index += 1) {
       await page.keyboard.press('Tab');
       await expect(page.locator('.mock-row.official button:focus')).toHaveCount(0);
@@ -327,6 +733,28 @@ test('a delayed mock start cannot replace Full Mocks after a client-side kind ch
   }
 });
 
+test('subtest mock routes preserve all four sections on reload, Back and Forward', async ({ page }) => {
+  const base = '/ucat/qbank/subtest-mocks';
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByRole('link', { name: 'Subtest Mocks', exact: true }).click();
+  const headings = ['Verbal Reasoning', 'Decision Making', 'Quantitative Reasoning', 'Situational Judgement'];
+  for (const [index, name] of headings.entries()) {
+    const section = page.locator('.mock-section-rail button').filter({ hasText: name });
+    await section.click();
+    await expect(page).toHaveURL(base + '/' + (index + 1));
+    await page.reload();
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    await expect(section).toHaveAttribute('aria-pressed', 'true');
+  }
+  await page.goBack();
+  await expect(page).toHaveURL('/ucat/qbank/practice/subtest');
+  await page.goForward();
+  await expect(page.getByRole('heading', { name: 'Situational Judgement' })).toBeVisible();
+  await page.goto(base + '/5');
+  await expect(page).toHaveURL(base);
+  await expect(page.getByRole('heading', { name: 'Verbal Reasoning' })).toBeVisible();
+});
+
 test('a delayed mock start cannot replace a newer subtest section selection', async ({ page, request }) => {
   let createdId = '';
   let releaseCreate!: () => void;
@@ -358,7 +786,7 @@ test('a delayed mock start cannot replace a newer subtest section selection', as
     releaseCreate();
     await createCompleted;
     await page.waitForTimeout(150);
-    await expect(page).toHaveURL(/\/ucat\/qbank\/subtest-mocks$/);
+    await expect(page).toHaveURL(/\/ucat\/qbank\/subtest-mocks\/2$/);
     await expect(decisionMaking).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('heading', { name: 'Decision Making' })).toBeVisible();
   } finally {
@@ -501,12 +929,15 @@ test('cancelled History delete, retry and restart reconcile without replacing th
     await route.fulfill({ response: await route.fetch() });
   };
   await page.route(`**/api/attempts/${activePractice.id}`, delayDelete);
-  await page.goto('/ucat/qbank/history');
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByRole('link', { name: 'History', exact: true }).click();
   const activeRow = page.locator('.history-row', { hasText: activePractice.label });
   await activeRow.getByRole('button', { name: `Delete ${activePractice.label}` }).click();
   await page.getByRole('dialog', { name: 'Clear this unfinished attempt?' }).getByRole('button', { name: 'CLEAR' }).click();
   await deleteStarted;
-  await page.getByRole('link', { name: 'Practice', exact: true }).evaluate((link: HTMLAnchorElement) => link.click());
+  // The modal makes the sidebar inert. Browser Back must still abandon the
+  // current view without allowing a delayed delete to take over navigation.
+  await page.goBack();
   await expect(page).toHaveURL(/\/ucat\/qbank\/practice\/subtest$/);
   releaseDelete();
   await expect(page.locator('.incomplete-banner')).toHaveCount(0);
@@ -724,9 +1155,13 @@ test('completed rehearsals stay immutable and reopen through filtered History', 
   await page.getByRole('tab', { name: 'Subtest Mocks' }).click();
 
   await page.getByLabel('Complete').check();
+  await expect(page).toHaveURL('/ucat/qbank/history/subtest?attemptState=complete');
+  await page.reload();
+  await expect(page.getByLabel('Complete')).toBeChecked();
   await expect(page.locator('.history-row')).toHaveCount(1);
   await expect(page.locator('.history-row')).toContainText('Phase 1 Rehearsal');
   await page.getByLabel('In Progress').check();
+  await expect(page).toHaveURL('/ucat/qbank/history/subtest?attemptState=inprogress');
   await expect(page.locator('.history-row')).toHaveCount(1);
   await expect(page.locator('.history-row').getByRole('button', { name: 'CONTINUE' })).toBeVisible();
   await page.getByRole('button', { name: 'CLEAR' }).click();
@@ -770,6 +1205,60 @@ test('completed rehearsals stay immutable and reopen through filtered History', 
   await expect(page.getByText(submittedFull.label, { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expectNoHorizontalOverflow(page);
+});
+
+test.describe('History across midnight', () => {
+  test.use({ timezoneId: 'Australia/Melbourne' });
+
+  test('Attempts and Questions apply the inclusive range to the local day displayed on each row', async ({ page, request }) => {
+    const practice = await submitAttempt(request, { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' });
+    // Midnight in Melbourne is already the next day in the summer.
+    const submittedAt = '2026-12-28T13:05:00.000Z';
+    for (const url of ['**/api/bootstrap', `**/api/attempts/${practice.id}`]) {
+      await page.route(url, async route => {
+        const response = await route.fetch();
+        const body = await response.json();
+        if (body.attempts) body.attempts[0].submittedAt = submittedAt;
+        else body.submittedAt = submittedAt;
+        await route.fulfill({ response, json: body });
+      });
+    }
+    await page.goto('/ucat/qbank/history');
+    const from = page.getByLabel('From date');
+    const to = page.getByLabel('To date');
+    await expect(page.locator('.history-row')).toContainText('29 Dec, 2026, 00:05');
+    await from.fill('2026-12-29');
+    await to.fill('2026-12-29');
+    await expect(page.locator('.history-row')).toHaveCount(1);
+    await page.getByRole('button', { name: 'QUESTIONS', exact: true }).click();
+    await expect(page.locator('.question-history-row')).toHaveCount(4);
+    await expect(page.locator('.question-history-row').first()).toContainText('29 Dec, 2026');
+    await from.fill('2026-12-28');
+    await to.fill('2026-12-28');
+    await expect(page.getByRole('heading', { name: 'No question history' })).toBeVisible();
+    await page.getByRole('button', { name: 'ATTEMPTS', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'No matching attempts' })).toBeVisible();
+  });
+});
+
+test('Mock review opens the latest actual submission across offsets and malformed timestamps', async ({ page, request }) => {
+  const completed = await submitAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
+  await page.route('**/api/bootstrap', async route => {
+    const response = await route.fetch();
+    const body = await response.json() as Bootstrap;
+    const attempt = body.attempts[0];
+    body.attempts = [
+      { ...attempt, id: 'missing-time', submittedAt: 'unknown' },
+      { ...attempt, id: 'earlier', submittedAt: '2026-12-29T00:05:00+11:00' },
+      { ...attempt, submittedAt: '2026-12-28T14:00:00Z' },
+    ];
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/ucat/qbank/subtest-mocks');
+  await page.getByRole('button', { name: 'Raw Score', exact: true }).click();
+  await expect(page.locator('.mock-bar')).toHaveCount(2);
+  await page.locator('.mock-row.rehearsal').getByRole('button', { name: 'REVIEW' }).click();
+  await expect(page).toHaveURL(new RegExp(`/results/${completed.id}$`));
 });
 
 test('Mocks and History reject invalid scores and malformed or mutable legacy completion dates', async ({ page, request }) => {
@@ -991,9 +1480,10 @@ test('Practice History filters, clears and routes attempts and questions across 
   const failClear = async (route: Route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Temporary clear failure' }) });
   await page.route(`**/api/attempts/${activeDm.id}`, failClear);
   await confirmClear.click();
-  await expect(page.getByRole('alert')).toHaveText('Temporary clear failure');
+  await expect(clearDialog.getByRole('alert')).toHaveText('Temporary clear failure');
   await expect(clearDialog).toBeVisible();
   await expect(cancelClear).toBeEnabled();
+  await expect(cancelClear).toBeFocused();
   await expect(confirmClear).toBeEnabled();
   await page.unroute(`**/api/attempts/${activeDm.id}`, failClear);
   let releaseSuccessfulClear!: () => void;
@@ -1105,6 +1595,32 @@ test('Practice History filters, clears and routes attempts and questions across 
   expect(submittedDmAfter.status).toBe('submitted');
 });
 
+test('Launch next mock never silently deletes an unfinished stale rehearsal', async ({ page, request }) => {
+  const stale = await startAttempt(request, { activityType: 'full', definitionId: 'phase1-full-rehearsal' });
+  expect((await request.post(`${apiRoot}/test/stale/${stale.id}`)).ok()).toBeTruthy();
+  const mutations: string[] = [];
+  page.on('request', req => {
+    if (req.method() !== 'GET' && new URL(req.url()).pathname.startsWith('/api/attempts')) mutations.push(req.method());
+  });
+  await page.goto('/ucat/qbank/full-exam-mocks');
+  const launch = page.getByRole('button', { name: 'LAUNCH NEXT MOCK (P1FD)' });
+  const prompt = page.getByRole('dialog', { name: 'Restart with the updated question bank?' });
+  await launch.click();
+  await expect(prompt).toContainText(stale.label);
+  await expect(prompt.getByRole('button', { name: 'CANCEL' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(launch).toBeFocused();
+  expect(mutations).toEqual([]);
+  expect((await request.get(`${apiRoot}/attempts/${stale.id}`)).ok()).toBeTruthy();
+  await launch.click();
+  await prompt.getByRole('button', { name: 'CLEAR & RESTART' }).click();
+  await expect(page).toHaveURL(/\/attempt\//);
+  expect(mutations.filter(method => method === 'DELETE' || method === 'POST')).toEqual(['DELETE', 'POST']);
+  const replacement = page.url().split('/').at(-1);
+  expect(replacement).not.toBe(stale.id);
+  await request.delete(`${apiRoot}/attempts/${replacement}`);
+});
+
 test('stale rehearsal attempts restart safely while completed results remain reviewable and retryable', async ({ page, request }) => {
   const submitted = await submitAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
   const stale = await startAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
@@ -1121,9 +1637,9 @@ test('stale rehearsal attempts restart safely while completed results remain rev
     await expect(rehearsal.getByRole('button', { name: 'CONTINUE' })).toHaveCount(0);
     await expect(rehearsal.getByRole('button', { name: 'REVIEW' })).toBeVisible();
     await expect(rehearsal.getByRole('button', { name: 'RESTART' })).toBeVisible();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByRole('tab', { name: 'Continue', exact: true }).click();
     await expect(page.getByRole('status')).toContainText('No subtest mocks found');
-    await page.getByRole('button', { name: 'All', exact: true }).click();
+    await page.getByRole('tab', { name: 'All', exact: true }).click();
 
     await page.setViewportSize({ width: 390, height: 844 });
     await expectNoHorizontalOverflow(page);

@@ -237,7 +237,7 @@ function GraphTable({ seed, level, data, preview, review, update, finish, timer,
           </span>}
           {data.error && <span className="tr-qr-bad" role="alert">{data.error}</span>}
           <div className="tr-graph-actions">
-            <button type="submit" className="tr-primary" disabled={preview}>{calculate ? 'NEXT' : 'CHECK'}</button>
+            <button type="submit" className="tr-outline" disabled={preview}>{calculate ? 'NEXT' : 'CHECK'}</button>
             {!locked && <button type="button" className="tr-skip" disabled={preview} onClick={() => advance(true)}>Skip</button>}
           </div>
         </form>

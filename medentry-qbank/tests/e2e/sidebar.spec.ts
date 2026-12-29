@@ -1,16 +1,26 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-async function expectStaticCatalogue(page: Page, selector: string, articleCount: number) {
+async function expectCatalogueNavigation(page: Page, selector: string, articleCount: number, onlyHref?: string) {
   const catalogue = page.locator(selector);
   await expect(catalogue.getByRole('article')).toHaveCount(articleCount);
-  await expect(catalogue.locator('a, button, [role="button"], [tabindex]')).toHaveCount(0);
+  const controls = catalogue.locator('a, button, [role="button"], [tabindex]');
+  await expect(controls).toHaveCount(onlyHref ? 1 : 0);
+  if (onlyHref) {
+    await expect(catalogue.getByRole('link')).toHaveAttribute('href', onlyHref);
+  }
 
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  let reachedLink = false;
   for (let index = 0; index < 24; index += 1) {
     await page.keyboard.press('Tab');
-    expect(await catalogue.evaluate((element) => element.contains(document.activeElement))).toBe(false);
+    if (await catalogue.evaluate((element) => element.contains(document.activeElement))) {
+      expect(onlyHref).toBeDefined();
+      await expect(catalogue.getByRole('link')).toBeFocused();
+      reachedLink = true;
+    }
   }
+  expect(reachedLink).toBe(Boolean(onlyHref));
 }
 
 const boundaryDestinations = [
@@ -120,8 +130,19 @@ test('signed-in shell uses retained-reference sidebar glyphs without changing na
   })).toEqual({ width: 32, height: 32 });
   await expect(page.getByRole('img', { name: 'MedEntry' })).toBeVisible();
 
+  const help = page.getByRole('button', { name: 'Help', exact: true });
+  await expect(help).toBeEnabled();
+  await expect(help).toHaveAttribute('aria-expanded', 'false');
+  await help.click();
+  await expect(help).toHaveAttribute('aria-expanded', 'true');
+  for (const name of ['Platform Tutorials', 'Contact MedEntry', 'Platform Updates']) {
+    await expect(page.getByRole('link', { name, exact: true })).toBeVisible();
+  }
+  await page.keyboard.press('Escape');
+  await expect(help).toHaveAttribute('aria-expanded', 'false');
+  await expect(help).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Platform Tutorials', exact: true })).toBeHidden();
   for (const name of [
-    'Help unavailable in this local evaluation',
     'Saved items unavailable in this local evaluation',
     'Notifications unavailable in this local evaluation',
     'Account menu unavailable in this local evaluation',
@@ -170,7 +191,7 @@ test('shell typography metrics and disclosure transitions preserve the observed 
     compact: getComputedStyle(element.querySelector('.brand-mark')!).opacity,
   }))).toEqual({ full: '0', compact: '1' });
   await expect(page.locator('#analytics-navigation-links')).toBeHidden();
-  await expect.poll(() => page.locator('.shell-workspace').evaluate((element) => Math.round(element.getBoundingClientRect().x))).toBe(64);
+  await expect.poll(() => page.locator('.shell-workspace').evaluate((element) => Math.round(element.getBoundingClientRect().x))).toBe(48);
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect.poll(() => page.locator('.app-shell').evaluate((element) => getComputedStyle(element).transitionDuration)).toBe('0s');
@@ -198,11 +219,11 @@ test('desktop sidebar collapse keeps workspace geometry, active state and resize
   await expect(shell).toHaveClass(/sidebar-collapsed/);
   await expect(expand).toHaveAttribute('aria-expanded', 'false');
   await expect(expand).toBeFocused();
-  await expect.poll(async () => Math.round((await sidebar.boundingBox())?.width ?? -1)).toBe(64);
+  await expect.poll(async () => Math.round((await sidebar.boundingBox())?.width ?? -1)).toBe(48);
   await expect.poll(async () => {
     const box = await workspace.boundingBox();
     return { x: Math.round(box?.x ?? -1), width: Math.round(box?.width ?? -1) };
-  }).toEqual({ x: 64, width: 1376 });
+  }).toEqual({ x: 48, width: 1392 });
   await expect(page.locator('.qbank-heading [data-shell-icon="qbank"]')).toBeVisible();
   await expect(page.locator('.qbank-links')).toBeHidden();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
@@ -211,8 +232,11 @@ test('desktop sidebar collapse keeps workspace geometry, active state and resize
   await expect(sidebar).toBeHidden();
   await expect(expand).toBeHidden();
   await expect(page.getByRole('button', { name: 'Open QBank navigation' })).toBeVisible();
-  await expect(page.locator('.topbar-brand .brand-mark')).toBeHidden();
-  await expect.poll(() => page.locator('.topbar-brand').evaluate((element) => getComputedStyle(element, '::after').content)).toBe('"ME"');
+  const mark = page.locator('.topbar-brand .brand-mark');
+  await expect(mark).toBeVisible();
+  await expect(mark).toHaveCSS('opacity', '1');
+  await expect.poll(() => mark.boundingBox()).toMatchObject({ width: 26, height: 24 });
+  await expect.poll(() => page.locator('.topbar-brand').evaluate((element) => getComputedStyle(element, '::after').content)).toBe('none');
 
   const mobileToggle = page.getByRole('button', { name: 'Open QBank navigation' });
   await mobileToggle.click();
@@ -232,6 +256,184 @@ test('desktop sidebar collapse keeps workspace geometry, active state and resize
   await page.getByRole('link', { name: 'Learn', exact: true }).click();
   await expect(qbank).not.toHaveClass(/active/);
   await expect(page.getByRole('link', { name: 'Learn', exact: true })).toHaveClass(/active/);
+});
+
+test('Subtest Mocks keeps the measured compact rail and selected section through the mobile breakpoint', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/subtest-mocks/4');
+  const rail = page.getByRole('complementary', { name: 'Desktop navigation' });
+  const toggle = page.locator('.collapse-button');
+  const title = page.getByRole('heading', { name: 'Subtest Mocks', exact: true });
+  const section = page.getByRole('heading', { name: 'Situational Judgement', exact: true });
+  const mark = page.locator('.topbar-brand .brand-mark');
+  const geometry = async () => {
+    const sidebar = await rail.boundingBox();
+    const heading = await title.boundingBox();
+    const selected = await section.boundingBox();
+    const button = await toggle.boundingBox();
+    return {
+      railWidth: sidebar?.width,
+      heading: [heading?.x, heading?.y],
+      section: [Math.round(selected?.x ?? -1), selected?.y],
+      button,
+    };
+  };
+  await expect(section).toBeVisible();
+  await expect(toggle).toHaveCSS('cursor', 'pointer');
+  const expanded = {
+    railWidth: 256, heading: [312, 112], section: [538, 168],
+    button: { x: 248, y: 20, width: 16, height: 16 },
+  };
+  const compact = {
+    railWidth: 48, heading: [104, 112], section: [330, 168],
+    button: { x: 40, y: 20, width: 16, height: 16 },
+  };
+  await expect.poll(geometry).toEqual(expanded);
+  await toggle.press('Space');
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toHaveAccessibleName('Expand sidebar');
+  await expect.poll(geometry).toEqual(compact);
+  await expect.poll(() => mark.boundingBox()).toEqual({ x: 11, y: 16, width: 26, height: 24 });
+  await expect.poll(() => rail.locator('[data-shell-icon="qbank"]').boundingBox())
+    .toEqual({ x: 12, y: 314, width: 16, height: 16 });
+  for (const width of [1024, 769]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect(rail).toHaveCSS('width', '48px');
+    await expect.poll(() => toggle.boundingBox()).toEqual(compact.button);
+  }
+  await page.setViewportSize({ width: 768, height: 720 });
+  await expect(rail).toBeHidden();
+  await expect(toggle).toBeHidden();
+  const menu = page.getByRole('button', { name: 'Open QBank navigation' });
+  await menu.click();
+  const mobile = page.getByRole('navigation', { name: 'Mobile QBank navigation' });
+  await expect(mobile.getByRole('link', { name: 'Subtest Mocks' })).toHaveAttribute('aria-current', 'page');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(mobile).toHaveCount(0);
+  await expect.poll(geometry).toEqual(compact);
+  await expect(page).toHaveURL('/ucat/qbank/subtest-mocks/4');
+  await toggle.click();
+  await expect.poll(geometry).toEqual(expanded);
+  await expect(rail.getByRole('link', { name: 'Subtest Mocks' })).toHaveAttribute('aria-current', 'page');
+});
+
+test('QBank toggles its expanded links and opens a compact flyout without expanding the sidebar', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  const rail = page.getByRole('complementary', { name: 'Desktop navigation' });
+  const qbank = rail.getByRole('button', { name: 'QBank', exact: true });
+  const links = ['Practice', 'Subtest Mocks', 'Full Mocks', 'History'];
+  await expect(qbank).toHaveAttribute('aria-expanded', 'true');
+  for (const name of links) await expect(rail.getByRole('link', { name, exact: true })).toBeVisible();
+  await qbank.click();
+  await expect(qbank).toHaveAttribute('aria-expanded', 'false');
+  for (const name of links) await expect(rail.getByRole('link', { name, exact: true })).toBeHidden();
+  await qbank.press('Enter');
+  await expect(qbank).toHaveAttribute('aria-expanded', 'true');
+  for (const name of links) await expect(rail.getByRole('link', { name, exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  await expect(rail).toHaveCSS('width', '48px');
+  await expect(qbank).toHaveAttribute('aria-expanded', 'false');
+  await qbank.press('Enter');
+  await expect(qbank).toHaveAttribute('aria-expanded', 'true');
+  await expect(qbank).toHaveAttribute('aria-controls', 'qbank-navigation-links');
+  const flyout = page.locator('#qbank-navigation-links');
+  await expect(flyout).toHaveCSS('position', 'fixed');
+  await expect.poll(() => flyout.boundingBox()).toEqual({ x: 40, y: 226, width: 256, height: 192 });
+  const practice = flyout.getByRole('link', { name: 'Practice', exact: true });
+  await qbank.press('Tab');
+  await expect(practice).toBeFocused();
+  const analytics = rail.getByRole('button', { name: 'Analytics', exact: true });
+  await analytics.hover();
+  await expect(practice).toBeFocused();
+  await expect(analytics).toHaveAttribute('aria-expanded', 'false');
+  await expect(rail.locator('.nav-flyout')).toHaveCount(1);
+  await expect.poll(() => flyout.locator('a').evaluateAll(anchors => anchors.every(anchor => {
+    const rect = anchor.getBoundingClientRect();
+    return [0.1, 0.5, 0.9].every(fraction =>
+      document.elementFromPoint(rect.x + rect.width * fraction, rect.y + rect.height / 2)?.closest('a') === anchor);
+  }))).toBe(true);
+  for (const [index, name] of links.entries()) {
+    const row = flyout.getByRole('link', { name, exact: true });
+    await expect.poll(() => row.boundingBox()).toMatchObject({ y: 226 + index * 48, height: 48 });
+  }
+  await page.keyboard.press('Escape');
+  await expect(flyout).toBeHidden();
+  await expect(flyout).toHaveCSS('display', 'none');
+  await expect(rail.locator('.nav-flyout')).toHaveCount(0);
+  await expect(analytics).toHaveAttribute('aria-expanded', 'false');
+  await expect(qbank).toHaveAttribute('aria-expanded', 'false');
+  await expect(qbank).toBeFocused();
+  await qbank.press('Enter');
+  await qbank.press('Tab');
+  await expect(practice).toBeFocused();
+  await analytics.click();
+  await expect(analytics).toHaveAttribute('aria-expanded', 'true');
+  await expect(flyout).toBeHidden();
+  await expect(rail.locator('.nav-flyout')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(analytics).toBeFocused();
+  await expect(rail.locator('.nav-flyout')).toHaveCount(0);
+  await qbank.click();
+  await expect(flyout).toBeVisible();
+  await flyout.getByRole('link', { name: 'Subtest Mocks', exact: true }).click();
+  await expect(page).toHaveURL('/ucat/qbank/subtest-mocks');
+  await expect(page.getByRole('heading', { name: 'Subtest Mocks', exact: true })).toBeVisible();
+  await expect(flyout).toBeHidden();
+  await expect(qbank).toHaveAttribute('aria-expanded', 'false');
+  await expect(rail).toHaveCSS('width', '48px');
+});
+
+test('compact navigation survives reload, route changes and new tabs while keeping icon links named', async ({ page, context }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  const expectCompact = async (tab: Page) => {
+    const rail = tab.getByRole('complementary', { name: 'Desktop navigation' });
+    await expect(tab.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute('aria-expanded', 'false');
+    await expect(rail).toHaveCSS('width', '48px');
+    for (const name of ['Home', 'Calendar', 'Chat with Mai', 'Learn', 'Skill Trainers', 'Community']) {
+      await expect(rail.getByRole('link', { name, exact: true })).toBeVisible();
+    }
+  };
+  await expectCompact(page);
+  await page.reload();
+  await expectCompact(page);
+  await page.getByRole('link', { name: 'Learn', exact: true }).click();
+  await expect(page).toHaveURL('/ucat/learn');
+  await expectCompact(page);
+
+  const other = await context.newPage();
+  try {
+    await other.setViewportSize({ width: 1440, height: 900 });
+    await other.goto('/ucat/qbank/subtest-mocks/4');
+    await expectCompact(other);
+    await other.getByRole('button', { name: 'Expand sidebar' }).click();
+    await expect(other.getByRole('complementary', { name: 'Desktop navigation' })).toHaveCSS('width', '256px');
+  } finally {
+    await other.close();
+  }
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('complementary', { name: 'Desktop navigation' })).toHaveCSS('width', '256px');
+});
+
+test('desktop sidebar remains usable in the current page when local preferences are blocked', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() { throw new DOMException('Preferences unavailable in this test', 'SecurityError'); },
+    });
+  });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/subtest-mocks/4');
+  const rail = page.getByRole('complementary', { name: 'Desktop navigation' });
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  await expect(rail).toHaveCSS('width', '48px');
+  await page.getByRole('button', { name: 'Expand sidebar' }).click();
+  await expect(rail).toHaveCSS('width', '256px');
+  await expect(rail.getByRole('link', { name: 'Subtest Mocks' })).toHaveAttribute('aria-current', 'page');
 });
 
 test('Learn reproduces the observed catalogue without exposing connected lessons or progress', async ({ page }) => {
@@ -263,15 +465,138 @@ test('Learn reproduces the observed catalogue without exposing connected lessons
   const introduction = page.getByRole('article', { name: 'Learning Curriculum Introduction Video', exact: true });
   await expect(introduction).toBeVisible();
   await expect(introduction).toHaveAccessibleDescription('Lesson content and account progress are unavailable in this isolated evaluation.');
-  await expectStaticCatalogue(page, '.learn-grid', 8);
+  await expectCatalogueNavigation(page, '.learn-grid', 8, '/ucat/learn/module/57');
   await expect(page.getByRole('link', { name: 'Learn', exact: true })).toHaveClass(/active/);
+  const moduleLink = page.locator('.learn-grid').getByRole('link', { name: /Introduction & How to Prepare/ });
+  await moduleLink.press('Enter');
+  await expect(page).toHaveURL('/ucat/learn/module/57');
+  const guide = page.getByRole('link', { name: /Using the Practice Section/ });
+  await expect(guide).toHaveAttribute('href', '/ucat/learn/using-the-practice-section/1');
+  await guide.click();
+  await expect(page).toHaveURL('/ucat/learn/using-the-practice-section/1');
+  await expect(page.getByRole('heading', { name: 'Using the Practice Section', exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(guide).toBeVisible();
+  await page.goBack();
+  await expect(moduleLink).toBeVisible();
 });
 
-test('Skill Trainers reproduces the observed catalogue without launching a trainer', async ({ page }) => {
+const admissionsReaders = [
+  { title: 'Introduction', base: '/university-admission/introduction/uniadmissions/book/university-admissions-introduction/', count: 9 },
+  { title: 'Written Application Guide', base: '/university-admission/written/uniadmissions/book/written-application-guide/', count: 8 },
+] as const;
+
+test.describe('University Admissions', () => {
+  const host = 'https://masterucat.medentry.edu.au';
+  test.beforeEach(async ({ context }) => {
+    // A failed local routing assertion must never send traffic to a signed-in service.
+    await context.route(host + '/**', route => route.abort());
+  });
+
+  test('opens the five measured entries and exposes account resources only as explicit links', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/ucat/qbank/practice/subtest');
+    const sidebar = page.getByRole('complementary', { name: 'Desktop navigation' });
+    const trigger = sidebar.getByRole('button', { name: 'University Admissions', exact: true });
+    await expect(trigger).toBeEnabled();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await trigger.press('Enter');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    const id = await trigger.getAttribute('aria-controls');
+    expect(id).toBeTruthy();
+    const links = sidebar.locator('#' + id).getByRole('link');
+    await expect(links).toHaveCount(5);
+    const destinations = [
+      [admissionsReaders[0].title, admissionsReaders[0].base + '1'],
+      ['Admissions Guide', host + '/university-admission/new-guide'],
+      [admissionsReaders[1].title, admissionsReaders[1].base + '1'],
+      ['Virtual Work Experience', host + '/university-admission/work-experience'],
+      ['Extra Experiences', host + '/university-admission/extra-experiences'],
+    ];
+    for (const [index, [name, href]] of destinations.entries()) {
+      const link = links.nth(index);
+      await expect(link).toContainText(name);
+      await expect(link).toHaveAttribute('href', href);
+      await expect.poll(() => link.boundingBox()).toMatchObject({ height: 48 });
+      if (href.startsWith(host)) {
+        await expect(link).toHaveAttribute('target', '_blank');
+        await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      } else {
+        await expect(link).not.toHaveAttribute('target', '_blank');
+      }
+    }
+    await trigger.press('Space');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(links).toHaveCount(0);
+    await expect(page).toHaveURL('/ucat/qbank/practice/subtest');
+  });
+
+  for (const { title, base, count } of admissionsReaders) {
+    test(title + ' keeps every reading local through selection, reload and mobile navigation', async ({ page }) => {
+      const external: string[] = [];
+      page.context().on('request', request => {
+        if (request.url().startsWith(host + '/')) external.push(request.method());
+      });
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await page.goto('/ucat/qbank/practice/subtest');
+      await page.getByRole('button', { name: 'University Admissions' }).click();
+      await page.getByRole('link', { name: title, exact: true }).click();
+      await expect(page).toHaveURL(base + '1');
+      const main = page.getByRole('main');
+      await expect(main.getByRole('heading', { name: title, exact: true })).toBeVisible();
+      const rail = main.getByRole('tablist', { name: title, exact: true });
+      await expect.poll(() => rail.boundingBox()).toEqual({ x: 288, y: 184, width: 239, height: 496 });
+      const tabs = rail.getByRole('tab');
+      await expect(tabs).toHaveCount(count);
+      const open = page.getByRole('button', { name: 'Open lesson index' });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await open.click();
+      await expect.poll(() => tabs.first().boundingBox()).toEqual({ x: 0, y: 104, width: 256, height: 92 });
+      await page.keyboard.press('Escape');
+      await expect(open).toBeFocused();
+      await expect(rail).toBeHidden();
+      await page.setViewportSize({ width: 1280, height: 720 });
+      for (let i = 0; i < count; i++) {
+        await tabs.nth(i).click();
+        await expect(page).toHaveURL(base + (i + 1));
+        await expect(tabs.nth(i)).toHaveAttribute('aria-selected', 'true');
+        await expect(rail.locator('[aria-selected="true"]')).toHaveCount(1);
+        await expect(main.getByRole('tabpanel')).toContainText('reading is unavailable locally');
+        const access = main.getByRole('link', { name: 'Open on MedEntry' });
+        await expect(access).toHaveAttribute('href', host + base + (i + 1));
+        await expect(access).toHaveAttribute('target', '_blank');
+        await expect(access).toHaveAttribute('rel', 'noopener noreferrer');
+        await expect(main.locator('iframe, video, form')).toHaveCount(0);
+      }
+      await page.reload();
+      await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
+      await expect(tabs.last()).toBeInViewport({ ratio: 0.99 });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(rail).toBeHidden();
+      await open.press('Enter');
+      await expect(tabs.last()).toBeFocused();
+      await tabs.last().press('Home');
+      await expect(tabs.first()).toBeFocused();
+      await expect(page).toHaveURL(base + count);
+      await tabs.first().press('Enter');
+      await expect(page).toHaveURL(base + '1');
+      await expect(open).toBeFocused();
+      await expect(rail).toBeHidden();
+      await page.goBack();
+      await expect(page).toHaveURL(base + count);
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
+      await expect(tabs.last()).toBeInViewport({ ratio: 0.99 });
+      expect(external).toEqual([]);
+    });
+  }
+});
+
+test('Skill Trainers catalogue links to all eight trainers without starting a round', async ({ page }) => {
   await page.goto('/ucat/skill-trainers');
   await expect(page.getByRole('heading', { name: 'Skill Trainers', exact: true })).toBeVisible();
   await expect(page.locator('.skill-trainers-page')).toHaveAttribute('data-reference-status', 'functional-partial');
-  await expect(page.getByRole('status')).toContainText('Trainer sessions and account levels are unavailable');
+  await expect(page.locator('.skill-trainers-grid a')).toHaveCount(8);
   await expect(page.locator('.skill-trainer-card')).toHaveCount(8);
   await expect(page.locator('.skill-trainer-card h2')).toHaveText([
     'Inference Trainer',
@@ -284,10 +609,10 @@ test('Skill Trainers reproduces the observed catalogue without launching a train
     'Numeric Keypad Trainer',
   ]);
   await expect(page.locator('.skill-level-boundary')).toHaveCount(8);
-  const inferenceTrainer = page.getByRole('article', { name: 'Inference Trainer', exact: true });
+  const inferenceTrainer = page.getByRole('link', { name: 'Inference Trainer', exact: true });
   await expect(inferenceTrainer).toBeVisible();
-  await expect(inferenceTrainer).toHaveAccessibleDescription('Trainer sessions and account levels are unavailable in this isolated evaluation.');
-  await expectStaticCatalogue(page, '.skill-trainers-grid', 8);
+  await expect(inferenceTrainer).toHaveAttribute('href', '/ucat/skill-trainers/inference-trainer');
+  await expect(page.locator('.skill-trainer-card strong')).toHaveText(Array(8).fill('N/A'));
   await expect(page.getByRole('link', { name: 'Skill Trainers', exact: true })).toHaveClass(/active/);
 });
 
@@ -367,7 +692,7 @@ test('Interviews preserves only the observed destination catalogue and honest ac
   const homeDestination = page.getByRole('article', { name: 'Home', exact: true });
   await expect(homeDestination).toBeVisible();
   await expect(homeDestination).toHaveAccessibleDescription(/Interview content is unavailable locally/);
-  await expectStaticCatalogue(page, '.interview-destination-grid', 5);
+  await expectCatalogueNavigation(page, '.interview-destination-grid', 5);
   await expect(page.locator('.interviews-page a, .interviews-page button, .interviews-page [role="button"]')).toHaveCount(0);
 });
 
@@ -561,14 +886,108 @@ test('Calendar month and view controls change only the isolated local shell', as
   await expect(monthHeading).toHaveText(initialMonth ?? '');
   await expect(page.getByRole('button', { name: 'TODAY' })).toBeDisabled();
 
-  await page.getByRole('button', { name: 'WEEK' }).click();
-  await expect(page.getByRole('button', { name: 'WEEK' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('status').filter({ hasText: 'Week view is not yet verified' })).toBeVisible();
+  await page.getByRole('button', { name: 'WEEK', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'WEEK', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('group', { name: 'Calendar week navigation' })).toBeVisible();
+  await expect(page.locator('.calendar-week-grid thead th[aria-label]')).toHaveCount(7);
+  await expect(page.locator('.calendar-week-grid tbody tr')).toHaveCount(48);
+  await expect(page.getByRole('status').filter({ hasText: 'No personal events are loaded' })).toBeVisible();
   await expect(page.locator('.calendar-grid')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'MONTH', exact: true }).click();
   await expect(page.getByRole('button', { name: 'MONTH', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.calendar-grid tbody tr')).toHaveCount(6);
+});
+
+test('Calendar Week follows Sunday boundaries through New Year with keyboard navigation', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-29T10:00:00Z'));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/calendar');
+  const title = page.locator('.calendar-month-navigation h2');
+  const today = page.getByRole('button', { name: 'TODAY', exact: true });
+  const week = page.getByRole('button', { name: 'WEEK', exact: true });
+  const previous = page.getByRole('button', { name: 'Previous week' });
+  const next = page.getByRole('button', { name: 'Next week' });
+  const grid = page.locator('.calendar-week-grid');
+
+  await expect(title).toHaveText('December 2026');
+  await week.press('Enter');
+  await expect(week).toBeFocused();
+  await expect(week).toHaveAttribute('aria-pressed', 'true');
+  await expect(today).toBeDisabled();
+  await expect(today).toHaveAttribute('title', 'This week');
+  await expect(title).toHaveText('Dec 27, 2026 – Jan 2, 2027');
+  await expect(grid).toHaveAccessibleName('Dec 27, 2026 – Jan 2, 2027');
+  await expect(grid.locator('thead th[aria-label]')).toHaveText(['Sun 27/12', 'Mon 28/12', 'Tue 29/12', 'Wed 30/12', 'Thu 31/12', 'Fri 1/1', 'Sat 2/1']);
+  await expect(grid.locator('thead [aria-current="date"]')).toHaveCount(1);
+  await expect(grid.locator('tbody th')).toHaveCount(48);
+  await expect(grid.locator('tbody th').first()).toHaveText('12am');
+  await expect(grid.locator('tbody th').nth(24)).toHaveText('12pm');
+  await expect(grid.locator('tbody th').last()).toHaveAccessibleName('23:30');
+  await expect(grid.locator('tbody td')).toHaveCount(336);
+  expect(await grid.locator('tbody td').evaluateAll((nodes) => nodes.every((node) => node.childNodes.length === 0))).toBe(true);
+  await expect(page.getByRole('combobox', { name: 'Resource type' })).toBeDisabled();
+  await expect(page.getByRole('searchbox', { name: 'Search resources' })).toBeDisabled();
+
+  await next.press('Space');
+  await expect(next).toBeFocused();
+  await expect(title).toHaveText('Jan 3 – 9, 2027');
+  await expect(grid.locator('thead [aria-current="date"]')).toHaveCount(0);
+  await expect(today).toBeEnabled();
+  await previous.click();
+  await expect(title).toHaveText('Dec 27, 2026 – Jan 2, 2027');
+  await previous.click();
+  await expect(title).toHaveText('Dec 20 – 26, 2026');
+  await today.press('Enter');
+  await expect(title).toHaveText('Dec 27, 2026 – Jan 2, 2027');
+  await expect(today).toBeDisabled();
+  await expect(week).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'MONTH', exact: true }).press('Space');
+  await expect(title).toHaveText('December 2026');
+  await expect(grid).toHaveCount(0);
+});
+
+test('Calendar desktop geometry and phone controls survive resize and reload', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-29T10:00:00Z'));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/calendar');
+  const rect = (selector: string) => page.locator(selector).first().evaluate((node) => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    return [x, y, width, height].map(Math.round);
+  });
+  await expect.poll(() => rect('.calendar-page h1')).toEqual([312, 112, 912, 32]);
+  await expect.poll(() => rect('.calendar-icon-button')).toEqual([312, 168, 66, 58]);
+  await expect.poll(() => rect('.calendar-today')).toEqual([659, 171, 96, 52]);
+  await expect.poll(() => rect('.calendar-grid thead th')).toEqual([313, 251, 95, 57]);
+  await expect.poll(() => rect('.calendar-grid tbody td')).toEqual([313, 308, 95, 73]);
+  const week = page.getByRole('button', { name: 'WEEK', exact: true });
+  await week.hover();
+  await expect(week).toHaveCSS('background-color', 'rgb(242, 71, 58)');
+  await week.click();
+  await expect.poll(() => rect('.calendar-week-grid thead th')).toEqual([313, 291, 51, 81]);
+  await expect.poll(() => rect('.calendar-week-grid tbody th')).toEqual([313, 372, 51, 64]);
+  await page.getByRole('button', { name: 'Next week' }).click();
+
+  for (const width of [1024, 769, 768, 390, 320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
+    await expect(page.locator('.calendar-month-navigation h2')).toHaveText('Jan 3 – 9, 2027');
+    await expect(week).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => page.locator('.calendar-month-navigation button').evaluateAll((buttons) => buttons.every((button) => {
+      const { left, right } = button.getBoundingClientRect();
+      return left >= 0 && right <= document.documentElement.clientWidth;
+    }))).toBe(true);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  }
+  const scroll = page.getByRole('region', { name: 'Calendar week dates' });
+  await scroll.press('ArrowRight');
+  await expect.poll(() => scroll.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+  await page.reload();
+  await expect.poll(() => rect('.calendar-page h1')).toEqual([40, 96, 310, 32]);
+  await expect.poll(() => rect('.calendar-icon-button')).toEqual([40, 152, 50, 50]);
+  await expect.poll(() => rect('.calendar-grid tbody td')).toEqual([41, 292, 44, 84]);
+  await expect(page.locator('.calendar-month-navigation h2')).toHaveText('December 2026');
+  await expect(page.getByRole('button', { name: 'TODAY' })).toBeDisabled();
 });
 
 test('sidebar boundary pages remain usable after mobile resize without a refresh', async ({ page }) => {
@@ -608,35 +1027,128 @@ test('observed Learn and Skill Trainer catalogues reflow without refresh at requ
   }
 });
 
+test('mobile navigation matches the measured Subtest drawer and dismisses outside without following a link', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/ucat/qbank/subtest-mocks/4');
+  const toggle = page.getByRole('button', { name: 'Open QBank navigation' });
+  const brand = page.locator('.topbar-brand .brand-mark');
+  await expect.poll(() => toggle.locator('svg').boundingBox()).toMatchObject({ x: 17, width: 16, height: 16 });
+  await expect.poll(() => brand.boundingBox()).toMatchObject({ x: 45, width: 26, height: 24 });
+  await expect(brand).toHaveCSS('opacity', '1');
+  await toggle.click();
+
+  const drawer = page.getByRole('navigation', { name: 'Mobile QBank navigation' });
+  const backdrop = page.locator('.mobile-menu-backdrop');
+  await expect.poll(() => drawer.boundingBox()).toMatchObject({ x: 0, y: 56, width: 256 });
+  await expect(backdrop).toHaveCSS('position', 'fixed');
+  await expect(backdrop).toHaveCSS('background-color', 'rgba(32, 32, 32, 0.4)');
+  const qbank = drawer.getByRole('button', { name: 'QBank', exact: true });
+  const analytics = drawer.getByRole('button', { name: 'Analytics', exact: true });
+  await expect(qbank).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(() => qbank.boundingBox()).toMatchObject({ y: 346, height: 48 });
+  const destinations = ['Practice', 'Subtest Mocks', 'Full Mocks', 'History'];
+  for (const [index, name] of destinations.entries()) {
+    const row = drawer.getByRole('link', { name, exact: true });
+    await expect.poll(() => row.boundingBox()).toMatchObject({ y: 394 + 48 * index, height: 48 });
+    await expect(row).toBeInViewport({ ratio: 1 });
+  }
+  await expect(drawer.getByRole('link', { name: 'Subtest Mocks' })).toHaveAttribute('aria-current', 'page');
+  await expect.poll(() => analytics.boundingBox()).toMatchObject({ y: 586, height: 48 });
+  await qbank.click();
+  await expect(qbank).toHaveAttribute('aria-expanded', 'false');
+  for (const name of destinations) await expect(drawer.getByRole('link', { name, exact: true })).toBeHidden();
+  await expect.poll(() => analytics.boundingBox()).toMatchObject({ y: 394, height: 48 });
+  await qbank.press('Enter');
+  await expect(qbank).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(() => analytics.boundingBox()).toMatchObject({ y: 586, height: 48 });
+
+  await expect.poll(() => backdrop.evaluate(element => element === document.elementFromPoint(310, 184))).toBe(true);
+  await page.mouse.click(310, 184);
+  await expect(drawer).toHaveCount(0);
+  await expect(backdrop).toBeHidden();
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('');
+  await expect(page).toHaveURL('/ucat/qbank/subtest-mocks/4');
+});
+
+test('mobile navigation scrolls independently and keeps the last destination reachable on a short phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: 'Open QBank navigation' }).click();
+  const drawer = page.getByRole('navigation', { name: 'Mobile QBank navigation' });
+  const last = drawer.getByRole('link', { name: 'Community', exact: true });
+  await expect(drawer).toHaveCSS('overflow-y', 'auto');
+  await expect.poll(() => drawer.evaluate(e => e.scrollHeight > e.clientHeight)).toBe(true);
+  await expect.poll(() => drawer.evaluate(e => e.scrollWidth - e.clientWidth)).toBe(0);
+  await expect(last).not.toBeInViewport();
+  const initialPageY = await page.evaluate(() => window.scrollY);
+  await drawer.hover();
+  await page.mouse.wheel(0, 900);
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => drawer.evaluate(e => e.scrollTop)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(initialPageY);
+  await last.click();
+  await expect(page).toHaveURL('/community');
+  await expect(drawer).toHaveCount(0);
+  await expect(page.locator('.mobile-menu-backdrop')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('');
+  await expect(page.getByRole('heading', { name: 'Community', exact: true })).toBeVisible();
+});
+
 test('mobile navigation exposes observed non-QBank destinations without reload', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/ucat/learn');
   const navigationCount = await page.evaluate(() => performance.getEntriesByType('navigation').length);
+  const initialTimeOrigin = await page.evaluate(() => performance.timeOrigin);
 
   await page.getByRole('button', { name: 'Open QBank navigation' }).click();
   const mobile = page.getByRole('navigation', { name: 'Mobile QBank navigation' });
-  for (const label of ['Home', 'Calendar', 'Chat with Mai', 'Live Teaching · Classes', 'Live Teaching · Workshop', 'Learn', 'Practice', 'Analytics · Performance', 'Analytics · Errors', 'Skill Trainers', 'Interviews · Free Trial', 'Community']) {
+  for (const label of ['Home', 'Calendar', 'Chat with Mai', 'Learn', 'Practice', 'Skill Trainers', 'Community']) {
     await expect(mobile.getByRole('link', { name: label, exact: true })).toBeVisible();
   }
-  await mobile.getByRole('link', { name: 'Analytics · Errors', exact: true }).click();
+  const openGroup = async (name: string) => {
+    const button = mobile.getByRole('button', { name, exact: true });
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    await button.click();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+  };
+  await openGroup('Analytics');
+  await expect(mobile.getByRole('link', { name: 'Performance', exact: true })).toHaveAttribute('href', '/ucat/analytics/performance');
+  await mobile.getByRole('link', { name: 'Errors', exact: true }).click();
+  await expect(mobile).toHaveCount(0);
+  await expect(page).toHaveURL('/ucat/analytics/error-log');
   await expect(page.getByRole('heading', { name: 'Errors', exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Open QBank navigation' }).click();
-  await page.getByRole('navigation', { name: 'Mobile QBank navigation' }).getByRole('link', { name: 'Live Teaching · Workshop', exact: true }).click();
+  await openGroup('Live Teaching');
+  await expect(mobile.getByRole('link', { name: 'Classes', exact: true })).toHaveAttribute('href', '/teaching/classes/bookings');
+  await mobile.getByRole('link', { name: "Dr. Ray's Workshop", exact: true }).click();
+  await expect(mobile).toHaveCount(0);
+  await expect(page).toHaveURL('/teaching/workshop/bookings');
   await expect(page.getByRole('heading', { name: "Dr. Ray's Workshop", exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Open QBank navigation' }).click();
-  await page.getByRole('navigation', { name: 'Mobile QBank navigation' }).getByRole('link', { name: 'Interviews · Free Trial', exact: true }).click();
+  await openGroup('Interviews');
+  const interviews = mobile.locator('a[href="/interviews"]');
+  await expect(interviews).toHaveAccessibleName('Home');
+  await interviews.click();
+  await expect(mobile).toHaveCount(0);
+  await expect(page).toHaveURL('/interviews');
   await expect(page.getByRole('heading', { name: 'Interviews', exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.locator('.interviews-nav-group > button.nav-static')).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('link', { name: 'Practice', exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Open QBank navigation' }).click();
-  await page.getByRole('navigation', { name: 'Mobile QBank navigation' }).getByRole('link', { name: 'Analytics · Performance', exact: true }).click();
+  await openGroup('Analytics');
+  await mobile.getByRole('link', { name: 'Performance', exact: true }).click();
+  await expect(mobile).toHaveCount(0);
+  await expect(page).toHaveURL('/ucat/analytics/performance');
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.getByRole('button', { name: 'Analytics', exact: true })).toHaveAttribute('aria-expanded', 'true');
   expect(await page.evaluate(() => performance.getEntriesByType('navigation').length)).toBe(navigationCount);
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(initialTimeOrigin);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
@@ -678,6 +1190,17 @@ test('Learn and Skill Trainers transition through the client router without docu
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/ucat/learn');
   const initialNavigationCount = await page.evaluate(() => performance.getEntriesByType('navigation').length);
+  const initialTimeOrigin = await page.evaluate(() => performance.timeOrigin);
+  const visit = async (width: number, destination: 'Learn' | 'Skill Trainers') => {
+    if (width <= 768) {
+      await page.getByRole('button', { name: 'Open QBank navigation' }).click();
+    }
+    const menu = width <= 768
+      ? page.getByRole('navigation', { name: 'Mobile QBank navigation' })
+      : page.getByRole('complementary', { name: 'Desktop navigation' });
+    await menu.getByRole('link', { name: destination, exact: true }).click();
+    if (width <= 768) await expect(menu).toHaveCount(0);
+  };
 
   for (const viewport of [
     { width: 1440, height: 900 },
@@ -687,13 +1210,14 @@ test('Learn and Skill Trainers transition through the client router without docu
   ]) {
     await page.setViewportSize(viewport);
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(viewport.width);
-    await page.evaluate(() => document.querySelector<HTMLAnchorElement>('a[href="/ucat/skill-trainers"]')?.click());
+    await visit(viewport.width, 'Skill Trainers');
     await expect(page).toHaveURL(/\/ucat\/skill-trainers$/);
     await expect(page.getByRole('heading', { name: 'Skill Trainers', exact: true })).toBeVisible();
-    await page.evaluate(() => document.querySelector<HTMLAnchorElement>('a[href="/ucat/learn"]')?.click());
+    await visit(viewport.width, 'Learn');
     await expect(page).toHaveURL(/\/ucat\/learn$/);
     await expect(page.getByRole('heading', { name: 'Learn', exact: true })).toBeVisible();
     await expect.poll(() => page.evaluate(() => performance.getEntriesByType('navigation').length)).toBe(initialNavigationCount);
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(initialTimeOrigin);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
   }

@@ -1,5 +1,24 @@
 import { defineConfig } from '@playwright/test';
 
+// E2E does not need a watch process or its IPC pipe. Playwright owns both
+// loopback processes and the global setup still checks both database identities.
+const isolatedServer = {
+  env: {
+    NODE_ENV: 'test',
+    GITHUB_PAGES: 'false',
+    VITE_STATIC_DEMO: 'false',
+    PORT: '4173',
+    MEDENTRY_DB_PATH: './data/e2e.sqlite',
+    MEDENTRY_IMPORTED_BANK_FILES: '',
+    MEDENTRY_TRUSTED_BUNDLE_DIGESTS: '',
+    MEDENTRY_TRUSTED_VALIDATION_DIGESTS: '',
+  },
+  reuseExistingServer: process.env.PW_REUSE_SERVER === '1',
+  timeout: 30_000,
+  stdout: 'pipe',
+  stderr: 'pipe',
+} as const;
+
 export default defineConfig({
   testDir: './tests/e2e',
   globalSetup: './tests/e2e/check-server.ts',
@@ -19,23 +38,8 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [{ name: 'desktop-chrome', use: { channel: 'chrome', viewport: { width: 1440, height: 900 } } }],
-  webServer: {
-    command: 'npm run dev',
-    env: {
-      NODE_ENV: 'test',
-      GITHUB_PAGES: 'false',
-      VITE_STATIC_DEMO: 'false',
-      PORT: '4173',
-      MEDENTRY_DB_PATH: './data/e2e.sqlite',
-      MEDENTRY_IMPORTED_BANK_FILES: '',
-      MEDENTRY_TRUSTED_BUNDLE_DIGESTS: '',
-      MEDENTRY_TRUSTED_VALIDATION_DIGESTS: '',
-    },
-    // Wait for the Vite proxy as well as the API before checking server identity.
-    url: 'http://127.0.0.1:5173/api/health',
-    reuseExistingServer: process.env.PW_REUSE_SERVER === '1',
-    timeout: 30_000,
-    stdout: 'pipe',
-    stderr: 'pipe',
-  },
+  webServer: [
+    { ...isolatedServer, command: 'node --import tsx server/index.ts', url: 'http://127.0.0.1:4173/api/health' },
+    { ...isolatedServer, command: 'vite --host 127.0.0.1 --strictPort', url: 'http://127.0.0.1:5173/api/health' },
+  ],
 });

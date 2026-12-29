@@ -4,7 +4,8 @@ import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ActivityType, Attempt, ResponseValue, Section } from '../src/types.js';
-import { assertValidQuestionResponse, updatedFlags } from './response-validation.js';
+import { assertValidQuestionResponse, practiceVisits, updatedFlags } from './response-validation.js';
+import { practiceClocks } from './practice-clock.js';
 import { historySummary } from './history.js';
 import { databaseIdentity, db, resetForTests } from './db.js';
 import { authorizeAttemptAsset, BANK_VERSION, definitions, isImportedSection, publicQuestion, QUESTION_SOURCE, questionById, questionIds, rehearsalQuestionIds, resolveImportedAsset, responseScore, scopeImportedAssets } from './question-source.js';
@@ -14,6 +15,11 @@ import { completePassageGroups, passageUnitQuestionCounts, reachablePassageQuest
 type Row = Record<string, any>;
 const sections: Section[] = ['VR', 'DM', 'QR', 'SJT'];
 const testForcedExpiryMutationCutoffs = new Map<string, number>();
+const clocks = practiceClocks();
+function practiceNow(row: Row) {
+  return row.activity_type === 'practice' && row.mode === 'timed' && row.status === 'active'
+    ? clocks.now(row.id) : Date.now();
+}
 const sectionNames: Record<Section, string> = { VR: 'Verbal Reasoning', DM: 'Decision Making', QR: 'Quantitative Reasoning', SJT: 'Situational Judgement' };
 const sectionDurations: Record<Section, number> = { VR: 180, DM: 180, QR: 180, SJT: 180 };
 const practiceTiming: Record<Section, { questions: number; seconds: number }> = {
@@ -163,6 +169,9 @@ function attemptFromRow(row: Row): Attempt {
     timingVersion: row.timing_version ?? null,
     elapsedSeconds: row.elapsed_seconds,
     currentIndex: row.current_index,
+    ...(row.activity_type === 'practice' && {
+      visitedIndexes: practiceVisits(parse(row.visited_indexes, []), flat.length, row.current_index),
+    }),
     currentSection: row.current_section,
     transitionPending: Boolean(row.transition_pending),
     questionIds: ids,
@@ -336,7 +345,9 @@ function createAttempt(input: StartInput) {
     deadline, active_started_at, timing_version, question_ids, responses, flags, locked_sections, review_meta
   ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, 1, ?, '{}', '[]', '[]', '{}')`)
     .run(id, input.activityType, label, definitionId, section, mode, BANK_VERSION, created, created, deadline, now.getTime(), JSON.stringify(ids));
-  return attemptFromRow(getRow(id)!);
+  const createdRow = getRow(id)!;
+  practiceNow(createdRow);
+  return attemptFromRow(createdRow);
 }
 
 const app = express();
@@ -392,6 +403,7 @@ if (process.env.NODE_ENV === 'test') {
   app.post('/api/test/reset', (_req, res) => {
     resetForTests();
     testForcedExpiryMutationCutoffs.clear();
+    clocks.clear();
     res.status(204).end();
   });
   app.post('/api/test/expire/:id', (req, res) => {
@@ -470,15 +482,19 @@ app.get('/api/attempts/:id', (req, res, next) => {
     if (!row) return res.status(404).json({ error: 'Attempt not found' });
     row = expireIfNeeded(row);
     assertCurrentBank(row);
-    res.json(attemptFromRow(row));
+    const attempt = attemptFromRow(row);
+    if (attempt.activityType === 'practice' && attempt.mode === 'timed' && attempt.status === 'active') {
+      return res.json({ ...attempt, practiceObservedAt: practiceNow(row) });
+    }
+    res.json(attempt);
   } catch (error) { next(error); }
 });
 
 app.patch('/api/attempts/:id', (req, res, next) => {
   try {
-    const receivedAt = Date.now();
     let row = getRow(req.params.id);
     if (!row) return res.status(404).json({ error: 'Attempt not found' });
+    const receivedAt = practiceNow(row);
     row = expireIfNeeded(row);
     assertCurrentBank(row);
     const reachedTimedPracticeBoundary = assertTimedPracticeMutationBoundary(row, req.body, receivedAt);
@@ -523,8 +539,11 @@ app.patch('/api/attempts/:id', (req, res, next) => {
     const elapsedSeconds = attempt.status === 'active' && attempt.mode === 'untimed' && Number.isFinite(req.body.elapsedSeconds)
       ? Math.max(attempt.elapsedSeconds, Number(req.body.elapsedSeconds)) : attempt.elapsedSeconds;
     const updated = new Date().toISOString();
-    db.prepare('UPDATE attempts SET responses=?, flags=?, current_index=?, elapsed_seconds=?, review_meta=?, updated_at=? WHERE id=?')
-      .run(JSON.stringify(responses), JSON.stringify(flags), currentIndex, elapsedSeconds, JSON.stringify(reviewMeta), updated, attempt.id);
+    const visits = attempt.activityType === 'practice' && attempt.status === 'active'
+      ? JSON.stringify(practiceVisits(attempt.visitedIndexes, activeQuestionIds.length, currentIndex))
+      : row.visited_indexes;
+    db.prepare('UPDATE attempts SET responses=?, flags=?, current_index=?, visited_indexes=?, elapsed_seconds=?, review_meta=?, updated_at=? WHERE id=?')
+      .run(JSON.stringify(responses), JSON.stringify(flags), currentIndex, visits, elapsedSeconds, JSON.stringify(reviewMeta), updated, attempt.id);
     res.json(attemptFromRow(getRow(attempt.id)!));
   } catch (error) { next(error); }
 });
@@ -537,7 +556,9 @@ app.post('/api/attempts/:id/submit', (req, res, next) => {
     if (row.activity_type === 'full' && row.current_section < sections.length - 1 && row.status !== 'submitted') {
       return res.status(409).json({ error: 'Complete each full-mock section before final submission' });
     }
-    res.json(finalize(row.id));
+    const result = finalize(row.id, new Date(practiceNow(row)).toISOString());
+    clocks.release(row.id);
+    res.json(result);
   } catch (error) { next(error); }
 });
 
@@ -549,10 +570,10 @@ app.post('/api/attempts/:id/switch-to-untimed', (req, res, next) => {
     if (row.activity_type !== 'practice' || row.status !== 'active' || row.mode !== 'timed') {
       throw new Error('Only an active timed Practice attempt can switch to untimed mode');
     }
-    if (!row.deadline || Number(row.deadline) > Date.now()) {
+    const switchedAt = practiceNow(row);
+    if (!row.deadline || Number(row.deadline) > switchedAt) {
       throw new Error('Timed mode can only be changed after time expires');
     }
-    const switchedAt = Date.now();
     const startedAt = activeStartFor(row);
     const elapsedSeconds = (Number(row.elapsed_seconds) || 0)
       + Math.max(1, Math.ceil(Math.max(0, switchedAt - startedAt) / 1000));
@@ -560,6 +581,7 @@ app.post('/api/attempts/:id/switch-to-untimed', (req, res, next) => {
     db.prepare(`UPDATE attempts SET mode='untimed', deadline=NULL, active_started_at=NULL,
       elapsed_seconds=?, updated_at=? WHERE id=? AND status='active' AND mode='timed'`)
       .run(elapsedSeconds, updatedAt, row.id);
+    clocks.release(row.id);
     res.json(attemptFromRow(getRow(row.id)!));
   } catch (error) { next(error); }
 });
@@ -626,6 +648,7 @@ app.delete('/api/attempts/:id', (req, res, next) => {
     if (!row) return res.status(404).json({ error: 'Attempt not found' });
     if (row.status === 'submitted') return res.status(409).json({ error: 'Completed attempts are immutable' });
     db.prepare('DELETE FROM attempts WHERE id=?').run(row.id);
+    clocks.release(row.id);
     res.status(204).end();
   } catch (error) { next(error); }
 });
