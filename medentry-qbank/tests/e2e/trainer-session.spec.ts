@@ -52,6 +52,10 @@ for (const id of trainerIds) {
     await expect(control('Level and timing')).toContainText('7');
     await control('Level and timing').click();
     await expect(page.getByRole('combobox', { name: 'Time allowance' })).toHaveValue('2');
+    await control('Close dialog').click();
+    await page.getByRole('main').getByRole('link', { name: 'Skill Trainers', exact: true }).click();
+    await expect(page.locator('.skill-trainer-card')).toHaveCount(8);
+    await expect(card).not.toContainText('Resume');
   });
 }
 

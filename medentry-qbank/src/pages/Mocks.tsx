@@ -224,7 +224,9 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   if (!data) return <Shell><div className={`page-card mocks-page ${kind}`}><h1>{title}</h1><BootstrapBoundary loading={loading} error={error} onRetry={() => { void refresh().catch(() => undefined); }} /></div></Shell>;
 
   const nextMock = fixtureDefinitions[0];
-  const nextAttempt = nextMock && activeFor(nextMock);
+  const pendingDefinition = restartCandidate
+    ? fixtureDefinitions.find(item => activeFor(item)?.id === restartCandidate) : undefined;
+  const pendingAttempt = pendingDefinition && activeFor(pendingDefinition);
   const performance = <PerformancePanel
     section={kind === 'subtest' ? section : undefined}
     attempts={data.attempts.filter(attempt => attempt.activityType === kind
@@ -272,7 +274,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
               }}>Rehearsal guide</button>}
           </div><div className="mock-actions">
             {completed && <><span className="score-label">{hasValidScore(completed.score, completed) ? `Raw score: ${completed.score.earned}/${completed.score.possible}` : 'Raw score unavailable'}</span><button onClick={() => navigate(`/results/${completed.id}`)} className="text-button green">REVIEW</button></>}
-            {active ? restartRequired ? <><span className="stale-attempt-note" role="status">Question bank updated · restart required</span><button className="button outline" disabled={Boolean(busy)} onClick={() => restart(definition, active.id)}>RESTART</button></> : <button className="button outline" disabled={Boolean(busy)} onClick={() => navigate(`/attempt/${active.id}`)}>CONTINUE</button> : definition.available ? <button className="button outline" disabled={Boolean(busy)} onClick={() => start(definition)}>{completed ? 'RETRY' : 'ATTEMPT'}</button> : <button className="button outline catalog-attempt" disabled aria-label={`${definition.label} unavailable until Phase 2`}>UNAVAILABLE</button>}
+            {active ? restartRequired ? <><span className="stale-attempt-note" role="status">Question bank updated · restart required</span><button className="button outline" disabled={Boolean(busy)} onClick={() => setRestartCandidate(active.id)}>RESTART</button></> : <button className="button outline" disabled={Boolean(busy)} onClick={() => navigate(`/attempt/${active.id}`)}>CONTINUE</button> : definition.available ? <button className="button outline" disabled={Boolean(busy)} onClick={() => start(definition)}>{completed ? 'RETRY' : 'ATTEMPT'}</button> : <button className="button outline catalog-attempt" disabled aria-label={`${definition.label} unavailable until Phase 2`}>UNAVAILABLE</button>}
           </div></div>;
         })}
         {!visibleDefinitions.length && <div className="mock-filter-empty" role="status">
@@ -284,15 +286,15 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
     </div>
     {kind === 'full' && <VuePracticeTests />}
     {instructionsOpen && <RehearsalGuide close={closeInstructions} />}
-    {nextMock && nextAttempt && nextAttempt.id === restartCandidate && isStale(nextAttempt) &&
+    {pendingDefinition && pendingAttempt && isStale(pendingAttempt) &&
       <ClearAttemptDialog title="Restart with the updated question bank?"
         confirmLabel="CLEAR & RESTART" error="" busy={Boolean(busy)}
         onCancel={() => setRestartCandidate('')}
         onConfirm={() => {
           setRestartCandidate('');
-          void restart(nextMock, nextAttempt.id);
+          void restart(pendingDefinition, pendingAttempt.id);
         }}>
-        This clears the unfinished {nextMock.label} and starts a new attempt. Completed results are not affected.
+        This clears the unfinished {pendingDefinition.label} and starts a new attempt. Completed results are not affected.
       </ClearAttemptDialog>}
   </div></Shell>;
 }

@@ -36,13 +36,15 @@ export function Rank({ history }: { history: Result[] }) {
 
 export function ResultsPanel({ history, result, retry }: { history: Result[]; result: Result; retry: () => void }) {
   const { correct, total, points, elapsedMs, explanation } = result;
+  const scanning = result.id === 'keyword-scanning';
+  const keypad = result.id === 'numeric-keypad';
   return <div className="tr-results tr-split">
     <div className="tr-left"><Evolution history={history} /><Rank history={history} /></div>
     <div className="tr-right">
       <Smile size={22} className="tr-good" />
       <h3>{correct / total >= 0.8 ? 'Well Done' : 'Keep Practising'}</h3>
-      <div><Check /><span>Accuracy<br />{correct} / {total} correct answers</span></div>
-      <div><Check /><span>Speed<br />{(elapsedMs / total / 1000).toFixed(1)} sec/{result.id === 'numeric-keypad' ? 'key' : 'question'}</span></div>
+      <div><Check /><span>{scanning ? 'Net matches' : 'Accuracy'}<br />{correct} / {total} {scanning ? 'after penalties' : keypad ? 'correct keys' : 'correct answers'}</span></div>
+      <div><Check /><span>Speed<br />{(elapsedMs / total / 1000).toFixed(1)} sec/{keypad ? 'key' : scanning ? 'match' : 'question'}</span></div>
       <div><Star /><span>Total Score<br /><strong className="tr-good">{points} points</strong></span></div>
       <button className="tr-outline" onClick={retry}>TRY AGAIN <Play size={14} /></button>
       <details><summary>How scoring works</summary>

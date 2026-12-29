@@ -39,7 +39,8 @@ for (const { width, height, touch } of [
     async function results(page: Page, correct: number, total: number) {
       const summary = page.locator('.tr-results');
       await expect(summary).toBeVisible();
-      await expect(summary).toContainText(`${correct} / ${total} correct answers`);
+      const label = page.url().includes('keyword-scanning') ? 'after penalties' : page.url().includes('numeric-keypad') ? 'correct keys' : 'correct answers';
+      await expect(summary).toContainText(`${correct} / ${total} ${label}`);
       await expect(summary.locator('.tr-evolution circle')).toHaveCount(1);
       const details = summary.locator('details');
       await activate(details.locator('summary'));
@@ -56,6 +57,24 @@ for (const { width, height, touch } of [
     test('Inference enforces two selections, handles deselection and grades all three prompts', async ({ page }) => {
       const board = await start(page, 'inference');
       const sentences = board.locator('.tr-inference .tr-verbal-piece');
+      // The centre of a wrapped inline element's bounding box can land on a
+      // different sentence. Tap a rendered line within the scrolling passage.
+      async function selectText(index: number) {
+        const sentence = sentences.nth(index);
+        const selected = await sentence.getAttribute('aria-pressed');
+        await sentence.scrollIntoViewIfNeeded();
+        const point = await sentence.evaluate(element => {
+          const pane = element.parentElement!.getBoundingClientRect();
+          const line = Array.from(element.getClientRects())
+            .filter(rect => rect.top >= Math.max(0, pane.top) && rect.bottom <= Math.min(innerHeight, pane.bottom))
+            .sort((a, b) => b.width - a.width)[0];
+          if (!line) throw new Error('No visible line in the passage');
+          return { x: line.left + line.width / 2, y: line.top + line.height / 2 };
+        });
+        if (touch) await page.touchscreen.tap(point.x, point.y);
+        else await page.mouse.click(point.x, point.y);
+        await expect(sentence).toHaveAttribute('aria-pressed', selected === 'true' ? 'false' : 'true');
+      }
       const prompts = new Set<string>();
       for (let index = 0; index < 3; index++) {
         await expect(board.locator('.tr-right .tr-verbal-muted')).toHaveText(`Question ${index + 1}/3`);
@@ -63,16 +82,16 @@ for (const { width, height, touch } of [
         const advance = board.getByRole('button', { name: index === 2 ? /^finish$/i : /^next$/i });
         await expect(advance).toBeDisabled();
         // The opening sentence introduces the topic. It never proves an inference.
-        if (touch) await activate(sentences.first());
+        if (touch) await selectText(0);
         else await sentences.first().press('Space');
         await expect(advance).toBeDisabled();
-        await activate(sentences.nth(1));
+        await selectText(1);
         await expect(sentences.nth(2)).toHaveAttribute('aria-disabled', 'true');
         await expect(advance).toBeEnabled();
         if (index === 0) {
-          await activate(sentences.nth(1));
+          await selectText(1);
           await expect(advance).toBeDisabled();
-          await activate(sentences.nth(2));
+          await selectText(2);
           await expect(board.locator('.tr-verbal-piece[aria-pressed="true"]')).toHaveCount(2);
         }
         await activate(advance);

@@ -3,7 +3,7 @@ import { catalogue, scoreRound, startRound, targetMs, timerValue } from '../../s
 import { trainerIds, type TrainerId } from '../../src/trainers/model.js';
 import {
   clockText, emptyStore, finishRound, loadProgress, parseStore, saveProgress, storeKey, trainerFromSlug,
-  type Pace, type TrainerStore,
+  type Pace, type Round, type TrainerStore,
 } from '../../src/trainers/progress.js';
 import { graphCount } from '../../src/trainers/quantitative.js';
 import { readingDurationMs } from '../../src/trainers/verbal.js';
@@ -88,6 +88,9 @@ describe('Trainer catalogue and clocks', () => {
       expect(timerValue(round).value).toBe(target);
       const measure = { ...round, elapsedMs: 9_000, data: { stepStart: '5000' } };
       expect(timerValue(measure).value).toBe(target - 4_000);
+      expect(timerValue({ ...measure, elapsedMs: 5000 + target + 3210 })).toEqual({
+        label: 'Additional Time', value: 3210, up: true,
+      });
       const checked = { ...measure, data: { ...measure.data, locked: '1', stepEnd: '8500' } };
       expect(timerValue({ ...checked, elapsedMs: 66_000 }).value).toBe(target - 3_500);
       expect(timerValue({ ...measure, elapsedMs: 66_000, data: { stepStart: '66000' } }).value).toBe(target);
@@ -159,6 +162,19 @@ describe('Trainer results and persistence', () => {
     expect(loadProgress(id).history).toEqual([]);
     expect(saveProgress(id, failed)).toEqual({ ...state, unavailable: false });
     expect(setItem).toHaveBeenCalledOnce();
+  });
+
+  it('restores only coherent clock checkpoints and rejects a forged pause on other trainers', () => {
+    const restore = (draft: Round) => parseStore(JSON.stringify({ history: [], draft }), draft.id).draft;
+    const graph = { ...roundFor('graph-table'), elapsedMs: 4000 };
+    const locked = { step: '2', locked: '1', stepStart: '1200.5', stepEnd: '4000' };
+    expect(restore({ ...graph, data: locked })).toMatchObject({ data: locked });
+    expect(restore({ ...graph, data: { stepStart: '4000', stepEnd: '', locked: '' } })).toBeDefined();
+    for (const invalid of [{ stepStart: '-1' }, { stepStart: 'Infinity' }, { stepStart: '4001' },
+      { stepEnd: '0' }, { stepEnd: '4500' }, { stepEnd: 'bad' }, { step: '1' }]) {
+      expect(restore({ ...graph, data: { ...locked, ...invalid } })).toBeUndefined();
+    }
+    expect(restore({ ...roundFor('syllogisms'), data: { locked: '1' } })).toBeUndefined();
   });
 
   it('records a single result per attempt, keeps the newest first, and does not mutate prior data', () => {

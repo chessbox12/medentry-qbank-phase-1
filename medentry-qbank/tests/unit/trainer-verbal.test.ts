@@ -108,6 +108,12 @@ describe('Inference Trainer', () => {
 });
 
 describe('Keyword Scanning Trainer', () => {
+  it('lengthens the same passage at each new target count', () => {
+    for (let seed = 0; seed < 40; seed++) {
+      const lengths = [1, 4, 7, 10].map(level => keywordRound(seed, level).words.length);
+      for (let i = 1; i < lengths.length; i++) expect(lengths[i]).toBeGreaterThan(lengths[i - 1] + 15);
+    }
+  });
   it('matches entire terms and their plurals, never overlaps targets or omits repeated occurrences', () => {
     const keywords = new Set<string>();
     for (let seed = 0; seed < 200; seed++) {

@@ -55,11 +55,12 @@ export function scoreRound(round: ScoringProps) {
 export function timerValue(round: Round) {
   const { id, limitMs, elapsedMs, data } = round;
   if (id === 'speed-reading') return { label: 'Time', value: elapsedMs - (limitMs - targetMs(id, round.level, round.pace)), up: true };
+  let remaining = limitMs - elapsedMs;
   if (id === 'graph-table') {
     const time = data.locked === '1' && Number.isFinite(Number(data.stepEnd)) ? Number(data.stepEnd) : elapsedMs;
     const diff = Math.max(0, time - (Number(data.stepStart) || 0));
-    return { label: 'Time', value: Math.max(0, targetMs(id, round.level, round.pace) - diff), up: false };
+    remaining = targetMs(id, round.level, round.pace) - diff;
   }
-  const overtime = elapsedMs > limitMs;
-  return { label: overtime ? 'Additional Time' : 'Time', value: Math.abs(elapsedMs - limitMs), up: overtime };
+  const overtime = remaining < 0;
+  return { label: overtime ? 'Additional Time' : 'Time', value: Math.abs(remaining), up: overtime };
 }

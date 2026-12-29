@@ -404,6 +404,44 @@ function matches(words: string[], label: string) {
 export function keywordRound(seed: number, level: number) {
   const random = randomSource(seed ^ 0x7f19);
   const { words, breaks, report } = readingRound(seed);
+  // Longer passages add related follow-up observations. Work out the targets
+  // afterwards so repeated terms anywhere in the new text count too.
+  const followUp: Record<string, string[]> = {
+    Tern: [
+      'The bird club has since asked early morning walkers to keep a record of the numbers on the wooden posts nearest to any birds they see.',
+      'At high tide some plots disappear completely. Observers now write down the time of the tide and the distance of each sighting from the road.',
+      'There was one unexpected benefit to the new signs. Visitors who usually arrived by bicycle began reporting a second nesting area beyond the last dune.',
+    ],
+    Bracken: [
+      'A second notebook reached the museum last winter. The name on its cover belongs to the apprentice who kept the sheets in their original sequence.',
+      'Several pages list the cost of paper alongside the hours spent at each machine. A pencil mark beside one entry appears to indicate a cancelled order.',
+      'The museum has invited a visiting printer to demonstrate the experiment. Visitors will try to place copies of the sheets in order without looking at the marks.',
+    ],
+    Harrowgate: [
+      'Before the second reading, an actor noticed that a curtain normally drawn across the rear of the stage had been left open during the exercise.',
+      'The director asked half the listeners to change seats while the company adjusted the curtain. A new seating plan was printed for the afternoon session.',
+      'An assistant then read the first list from the balcony. Several listeners recognised their earlier mistakes and laughed before they had time to write a single name.',
+    ],
+    Halden: [
+      'The historian has begun comparing the maps with records of repairs to the footbridge. One entry mentions a landing place used by residents during a flood.',
+      'A line of willows still stands on the far side of the river. Photographs taken from a boat show gravel at the base of the trees.',
+      'Next summer a group of residents will measure the depth of the channel at regular intervals. They hope to compare their observations with the earliest account.',
+    ],
+    Westmere: [
+      'Each packet now comes with a small card on which the borrower can record the date of planting and the size of the harvest.',
+      'One gardener suggested growing the striped bean beside a familiar variety. This would give the librarians a rough comparison between gardens in different parts of the valley.',
+      'The first interviews of the new season are due in spring. Members who have moved away can still send their records to the library by post.',
+    ],
+    Ellery: [
+      'At the first performance several former workers stood outside the shipyard gates. One kept time by tapping the old lunch signal on a metal railing.',
+      'The musician recorded the bells from a boat in the harbour. A faint echo of the final note can be heard just before the next phrase begins.',
+      'The town now keeps copies of both versions in the tower. Beside them hangs a list of the special occasions on which the second tune is played.',
+    ],
+  };
+  for (const paragraph of followUp[report.location].slice(0, Math.floor((level - 1) / 3))) {
+    breaks.push(words.length);
+    words.push(...paragraph.split(' '));
+  }
   const normalised = words.map(word => word.toLowerCase().replace(/[^a-z]/g, ''));
   const terms = random.shuffle(report.terms);
   const phrases = random.shuffle(report.phrases);

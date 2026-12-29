@@ -1654,6 +1654,13 @@ test('stale rehearsal attempts restart safely while completed results remain rev
     });
     const restart = rehearsal.getByRole('button', { name: 'RESTART' });
     await restart.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+    const confirmation = page.getByRole('dialog', { name: 'Restart with the updated question bank?' });
+    await expect(confirmation).toContainText(stale.label);
+    await confirmation.getByRole('button', { name: 'CANCEL' }).click();
+    expect(staleDeletes).toBe(0);
+    expect(replacementStarts).toBe(0);
+    await restart.click();
+    await confirmation.getByRole('button', { name: 'CLEAR & RESTART' }).evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
     await expect(page).toHaveURL(/\/attempt\//);
     expect(staleDeletes).toBe(1);
     expect(replacementStarts).toBe(1);
@@ -1704,6 +1711,7 @@ test('a failed stale replacement removes the dead identity and leaves a recovera
   await page.goto('/ucat/qbank/subtest-mocks');
   const rehearsal = page.locator('.mock-row.rehearsal');
   await rehearsal.getByRole('button', { name: 'RESTART' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'CLEAR & RESTART' }).click();
   await expect(page.getByRole('alert')).toHaveText('Temporary replacement failure');
   await expect(rehearsal).not.toContainText('restart required');
   await expect(rehearsal.getByRole('button', { name: 'RESTART' })).toHaveCount(0);

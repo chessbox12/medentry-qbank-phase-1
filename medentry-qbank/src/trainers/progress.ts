@@ -17,11 +17,23 @@ export const storeKey = (id: TrainerId) => 'ucat.trainer.v1.' + id;
 
 const validLevel = (n: number) => Number.isInteger(n) && n >= 1 && n <= 10;
 const validTime = (n: number) => Number.isFinite(n) && n >= 0 && n < 8.64e15;
+function validStepTimes(r: Round) {
+  const { stepStart, stepEnd, locked, step } = r.data;
+  if (r.id !== 'graph-table') return locked === undefined;
+  const start = Number(stepStart ?? 0);
+  if (!validTime(start) || start > r.elapsedMs) return false;
+  if (locked === '1') {
+    const end = Number(stepEnd);
+    return step === '2' && !!stepEnd && validTime(end) && end >= start && end <= r.elapsedMs;
+  }
+  return !locked && !stepEnd;
+}
 function validRound(r: Round, id: TrainerId) {
   return r && r.id === id && Number.isSafeInteger(r.seed) && validLevel(r.level) && [1, 1.5, 2].includes(r.pace)
     && validTime(r.started) && validTime(r.elapsedMs) && validTime(r.limitMs) && r.limitMs > 0
     && r.data && typeof r.data === 'object' && !Array.isArray(r.data)
     && Object.values(r.data).every(s => typeof s === 'string')
+    && validStepTimes(r)
     && ['index', 'position'].every(k => r.data[k] === undefined || /^(?:\d|10)$/.test(r.data[k]));
 }
 
