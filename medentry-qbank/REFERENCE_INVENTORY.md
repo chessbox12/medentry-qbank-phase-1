@@ -4,6 +4,14 @@ Updated: 29 Dec 2026
 
 This file is the persistent index of observed reference states, local routes, interaction evidence and unverified areas. The authorised MedEntry website is the source of truth. A local automated test proves implementation behaviour only; it does not by itself prove visual or behavioural parity.
 
+## Mock listings at 1280 × 720 on 29 Dec 2026
+
+The desktop rail was 256px and the header 56px. Both headings started at (312,112), 24px with a 32px line height. Subtest content started at (538,168), width 686px. The metric buttons began at (862,216) with 38px height. The tab list began at y647 and the first 106px card at y701. Attempted displayed a score, Retry and Review. Continue was empty. Full Mocks used 912px of content width, metrics at y188, section tabs at y242, a 320px chart and 576px launch panel at y300 with a 16px gap. The filter tabs began at y669.
+
+The four VUE rows each linked to their own UCAT practice test. Enter Results on A opened a centred 762px dialog with 60px padding, four 50px inputs and Cancel and Save Results. The observed bounds were 0–44 VR, 0–35 DM, 0–36 QR and 0–69 SJT. Cancel returned to the listing. Live save, account synchronisation, chart updates after entry and external attempts were not exercised. The replica stores these scores locally.
+
+All four subtest catalogues were inspected. The reference uses SJ for the public Situational Judgement label. Completed papers follow unattempted ones. The local catalogue has no official completions, so it starts at paper 1. With no completed QR or SJ papers the single empty panel at (538,278) measures 686 × 360. The first launch button is 278 × 50 and the tabs start at y654. Changing the metric leaves the empty prompt in place. The local launch explicitly identifies the rehearsal.
+
 ## Practice at 698 × 789 on 29 Dec 2026
 
 Measured in CSS pixels on the signed-in site. The Practice heading starts at (16, 72) with a 666 × 64 box and 24px type. The Subtest heading is at (40, 206) with 20px type and the introduction at (40, 250) with 16px type. In VR All, Timed and Untimed start at (40, 338) and (133, 338), measuring 93 × 50 and 114 × 50. The untimed Start Practice button sits at (40, 670), measures 194 × 48 and uses 12px type on #f2473a.

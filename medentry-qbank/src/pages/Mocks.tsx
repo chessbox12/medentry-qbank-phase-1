@@ -1,40 +1,34 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Info } from 'lucide-react';
+import { ArrowRight, ChartNoAxesColumnIncreasing, Info } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { Shell, SectionIcon, sectionNames } from '../components/Shell';
+import { VuePracticeTests } from '../components/VuePracticeTests';
 import { useAppState } from '../context';
 import { hasValidScore } from '../scoreIntegrity';
-import type { Definition, Section } from '../types';
+import type { Definition, HistoryItem, Section } from '../types';
 
-const subtestTotals: Record<Section, number> = { VR: 10, DM: 6, QR: 9, SJT: 6 };
-const vrReferences = ['#V16', '#V15', '#V94', '#V03', '#V78', '#V09', '#V44', '#V72', '#V06', '#V10'];
+const subtestReferences: Record<Section, string[]> = {
+  VR: ['V16', 'V15', 'V94', 'V03', 'V78', 'V09', 'V44', 'V72', 'V06', 'V10'],
+  DM: ['D81', 'D42', 'D85', 'D12', 'D55', 'D08'],
+  QR: ['Q77', 'Q59', 'Q27', 'Q76', 'Q21', 'Q09', 'Q46', 'Q18', 'Q69'],
+  SJT: ['S05', 'S43', 'S77', 'S09', 'S29', 'S01'],
+};
 const fullReferences = ['#E15', '#E83', '#E67', '#E36', '#E80', '#E31', '#E72', '#E85', '#E42', '#E45', '#E20', '#E95', '#E63', '#E05', '#E99', '#E47', '#E19', '#E53', '#E01', '#E07', '#E50', '#E86', '#E87', '#E91', '#E90'];
 
 function catalogDefinitions(kind: 'subtest' | 'full', section: Section): Definition[] {
   if (kind === 'subtest') {
-    const laterMocks = Array.from({ length: subtestTotals[section] - 1 }, (_, index) => ({
-      id: `catalog-${section}-${index + 2}`,
+    return subtestReferences[section].map((reference, index) => ({
+      id: `catalog-${section}-${index + 1}`,
       type: 'subtest' as const,
       section,
-      label: `${section} Subtest Mock ${index + 2}`,
-      reference: section === 'VR' ? vrReferences[index + 1] : '#—',
+      label: `${section === 'SJT' ? 'SJ' : section} Subtest Mock ${index + 1}`,
+      reference: '#' + reference,
       description: 'Official mock shell; question definition arrives with the Phase 2 bank import.',
       durationSeconds: 0,
       available: false,
       rehearsal: false,
     }));
-    return [...laterMocks, {
-      id: `catalog-${section}-1`,
-      type: 'subtest' as const,
-      section,
-      label: `${section} Subtest Mock 1`,
-      reference: section === 'VR' ? vrReferences[0] : '#—',
-      description: 'Official mock shell; question definition arrives with the Phase 2 bank import.',
-      durationSeconds: 0,
-      available: false,
-      rehearsal: false,
-    }];
   }
   return [
     { id: 'catalog-full-diagnostic', type: 'full' as const, label: 'Full Diagnostic Mock', reference: '#FD01', description: 'Official mock shell.', durationSeconds: 0, available: false, rehearsal: false },
@@ -164,7 +158,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   };
   const visibleDefinitions = definitions.filter(show);
   const officialDefinitionIds = new Set(data?.definitions.filter((definition) => !definition.rehearsal).map((definition) => definition.id) ?? []);
-  const completedSubtestCount = (value: Section) => Math.min(subtestTotals[value], new Set(data?.attempts
+  const completedSubtestCount = (value: Section) => Math.min(subtestReferences[value].length, new Set(data?.attempts
     .filter((attempt) => attempt.activityType === 'subtest' && attempt.section === value && attempt.status === 'submitted' && attempt.definitionId && officialDefinitionIds.has(attempt.definitionId))
     .map((attempt) => attempt.definitionId) ?? []).size);
   const changeSection = (value: Section) => {
@@ -176,7 +170,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
     setSection(value);
     setActionError('');
   };
-  const launchNextFullMock = () => {
+  const launchNextMock = () => {
     const definition = fixtureDefinitions[0];
     if (!definition) return;
     const active = activeFor(definition);
@@ -188,15 +182,28 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   const title = kind === 'subtest' ? 'Subtest Mocks' : 'Full Mocks';
   if (!data) return <Shell><div className={`page-card mocks-page ${kind}`}><h1>{title}</h1><BootstrapBoundary loading={loading} error={error} onRetry={() => { void refresh().catch(() => undefined); }} /></div></Shell>;
 
+  const nextMock = fixtureDefinitions[0];
+  const performance = <PerformancePanel
+    section={kind === 'subtest' ? section : undefined}
+    attempts={data.attempts.filter(attempt => attempt.activityType === kind
+      && attempt.status === 'submitted'
+      && (kind === 'full' || section === attempt.section)
+      && fixtureDefinitions.some(definition => definition.id === attempt.definitionId))}
+    nextMock={nextMock}
+    firstMock={kind === 'subtest' && Boolean(nextMock) && !activeFor(nextMock) && !completedFor(nextMock)}
+    busy={Boolean(busy)}
+    launch={launchNextMock}
+  />;
+
   return <Shell><div className={`page-card mocks-page ${kind}`}>
     <h1>{title}</h1>
     {actionError && <p className="error-text" role="alert">{actionError}</p>}
     {kind === 'subtest' ? <div className="mocks-layout">
-      <aside className="mock-section-rail" aria-label="Subtest mock sections">{(['VR', 'DM', 'QR', 'SJT'] as Section[]).map((value) => <button key={value} className={section === value ? 'selected' : ''} aria-pressed={section === value} onClick={() => changeSection(value)}><SectionIcon section={value} size={17} /><span>{sectionNames[value]}<small>{completedSubtestCount(value)}/{subtestTotals[value]}</small></span></button>)}</aside>
-      <div className="mock-main"><h2>{sectionNames[section]}</h2><PerformancePanel sectionLabel={sectionNames[section]} /></div>
+      <aside className="mock-section-rail" aria-label="Subtest mock sections">{(['VR', 'DM', 'QR', 'SJT'] as Section[]).map((value) => <button key={value} className={section === value ? 'selected' : ''} aria-pressed={section === value} onClick={() => changeSection(value)}><SectionIcon section={value} size={14} /><span>{sectionNames[value]}<small>{completedSubtestCount(value)}/{subtestReferences[value].length}</small></span></button>)}</aside>
+      <div className="mock-main"><h2>{sectionNames[section]}</h2>{performance}</div>
     </div> : <>
-      <button ref={instructionsTriggerRef} className="how-link" onClick={() => setInstructionsOpen(true)}><Info size={14} />How to use mocks</button><PerformancePanel full />
-      <div className="launch-panel"><span className="launch-icon"><ArrowRight /></span><span className="rehearsal-kicker">ISOLATED PHASE 1 REHEARSAL</span><strong>Ready for more?</strong><button className="button primary" disabled={!fixtureDefinitions.length || Boolean(busy)} onClick={launchNextFullMock}>LAUNCH NEXT MOCK (P1FD)</button></div>
+      <button ref={instructionsTriggerRef} className="how-link" onClick={() => setInstructionsOpen(true)}><Info size={14} />How to use mocks</button>
+      {performance}
     </>}
     <div className={kind === 'subtest' ? 'mock-list offset' : 'mock-list'}>
       <div className="filter-tabs" role="group" aria-label="Mock filter">{(['all', 'continue', 'attempted', 'unattempted'] as const).map((value) => <button key={value} aria-pressed={filter === value} className={filter === value ? 'selected' : ''} onClick={() => { setFilter(value); setActionError(''); }}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div>
@@ -209,12 +216,9 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
           {active ? restartRequired ? <><span className="stale-attempt-note" role="status">Question bank updated · restart required</span><button className="button outline" disabled={Boolean(busy)} onClick={() => restart(definition, active.id)}>RESTART</button></> : <button className="button outline" disabled={Boolean(busy)} onClick={() => navigate(`/attempt/${active.id}`)}>CONTINUE</button> : definition.available ? <button className="button outline" disabled={Boolean(busy)} onClick={() => start(definition)}>{completed ? 'RETRY' : 'ATTEMPT'}</button> : <button className="button outline catalog-attempt" disabled aria-label={`${definition.label} unavailable until Phase 2`}>UNAVAILABLE</button>}
         </div></div>;
       })}
-      {!visibleDefinitions.length && <div className="mock-filter-empty" role="status"><strong>No {filter} mocks</strong><span>Choose another filter to see available catalogue and rehearsal entries.</span></div>}
+      {!visibleDefinitions.length && <div className="mock-filter-empty" role="status"><strong>No {kind === 'subtest' ? 'subtest' : 'exam'} mocks found</strong><span>There are no items here yet. Try another tab or come back later.</span></div>}
     </div>
-    {kind === 'full' && <section className="vue-practice" aria-labelledby="vue-practice-title">
-      <h2 id="vue-practice-title">Official VUE Practice Tests</h2>
-      {['A', 'B', 'C', 'D'].map((label) => <div className="vue-row" key={label}><span>Practice Test {label}</span><span className="vue-status">PHASE 2 · UNAVAILABLE</span><div className="vue-actions"><button className="button primary" disabled title="Available after the verified Phase 2 definition is imported">ATTEMPT</button><button className="button outline" disabled title="No official result has been imported">ENTER RESULTS</button></div></div>)}
-    </section>}
+    {kind === 'full' && <VuePracticeTests />}
     {instructionsOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="How to use mocks" tabIndex={-1} onKeyDown={(event) => {
       if (event.key === 'Escape') { event.preventDefault(); closeInstructions(); }
       if (event.key === 'Tab') { event.preventDefault(); instructionsCloseRef.current?.focus(); }
@@ -227,14 +231,68 @@ function BootstrapBoundary({ loading, error, onRetry }: { loading: boolean; erro
   return <div className="mock-bootstrap-state" role="status">Loading QBank data…</div>;
 }
 
-function PerformancePanel({ full = false, sectionLabel = 'Overall' }: { full?: boolean; sectionLabel?: string }) {
-  const metrics = ['Scaled Score', 'Percentile', 'Raw Score'] as const;
-  const scopes = ['Overall', 'Verbal Reasoning', 'Decision Making', 'Quantitative Reasoning', 'Situational Judgement'] as const;
+const metrics = ['Scaled Score', 'Percentile', 'Raw Score'] as const;
+const scopes = ['Overall', 'VR', 'DM', 'QR', 'SJT'] as const;
+
+function PerformancePanel({ section, attempts, nextMock, firstMock, busy, launch }: {
+  section?: Section;
+  attempts: HistoryItem[];
+  nextMock?: Definition;
+  firstMock: boolean;
+  busy: boolean;
+  launch: () => void;
+}) {
   const [metric, setMetric] = useState<(typeof metrics)[number]>('Scaled Score');
   const [scope, setScope] = useState<(typeof scopes)[number]>('Overall');
-  const chartLabel = full ? `${scope} ${metric} performance chart` : `${sectionLabel} performance chart`;
-  const unavailableCopy = full
-    ? `${scope} ${metric} data is unavailable in this isolated Phase 1 build.`
-    : `${sectionLabel} performance data is unavailable in this isolated Phase 1 build.`;
-  return <div className={`performance-panel ${full ? 'full' : ''}`}><div className="performance-heading"><strong>Performance Over Time</strong>{full ? <div className="segmented" role="group" aria-label="Performance metric">{metrics.map((value) => <button key={value} aria-pressed={metric === value} className={metric === value ? 'selected' : ''} onClick={() => setMetric(value)}>{value}</button>)}</div> : <div className="chart-skeleton-tabs" aria-hidden="true"><i /><i /><i /></div>}</div>{full && <div className="performance-subtabs" role="group" aria-label="Performance section">{scopes.map((value) => <button key={value} aria-pressed={scope === value} className={scope === value ? 'selected' : ''} onClick={() => setScope(value)}>{value}</button>)}</div>}<div className="chart-placeholder chart-unavailable" role="img" aria-label={chartLabel}><span>{unavailableCopy}</span></div></div>;
+  const activeScope = section ?? scope;
+  const label = activeScope === 'Overall' ? activeScope : sectionNames[activeScope];
+  const chartLabel = `${label} ${metric} performance chart`;
+  const points = metric !== 'Raw Score' ? [] : attempts.flatMap(attempt => {
+    const submitted = Date.parse(attempt.submittedAt ?? '');
+    if (!Number.isFinite(submitted) || !hasValidScore(attempt.score, attempt)) return [];
+    const score = activeScope === 'Overall' ? attempt.score : attempt.score.bySection[activeScope];
+    return score ? [{ id: attempt.id, submitted, earned: score.earned, possible: score.possible }] : [];
+  }).sort((a, b) => a.submitted - b.submitted);
+
+  return <div className={`performance-panel ${section ? 'subtest' : 'full'}`}>
+    <div className="performance-heading">
+      <strong>Performance Over Time</strong>
+      <div className="segmented" role="group" aria-label="Performance metric">
+        {metrics.map(value => <button key={value} aria-pressed={metric === value} className={metric === value ? 'selected' : ''} onClick={() => setMetric(value)}>{value}</button>)}
+      </div>
+    </div>
+    {!section && <div className="performance-subtabs" role="group" aria-label="Performance section">
+      {scopes.map(value => <button key={value} aria-pressed={scope === value} className={scope === value ? 'selected' : ''} onClick={() => setScope(value)}>{value === 'Overall' ? value : sectionNames[value]}</button>)}
+    </div>}
+    {firstMock && nextMock ? <div className="first-mock-panel">
+      <ChartNoAxesColumnIncreasing size={44} strokeWidth={1.6} aria-hidden="true" />
+      <h3>No Mocks Completed Yet</h3>
+      <p>Complete your first mock exam to start tracking your performance over time</p>
+      <button className="button primary" disabled={busy} onClick={launch}>Launch Your First Mock ({nextMock.reference.slice(1)})</button>
+      <span className="rehearsal-kicker">ISOLATED PHASE 1 REHEARSAL</span>
+    </div> : <div className="mock-performance-grid">
+      {points.length ? <div className="mock-score-chart" role="group" aria-label={chartLabel}>
+        <strong>Raw Score</strong>
+        <div className="mock-bars">
+          {points.map(({ id, submitted, earned, possible }) => {
+            const date = new Date(submitted).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+            const score = `${Number(earned.toFixed(2))}/${possible}`;
+            return <div className="mock-bar" key={id} role="img" aria-label={`${date} · ${score}`}>
+              <span>{score}</span><i style={{ height: `${100 * earned / possible}%` }} /><span>{date}</span>
+            </div>;
+          })}
+        </div>
+      </div> : <div className="chart-unavailable" role="img" aria-label={chartLabel}>
+        <span>{metric === 'Raw Score' ? `No completed ${label} rehearsal scores available.` : `${label} ${metric} data is unavailable in this isolated Phase 1 build.`}</span>
+      </div>}
+      <div className="launch-panel">
+        <span className="launch-icon"><ArrowRight /></span>
+        <strong>Ready for more?</strong>
+        {nextMock ? <>
+          <button className="button primary" disabled={busy} onClick={launch}>LAUNCH NEXT MOCK ({nextMock.reference.replace(/^#/, '')})</button>
+          <span className="rehearsal-kicker">ISOLATED PHASE 1 REHEARSAL</span>
+        </> : <span>No rehearsal is available for this selection.</span>}
+      </div>
+    </div>}
+  </div>;
 }

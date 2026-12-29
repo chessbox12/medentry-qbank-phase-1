@@ -1,0 +1,46 @@
+.vue-practice { margin-top: 28px; min-width: 0; }
+.vue-practice > h2 { margin: 0 0 16px; font-size: 20px; line-height: 28px; font-weight: 600; }
+.vue-practice .vue-row {
+  display: flex; flex-flow: row wrap; align-items: center; justify-content: space-between; gap: 16px;
+  border: 1px solid #e0e0e0; background: #fafafa; padding: 24px; border-radius: 6px;
+}
+.vue-practice .vue-info { display: flex; gap: 12px; align-items: center; min-width: 0; flex: 1 1 210px; }
+.vue-practice .vue-mark {
+  background: #b73843; width: 40px; height: 40px; flex: none; border-radius: 3px;
+  display: grid; place-items: center; color: white; font-weight: 700; font-size: 12px;
+}
+.vue-practice .vue-info h3 { font-weight: 500; font-size: 16px; line-height: 24px; margin: 0; }
+.vue-practice .vue-info p { color: #494949; font-size: 13px; line-height: 20px; margin: 4px 0 0; }
+.vue-practice .vue-actions { display: flex; justify-content: flex-end; gap: 16px; flex-wrap: wrap; }
+.vue-practice .vue-actions :is(button, a) {
+  display: inline-flex; align-items: center; justify-content: center; padding: 16px; min-height: 50px;
+  border: 1px solid #f2473a; border-radius: 6px; letter-spacing: 1px; font-size: 12px; line-height: 16px;
+  text-transform: uppercase; font-weight: 600; text-decoration: none; color: #202020; background: white;
+  cursor: pointer; transition: background-color 150ms;
+}
+.vue-practice .vue-actions .vue-primary { background: #f2473a; color: white; }
+.vue-practice .vue-actions :is(button, a):hover { background: #fff2f1; }
+.vue-practice .vue-actions .vue-primary:hover { background: #da362b; }
+.vue-practice .vue-dialog {
+  position: fixed; width: min(762px, calc(100% - 32px)); max-width: none; max-height: calc(100dvh - 32px);
+  padding: clamp(16px, 5vw, 60px); margin: auto; border-radius: 6px; background: white; color: #202020;
+  border: 0; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box;
+}
+.vue-dialog::backdrop { background: rgb(73 73 73 / 80%); }
+.vue-dialog form { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); }
+.vue-practice .vue-dialog h2 { font-size: 24px; font-weight: 600; line-height: 24px; margin: 0; }
+.vue-dialog label { display: grid; gap: 4px; line-height: 20px; font-size: 14px; min-width: 0; }
+.vue-dialog input {
+  box-sizing: border-box; width: 100%; min-width: 0; border: 1px solid #a0a0a0; padding: 12px 16px;
+  height: 50px; border-radius: 6px; font-size: 16px;
+}
+.vue-practice .vue-dialog .vue-actions { gap: 12px; }
+.vue-dialog [role="alert"] { color: #b02319; }
+@media (max-width: 540px) {
+  .vue-practice .vue-row { padding: 16px; }
+  .vue-practice .vue-actions { width: 100%; gap: 8px; }
+  .vue-practice .vue-actions :is(a,button) { flex: 1 1 auto; padding: 12px 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vue-practice .vue-actions :is(button, a) { transition: none; }
+}

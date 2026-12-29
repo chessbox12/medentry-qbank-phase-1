@@ -1,6 +1,13 @@
 # Latest verification results
 
 Date: 29 Dec 2026
+
+## Integration after 22465e4
+
+TypeScript, ESLint and a separate production build passed. The regression command reached 114 passing tests out of 121. All 107 product tests passed. The seven failures are macOS supervisor checks under local sandbox restrictions. Playwright discovered 144 server tests and 3 static tests. The local server failed at the tsx IPC listener and all three existing comparison images are stale.
+
+GitHub Actions run 52457811598 timed out waiting for a hosted Mac. Browser and product checks now run on Linux independently of the Mac supervisor job. Check the run attached to the next commit before marking any browser or visual item verified.
+
 ## Follow-up on qbank-integration after 7c726ba
 
 The full regression stopped at the unit stage. TypeScript and ESLint passed. Of 114 tests, 107 passed and seven supervisor tests failed under macOS restrictions on nested sandboxing and process inspection. The lifecycle test now creates six synthetic manifests in an isolated test project. It no longer enumerates an operator's private import directory.

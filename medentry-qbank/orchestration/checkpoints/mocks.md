@@ -1,6 +1,15 @@
 # Mocks and History worker checkpoint
 
-Updated: 27 Dec 2026 — autonomous cycle 1 timed out before final report
+Updated: 29 Dec 2026
+
+## Catalogue follow-up
+
+- Applied the signed-in 1280 × 720 reference measurements to both catalogues. Replaced overlapping launch and chart layers with a responsive grid. Filter spacing, title, metric controls and empty states use the observed values.
+- Subtest Mocks now has working metric buttons and a launch action for the selected isolated rehearsal. Both catalogues chart valid submitted raw scores in time order. Scaled scores and percentiles require an official provider and remain unavailable.
+- Full Mocks renders the four official VUE links and the local Enter Results component below every filter. No official attempt was started.
+- Focused ESLint, TypeScript and diff checks passed. Playwright discovered 21 workflows in `tests/e2e/mocks.spec.ts`. The integrator still needs to run Chrome and confirm the measured geometry, dynamic resize and chart interactions. Official mock questions, score services and transitions remain unverified.
+
+## Earlier work on 27 Dec 2026
 
 ## Owned changes present
 

@@ -4,6 +4,17 @@
   "statusValues": ["open", "in_progress", "blocked", "verified"],
   "items": [
     {
+      "id": "P1-MOCK-004",
+      "priority": "P1",
+      "area": "Full Mocks",
+      "title": "Verify VUE results entry, persistence and responsive layout",
+      "status": "in_progress",
+      "owner": "mocks",
+      "evidence": ["REFERENCE_INVENTORY.md", "tests/e2e/vue-practice.spec.ts"],
+      "remainingEvidence": "Verify the browser workflow, obtain authorised evidence for mobile and saved state, and determine whether account synchronisation is required.",
+      "acceptance": "Per-paper results validate, survive reload and match the observed desktop and mobile states."
+    },
+    {
       "id": "P1-VIS-002",
       "priority": "P1",
       "area": "integration",

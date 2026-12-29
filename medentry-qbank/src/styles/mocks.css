@@ -39,7 +39,7 @@
   overflow-wrap: anywhere;
 }
 
-.mock-row.rehearsal {
+.mocks-page .mock-row.rehearsal {
   border-color: #f2473a;
   background: #fffafa;
 }
@@ -49,7 +49,6 @@
 }
 
 .rehearsal-badge,
-.vue-status,
 .rehearsal-kicker {
   color: #a7372f;
   font-size: 10px;
@@ -66,7 +65,9 @@
 }
 
 .rehearsal-kicker {
-  margin-bottom: -9px;
+  position: absolute;
+  bottom: 16px;
+  max-width: 100%;
 }
 
 .mock-actions .catalog-attempt:disabled {
@@ -94,12 +95,6 @@
   font-size: 16px;
 }
 
-.vue-status {
-  margin-left: auto;
-  color: #777;
-  white-space: nowrap;
-}
-
 .mock-instructions > .rehearsal-badge {
   display: inline-flex;
   margin-bottom: 14px;
@@ -121,64 +116,136 @@
   text-align: right;
 }
 
-/* Cohort performance data is not present in the isolated build. Keep the
-   observed chart footprint while removing the legacy fabricated numeric axis. */
-.performance-panel .chart-unavailable {
+/* The chart and launch surface are separate columns on the reference site. */
+.mocks-page { padding-top: 24px; color: #202020; }
+.mocks-page h1 { margin-bottom: 24px; }
+.mocks-page.full h1 { margin-bottom: 0; }
+.mocks-page .how-link { padding: 0; align-items: center; margin: 0 0 24px; }
+.mock-main h2 { line-height: 24px; }
+.mock-section-rail button { align-items: flex-start; padding-block: 12px; gap: 22px; color: #494949; }
+.mock-section-rail button.selected { color: #202020; }
+.mock-section-rail svg { margin-top: 5px; flex: none; }
+.mock-section-rail small { font-size: 14px; }
+.mock-list .filter-tabs { margin-top: 16px; gap: 8px; border-color: #e5e7eb; }
+.mock-list .filter-tabs button {
+  padding: 8px 12px;
+  border-bottom: 1px solid transparent;
+  color: #494949;
+}
+.mock-list .filter-tabs button.selected { color: #000; border-bottom-color: var(--red); }
+.mocks-page .mock-row { padding: 24px; border-color: #e0e0e0; }
+.mocks-page.full .mock-row.official { min-height: 102px; border-color: #e5e7eb; }
+.mock-row > div:first-child { gap: 8px; }
+.mock-row strong { font-weight: 600; line-height: 24px; }
+.mock-row .mock-reference { font-size: 16px; line-height: 24px; gap: 8px; }
+.mock-actions { flex-wrap: wrap; justify-content: flex-end; }
+.performance-panel { container-type: inline-size; }
+.performance-panel.full { margin-bottom: 0; }
+.performance-heading strong { font-size: 16px; font-weight: 600; line-height: 24px; }
+.performance-heading .segmented button {
+  min-width: 0;
+  flex: none;
+  padding: 8px 0;
+  color: #494949;
+  border-color: #a0a0a0;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color .15s, background-color .15s, border-color .15s;
+}
+.performance-heading .segmented button:first-child { margin-left: 0; width: 132px; }
+.performance-heading .segmented button:nth-child(2) { width: 114px; }
+.performance-heading .segmented button:last-child { width: 118px; }
+.performance-heading .segmented button.selected { color: #dc2626; border-color: #dc2626; }
+.performance-subtabs {
+  margin-top: 16px;
+  padding-top: 0;
+  gap: 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.performance-subtabs button {
+  white-space: nowrap;
+  color: #494949;
+  padding: 8px 0 4px;
+}
+.performance-subtabs button.selected { color: #202020; }
+.first-mock-panel {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  min-height: 360px;
+  margin-top: 24px;
+  padding: 32px 16px;
+  border: 1px solid #eee;
+  border-radius: 8px;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 5%);
+}
+.first-mock-panel > svg { color: #9ca3af; }
+.first-mock-panel h3 { margin: 24px 0 8px; font: inherit; font-size: 18px; font-weight: 600; line-height: 28px; }
+.first-mock-panel p { max-width: 350px; margin: 0 0 24px; font-size: 14px; line-height: 20px; color: #777; }
+.first-mock-panel button { width: min(278px, 100%); min-height: 50px; padding-inline: 8px; }
+.first-mock-panel .rehearsal-kicker { position: absolute; bottom: 10px; font-size: 10px; color: #666; }
+.mock-performance-grid {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 24px;
+}
+.full > .mock-performance-grid { grid-template-columns: 320px minmax(0, 1fr); }
+.mock-performance-grid > * { min-width: 0; height: 353px; }
+.mock-performance-grid .launch-panel {
+  margin: 0;
+  gap: 0;
+  background: #f9f9f9;
+  border-radius: 8px;
+  text-align: center;
+}
+.mock-performance-grid .launch-panel strong { font-weight: 600; margin: 12px 0 4px; }
+.mock-performance-grid .launch-panel button {
+  width: 231px;
+  max-width: 100%;
+  min-height: 50px;
+  letter-spacing: 1.1px;
+  padding-inline: 12px;
+}
+.full .mock-performance-grid .launch-panel button { width: 240px; }
+.chart-unavailable,
+.mock-score-chart { background: #f9fafb; }
+.chart-unavailable {
   display: grid;
   place-items: center;
   padding: 24px;
   color: #6f6f6f;
   text-align: center;
-}
-
-.performance-panel.full .chart-unavailable {
-  background: #f9f9f9;
-}
-
-/* Reserve the left-hand plot for status and the right-hand plot for launch. */
-@media (min-width: 1024px) {
-  .performance-panel.full .chart-unavailable > span {
-    position: absolute;
-    inset: 0 calc(100% + 16px) 0 auto;
-    width: 250px;
-    display: grid;
-    align-content: center;
-    background: #f9fafb;
-    padding: 24px;
-  }
-
-  .mocks-page.full .mock-row.official {
-    min-height: 102px;
-    border-color: #e5e7eb;
-  }
-
-  .mocks-page.subtest .mock-row.official { border-color: #e0e0e0; }
-  .vue-row { border-color: #e5e7eb; }
-}
-
-@media (max-width: 1023px) {
-  .mocks-page.full .performance-panel.full .chart-unavailable {
-    height: auto;
-    min-height: 88px;
-    margin-left: 0;
-    padding: 12px 16px;
-  }
-  .mocks-page.full .performance-panel { margin-bottom: 0; }
-  .mocks-page.full .launch-panel {
-    height: auto;
-    min-height: 210px;
-    margin: 0 0 18px;
-    padding: 12px 8px 22px;
-    background: #f9f9f9;
-    text-align: center;
-  }
-  .mocks-page.full .launch-panel button { max-width: 100%; white-space: normal; }
-}
-
-.chart-unavailable > span {
-  max-width: 390px;
-  font-size: 14px;
   line-height: 22px;
+}
+.mock-score-chart {
+  display: flex;
+  align-items: center;
+  padding: 24px 16px;
+  gap: 12px;
+}
+.mock-score-chart strong { writing-mode: vertical-rl; transform: rotate(180deg); }
+.mock-bars { display: flex; overflow-x: auto; flex: 1; height: 100%; }
+.mock-bar {
+  display: grid;
+  flex: 1 0 76px;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: 6px;
+}
+.mock-bar i { align-self: end; width: 40px; background: #e58377; border-radius: 5px 5px 0 0; }
+.mock-bar span:last-child { width: 100%; padding: 6px 0; border-top: 1px solid #ccc; text-align: center; }
+
+@container (max-width: 580px) {
+  .performance-heading { flex-direction: column; align-items: flex-start; gap: 12px; }
+  .performance-heading .segmented { max-width: 100%; overflow-x: auto; }
+  .performance-panel .mock-performance-grid { grid-template-columns: minmax(0, 1fr); }
+  .mock-performance-grid .launch-panel { height: 230px; }
+  .mock-performance-grid .chart-unavailable { height: auto; min-height: 96px; padding: 12px; }
 }
 
 /* History measurements verified against the authorised 1280px reference. */
@@ -393,36 +460,6 @@
     justify-content: flex-end;
   }
 
-  .performance-panel.full .chart-placeholder {
-    height: 300px;
-    margin-left: 0;
-  }
-
-  .performance-panel.full .chart-placeholder::before,
-  .performance-panel.full .chart-placeholder::after {
-    display: none;
-  }
-
-  .launch-panel {
-    margin: -240px 0 54px;
-  }
-
-  .vue-row {
-    align-items: flex-start;
-    flex-direction: column;
-    padding-left: 24px;
-  }
-
-  .vue-status {
-    margin-left: 0;
-  }
-
-  .vue-actions {
-    width: 100%;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-
   .history-layout {
     grid-template-columns: 1fr;
   }
@@ -441,14 +478,6 @@
   .history-filter {
     border-top: 1px solid #eee;
     border-left: 0;
-  }
-
-  .vue-row {
-    padding-left: 24px;
-  }
-
-  .vue-status {
-    margin-left: 0;
   }
 }
 
@@ -506,9 +535,5 @@
 
   .mock-actions .button {
     width: 100%;
-  }
-
-  .vue-status {
-    white-space: normal;
   }
 }

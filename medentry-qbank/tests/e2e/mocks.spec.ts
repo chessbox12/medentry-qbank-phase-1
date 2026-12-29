@@ -67,14 +67,14 @@ test('mock catalogues match retained desktop geometry and isolate rehearsal acti
   await expectBox(page.locator('.mock-section-rail'), { x: 288, width: 226 });
   await expectBox(page.locator('.mock-main h2'), { x: 538 });
   await expectBox(page.locator('.mock-list.offset'), { x: 538, width: 846 });
-  await expect(page.getByRole('img', { name: 'Verbal Reasoning performance chart' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Verbal Reasoning Scaled Score performance chart' })).toBeVisible();
   await expect(page.locator('.chart-empty')).toHaveCount(0);
 
   await expect(page.locator('.mock-section-rail button')).toHaveCount(4);
   await expect(page.locator('.mock-section-rail button').first()).toHaveAttribute('aria-pressed', 'true');
   const subtestLabels = await page.locator('.mock-row > div:first-child > strong').allTextContents();
-  expect(subtestLabels.slice(0, 3)).toEqual(['VR Subtest Mock 2', 'VR Subtest Mock 3', 'VR Subtest Mock 4']);
-  expect(subtestLabels[9]).toBe('VR Subtest Mock 1');
+  expect(subtestLabels.slice(0, 3)).toEqual(['VR Subtest Mock 1', 'VR Subtest Mock 2', 'VR Subtest Mock 3']);
+  expect(subtestLabels[9]).toBe('VR Subtest Mock 10');
   expect(subtestLabels.at(-1)).toContain('Phase 1 Rehearsal');
   await expect(page.locator('.mock-row.official')).toHaveCount(10);
   await expect(page.locator('.mock-row.rehearsal')).toHaveCount(1);
@@ -116,12 +116,12 @@ test('mock catalogues match retained desktop geometry and isolate rehearsal acti
   await page.goto('/ucat/qbank/subtest-mocks');
   await page.getByRole('button', { name: /Decision Making/ }).click();
   await expect(page.getByRole('heading', { name: 'Decision Making' })).toBeVisible();
-  await expect(page.getByRole('img', { name: 'Decision Making performance chart' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No Mocks Completed Yet' })).toBeVisible();
   await expect(page.getByText('DM Subtest Mock 2', { exact: true })).toBeVisible();
 
   await page.goto('/ucat/qbank/full-exam-mocks');
   await expectBox(page.locator('.mocks-page'), { x: 288, width: 1120 });
-  await expectBox(page.locator('.performance-panel.full .chart-placeholder'), { x: 578, width: 806, height: 354 });
+  await expectBox(page.locator('.performance-panel.full .chart-unavailable'), { x: 312, width: 320, height: 353 });
   await expect(page.getByRole('img', { name: 'Overall Scaled Score performance chart' })).toBeVisible();
   await expect(page.locator('.performance-panel.full .chart-unavailable')).toContainText('Overall Scaled Score data is unavailable');
   await expect.poll(() => page.locator('.performance-panel.full .chart-unavailable').evaluate((element) => getComputedStyle(element, '::after').content)).toBe('none');
@@ -130,8 +130,8 @@ test('mock catalogues match retained desktop geometry and isolate rehearsal acti
   await expect(page.locator('.mock-row.rehearsal')).toHaveCount(1);
   await expect(page.locator('.rehearsal-kicker')).toHaveText('ISOLATED PHASE 1 REHEARSAL');
   await expect(page.locator('.vue-row')).toHaveCount(4);
-  await expect(page.locator('.vue-status')).toHaveCount(4);
-  await expectAllDisabled(page.locator('.vue-row button'));
+  await expect(page.locator('.vue-row a')).toHaveCount(4);
+  await expect(page.locator('.vue-row button:enabled')).toHaveCount(4);
 
   const instructionsTrigger = page.getByRole('button', { name: 'How to use mocks' });
   await instructionsTrigger.click();
@@ -150,10 +150,11 @@ test('mock catalogues match retained desktop geometry and isolate rehearsal acti
   await expect(page.getByRole('img', { name: 'Verbal Reasoning Percentile performance chart' })).toBeVisible();
   await expect(page.locator('.performance-panel.full .chart-unavailable')).toContainText('Verbal Reasoning Percentile data is unavailable');
   await expect(page.locator('.performance-panel.full .chart-unavailable')).not.toContainText('Overall Scaled Score data is unavailable');
-  await expectBox(page.locator('.performance-panel.full .chart-placeholder'), { x: 578, width: 806, height: 354 });
+  await expectBox(page.locator('.performance-panel.full .chart-unavailable'), { x: 312, width: 320, height: 353 });
   await expect(page.locator('.chart-empty')).toHaveCount(0);
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('No continue mocks');
+  await expect(page.locator('.mock-filter-empty')).toContainText('No exam mocks found');
+  await expect(page.locator('.vue-row')).toHaveCount(4);
   await page.getByRole('button', { name: 'All', exact: true }).click();
 
   for (const viewport of [
@@ -165,12 +166,61 @@ test('mock catalogues match retained desktop geometry and isolate rehearsal acti
     await page.setViewportSize(viewport);
     await expectNoHorizontalOverflow(page);
     await expectInsideViewport(page, page.locator('.mocks-page'));
-    await expectInsideViewport(page, page.locator('.performance-panel.full .chart-placeholder'));
+    await expectInsideViewport(page, page.locator('.performance-panel.full .chart-unavailable'));
     await expectInsideViewport(page, page.getByRole('button', { name: 'LAUNCH NEXT MOCK (P1FD)' }));
     await expectInsideViewport(page, page.locator('.mock-row').first());
     await expectInsideViewport(page, page.locator('.vue-row').first());
     await expect.poll(() => page.locator('.mock-row').first().evaluate((element) => getComputedStyle(element).flexDirection)).toBe(viewport.stacked ? 'column' : 'row');
   }
+});
+
+test('both mock catalogues follow the measured 1280px layout and launch only a local rehearsal', async ({ page, request }) => {
+  const active = await startAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/subtest-mocks');
+  await expect(page.locator('.mock-row.official')).toHaveCount(10);
+  await expectBox(page.locator('.mocks-page h1'), { x: 312, y: 112, height: 32 });
+  await expectBox(page.locator('.mock-section-rail svg').first(), { x: 308, y: 185, width: 14 });
+  await expectBox(page.locator('.mock-main h2'), { x: 538, y: 168, width: 686, height: 24 });
+  await expectBox(page.locator('.performance-heading strong'), { x: 538, y: 223, height: 24 });
+  await expectBox(page.locator('.performance-heading .segmented'), { x: 862, y: 216, width: 362, height: 38 });
+  await expectBox(page.locator('.chart-unavailable'), { x: 538, y: 278, width: 250, height: 353 });
+  await expectBox(page.locator('.launch-panel'), { x: 804, y: 278, width: 420, height: 353 });
+  await expectBox(page.locator('.launch-panel button'), { y: 476, width: 231, height: 50 });
+  await expectBox(page.locator('.filter-tabs'), { x: 538, y: 647, width: 686, height: 38 });
+  await expectBox(page.locator('.mock-row').first(), { x: 538, y: 701, width: 686, height: 106 });
+  await page.getByRole('button', { name: 'LAUNCH NEXT MOCK (P1VR)' }).click();
+  await expect(page).toHaveURL(new RegExp(`/attempt/${active.id}$`));
+  await page.goto('/ucat/qbank/full-exam-mocks');
+  await expect(page.locator('.mock-row.official')).toHaveCount(26);
+  await expectBox(page.locator('.performance-heading strong'), { x: 312, y: 195, height: 24 });
+  await expectBox(page.locator('.performance-heading .segmented'), { x: 862, y: 188, width: 362, height: 38 });
+  await expectBox(page.locator('.performance-subtabs button').first(), { x: 312, y: 242, height: 33 });
+  await expectBox(page.locator('.chart-unavailable'), { x: 312, y: 300, width: 320, height: 353 });
+  await expectBox(page.locator('.launch-panel'), { x: 648, y: 300, width: 576, height: 353 });
+  await expectBox(page.locator('.filter-tabs'), { x: 312, y: 669, width: 912, height: 38 });
+  await expectBox(page.locator('.mock-row').first(), { x: 312, y: 723, width: 912 });
+});
+
+test('raw performance charts show submitted rehearsal scores for the chosen section only', async ({ page, request }) => {
+  const vr = await submitAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
+  const full = await submitAttempt(request, { activityType: 'full', definitionId: 'phase1-full-rehearsal' });
+  await page.goto('/ucat/qbank/subtest-mocks');
+  await page.getByRole('button', { name: 'Raw Score', exact: true }).click();
+  await expect(page.locator('.mock-bar')).toHaveCount(1);
+  await expect(page.locator('.mock-bar')).toContainText(`0/${vr.score.possible}`);
+  await page.getByRole('button', { name: /Decision Making/ }).click();
+  await expect(page.locator('.mock-bar')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'No Mocks Completed Yet' })).toBeVisible();
+  await page.goto('/ucat/qbank/full-exam-mocks');
+  await page.getByRole('button', { name: 'Raw Score', exact: true }).click();
+  await expect(page.locator('.mock-bar')).toHaveCount(1);
+  await expect(page.locator('.mock-bar')).toContainText(`0/${full.score.possible}`);
+  await page.getByRole('button', { name: 'Decision Making', exact: true }).click();
+  await expect(page.locator('.mock-bar')).toContainText(`0/${full.score.bySection.DM.possible}`);
+  await page.getByRole('button', { name: 'Scaled Score' }).click();
+  await expect(page.locator('.chart-unavailable')).toContainText('Decision Making Scaled Score data is unavailable');
+  await expect(page.locator('.mock-bar')).toHaveCount(0);
 });
 
 test('official mock shells stay unavailable under pointer, keyboard and stale client state', async ({ page, request }) => {
@@ -229,8 +279,9 @@ test('official mock shells stay unavailable under pointer, keyboard and stale cl
     await expectAllDisabled(page.locator('.mock-row.official .catalog-attempt'));
     await expect(page.locator('.rehearsal-kicker')).toHaveText('ISOLATED PHASE 1 REHEARSAL');
     await expect(page.getByRole('button', { name: 'LAUNCH NEXT MOCK (P1FD)' })).toBeEnabled();
-    await expectAllDisabled(page.locator('.vue-row button'));
-    for (const button of await page.locator('.mock-row.official .catalog-attempt, .vue-row button').all()) {
+    await expect(page.locator('.vue-row a')).toHaveCount(4);
+    await expect(page.locator('.vue-row button:enabled')).toHaveCount(4);
+    for (const button of await page.locator('.mock-row.official .catalog-attempt').all()) {
       await button.evaluate((element: HTMLButtonElement) => element.click());
     }
     expect(createRequests).toBe(0);
@@ -1071,7 +1122,7 @@ test('stale rehearsal attempts restart safely while completed results remain rev
     await expect(rehearsal.getByRole('button', { name: 'REVIEW' })).toBeVisible();
     await expect(rehearsal.getByRole('button', { name: 'RESTART' })).toBeVisible();
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await expect(page.getByRole('status')).toContainText('No continue mocks');
+    await expect(page.getByRole('status')).toContainText('No subtest mocks found');
     await page.getByRole('button', { name: 'All', exact: true }).click();
 
     await page.setViewportSize({ width: 390, height: 844 });

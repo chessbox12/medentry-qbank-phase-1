@@ -4,11 +4,16 @@ Updated: 29 Dec 2026
 
 ## Current local checkpoint
 
+- [x] Verified GitHub commits `f024167` and `22465e4` on `qbank-integration`. The first hosted job expired waiting for a macOS runner. Chrome now runs independently on Linux.
+- [x] Implement retry of unsaved exam changes, absolute flag updates, deadline checks before local edits, archived category filters and stricter source review checks. The retry queue is in memory. Reloading the tab before a successful save can discard pending work.
+- [x] Measure both official mock listings and the VUE results form. Implement the measured layouts, rehearsal raw scores, VUE practice links and validated per-paper results saved in this browser. No external practice test was launched or live score submitted.
+- [ ] Verify the hosted browser and macOS results. Compare VUE mobile behaviour and post-save state when authorised evidence exists. Re-audit private candidates under the stronger validation checks before relying on earlier totals.
+
 - GitHub branch [qbank-integration](https://github.com/chessbox12/medentry-qbank-phase-1/tree/qbank-integration) starts at `1359db7`. GitHub and the local tracking branch confirmed the first integration commit `7c726ba`. The Pages workflow runs on `main` and was left untouched.
 - [x] Compare Practice at 698 × 789 on the signed-in reference, including reset behaviour in both timing modes. No new attempts were started.
 - [x] Update Practice spacing, empty and partial-bank guards, mock launch placement, History retry, Review fullscreen and navigation, passage grouping and import checks. Add ten server browser tests, nine unit tests and masked comparison output.
 - [x] Route Continue through History when more than one practice session is unfinished. Store the section, category and attempt state in the URL. Match practice attempts by category and show only the corresponding question rows. See the live observations in `REFERENCE_INVENTORY.md`.
-- [ ] Rerun the macOS supervisor gate, 134 server workflows and three static workflows. Regenerate the three comparison pairs before accepting rendering changes. See `TEST_RESULTS.md`.
+- [ ] Rerun the macOS supervisor gate, 144 server workflows and three static workflows. Regenerate the three comparison pairs before accepting rendering changes. See `TEST_RESULTS.md`.
 - [ ] Complete the unverified reference states, private content approvals and service integrations listed below.
 - Git excludes generated evidence, credentials, runtime databases and local imports. Manually exclude tracked PNG changes when committing.
 - Resume with `./status.sh`; bounded autonomous cycles start with `./run.sh` and stop through `./stop.sh`.
