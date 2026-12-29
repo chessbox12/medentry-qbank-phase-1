@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { completePassageGroups, passageUnitQuestionCounts, reachablePassageQuestionCounts, selectExactPassageQuestions } from '../../server/practice-selection.js';
+import { activePracticeIds, completePassageGroups, passageUnitQuestionCounts, reachablePassageQuestionCounts, selectExactPassageQuestions } from '../../server/practice-selection.js';
+
+it('uses only active provider IDs for retries and never widens an empty selection', () => {
+  const current = ['approved-one', 'approved-two'];
+  expect(activePracticeIds(current)).toEqual(current);
+  expect(activePracticeIds(current, [])).toEqual([]);
+  expect(activePracticeIds(current, ['approved-two', 'approved-one', 'approved-two'])).toEqual(['approved-two', 'approved-one']);
+  for (const retired of ['fx-vr-01', 'fx-dm-01', 'fx-qr-01']) {
+    expect(() => activePracticeIds(current, [retired])).toThrow(/no longer available/);
+    expect(() => activePracticeIds(current, [retired, current[0]])).toThrow(/no longer available/);
+  }
+});
 
 const questions = new Map([
   ['a1', { id: 'a1', groupId: 'passage-a' }],
@@ -40,6 +51,15 @@ describe('Practice passage selection', () => {
     expect(completePassageGroups(ids, ['a1', 'a2', 'c1', 'c2'], lookup)).toEqual([
       ['c1', 'c2'],
     ]);
+  });
+
+  it('retains the earliest available combination and source order on large synthetic collections', () => {
+    const groups = Array.from({ length: 1536 }, (_, i) => Array.from({ length: 4 }, (_, j) => 'q-' + i + '-' + j));
+    expect(reachablePassageQuestionCounts(groups)).toEqual(groups.map((_, i) => 4 * (i + 1)));
+    expect(selectExactPassageQuestions(groups, 6112)).toEqual(groups.slice(0, 1528).flat());
+    expect(selectExactPassageQuestions(groups, 6113)).toBeNull();
+    expect(selectExactPassageQuestions(groups, Number.MAX_SAFE_INTEGER)).toBeNull();
+    expect(selectExactPassageQuestions([['a'], ['b', 'c'], ['d', 'e', 'f']], 3)).toEqual(['a', 'b', 'c']);
   });
 
   it('finds a stable whole-passage combination for an exact requested count', () => {

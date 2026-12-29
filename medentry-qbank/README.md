@@ -14,6 +14,10 @@ npm run dev
 
 Open <http://127.0.0.1:5173>. The API binds to `127.0.0.1:4173`; neither service listens on a public interface. Do not expose the development or preview server through a tunnel, reverse proxy or external host: the local import-capable API deliberately has no public authentication boundary. Use only the synthetic, static GitHub Pages build for an approved public preview.
 
+## Offline preview
+
+Run `npm run build:offline` and open `dist-offline/UCAT-Practice.html` in a browser. The single file includes the eight Skill Trainers, the practice UI and the synthetic question bank. It uses hash navigation so a refresh stays on the same screen. Keep the file at the same path and use the same browser for local history. Some browsers limit storage for local files. Connected features and external resources still need their respective services.
+
 ## Persistent autonomous development
 
 ```bash

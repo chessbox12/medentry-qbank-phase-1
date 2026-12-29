@@ -1,0 +1,36 @@
+.tr-stats .tr-level-card { position: relative; }
+#tr-level-guide {
+  position: absolute;
+  z-index: 5;
+  left: -8px;
+  top: 54px;
+  width: min(232px, calc(100vw - 48px));
+  max-height: min(464px, 58dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 6px;
+  padding: 10px 16px;
+  color: white;
+  background: #202020;
+  font-size: 14px;
+  text-transform: none;
+  line-height: 20px;
+  font-weight: 400;
+  text-align: left;
+  letter-spacing: normal;
+  cursor: default;
+}
+#tr-level-guide strong { display: block; margin-bottom: 12px; }
+#tr-level-guide > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  background: #262626;
+  border-radius: 4px;
+}
+#tr-level-guide > span + span { margin-top: 8px; }
+#tr-level-guide small { display: block; font-size: 12px; line-height: 16px; color: #bdbdbd; }
+@container training (max-width: 560px) {
+  #tr-level-guide { left: 0; max-width: 100%; }
+}

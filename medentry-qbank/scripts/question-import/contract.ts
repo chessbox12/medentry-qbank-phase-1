@@ -1,3 +1,35 @@
+export function parseImportJson(raw: string): unknown {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    // Native errors can echo fragments of the private input.
+    throw new SyntaxError('Invalid import JSON');
+  }
+  // JSON.parse silently keeps only the last occurrence of a member. Check
+  // the original, now syntax-checked text before using any review decision.
+  // Only object keys are followed by a colon, even inside nested arrays.
+  const scopes: Set<string>[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] === '{') scopes.push(new Set());
+    else if (raw[i] === '}') scopes.pop();
+    else if (raw[i] === '"') {
+      const start = i;
+      while (raw[++i] !== '"') {
+        if (raw[i] === '\\') i++;
+      }
+      const end = i + 1;
+      while (raw[i + 1] === ' ' || raw[i + 1] === '\n' || raw[i + 1] === '\t' || raw[i + 1] === '\r') i++;
+      if (raw[i + 1] !== ':') continue;
+      const key: string = JSON.parse(raw.slice(start, end));
+      const keys = scopes[scopes.length - 1];
+      if (keys.has(key)) throw new SyntaxError('Duplicate key in import JSON');
+      keys.add(key);
+    }
+  }
+  return value;
+}
+
 export type ImportSection = 'VR' | 'DM' | 'QR';
 
 export type SourceRecord = Record<string, unknown> & { __sourceKey?: string };

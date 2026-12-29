@@ -111,6 +111,47 @@
   transform: translateY(-2.5px);
 }
 
+/* Leave the floating launcher in place when there is room. When it would
+ * intercept a choice, use the gap between the two toolbar controls. */
+.exam-body[data-compact-mai] + .exam-mai {
+  inset: 54px auto auto calc(50% - 30px);
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  box-shadow: none;
+}
+
+.exam-body[data-compact-mai] + .exam-mai .exam-mai-icon {
+  transform: none;
+}
+
+.exam-body label:has(input:focus-visible) {
+  outline: 2px solid #006daa;
+  outline-offset: -2px;
+}
+
+.exam-body input[type="radio"] {
+  scroll-margin-block: 16px;
+}
+
+/* Only the answer and passage panes scroll in the split desktop layout.
+ * An overflow:hidden outer box can still be scrolled by keyboard focus. */
+@media (min-width: 769px) {
+  .exam-body {
+    overflow: clip;
+  }
+
+  .exam-body .question-layout {
+    grid-template-rows: minmax(0, 1fr);
+  }
+}
+
+.exam-body .option-row > span:last-child,
+.dm-statement-workspace .statement-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .exam-footer .next-button {
   color: #fff;
 }
@@ -145,7 +186,7 @@
   height: var(--panel-height);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: 44px minmax(0, 22px) 52px minmax(32px, 93px) 265px;
+  grid-template-rows: 44px minmax(0, 23px) 53px minmax(32px, 91px) 265px;
   padding: 0;
   overflow: auto;
   overscroll-behavior: contain;
@@ -153,21 +194,25 @@
   border-radius: 4px;
   background: #507abd;
   color: #fff;
-  font-family: Arial, sans-serif;
+  font-family: museo-sans, "Museo Sans", "Avenir Next", Avenir, Arial, sans-serif;
+  scroll-padding-top: 46px;
 }
 
 .calculator header {
   position: sticky;
-  top: 0;
+  top: 2px;
   z-index: 1;
   justify-content: flex-start;
-  gap: 6px;
-  padding: 0 12px 0 8px;
+  gap: 5px;
+  margin: 2px 2px 0;
+  padding: 0 6px 0 10px;
   font-size: 16px;
+  line-height: 24px;
   cursor: grab;
   user-select: none;
   touch-action: none;
   background: #0d6daa;
+  box-shadow: 0 -2px #0d6daa, -2px 0 #0d6daa, 2px 0 #0d6daa, 0 1px #fff;
 }
 
 .calculator header:active {
@@ -184,9 +229,11 @@
 }
 
 .calculator .icon-button svg {
-  width: 16px;
-  height: 16px;
-  border: 1px solid currentColor;
+  width: 18px;
+  height: 18px;
+  border: 2px solid currentColor;
+  border-radius: 3px;
+  stroke-width: 3px;
 }
 
 .calculator-screen {
@@ -234,6 +281,40 @@
 .calculator-display.error::after {
   content: "0.";
 }
+
+/* Keep the shared trainer's smaller keyboard independent of this case. */
+.calculator .calculator-screen {
+  margin: 0 18px 0 23px;
+  border: 1px solid #494949;
+  border-radius: 2.4px;
+  padding: 2px 3px 3px 2px;
+  background: linear-gradient(white, white) content-box, #c3d1ba;
+}
+
+.calculator .calculator-display {
+  margin-left: 16px;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 18px;
+  font: 20px/46px monospace;
+}
+
+.calculator .calculator-display svg {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.calculator .calculator-display.whole::after {
+  flex: none;
+  margin: 8px 0 0 5px;
+  font: bold 23px/26px Arial, sans-serif;
+}
+
+.calculator .calculator-memory { top: 2px; }
+.calculator .calculator-error { bottom: 3px; }
+.calculator .calculator-sign { top: 17px; }
 
 .calculator-model {
   grid-row: 4;
@@ -290,6 +371,73 @@
 
 .calculator-grid .equals {
   grid-row: span 2;
+}
+
+.calculator .calculator-model {
+  padding: 2px 25px 0 28px;
+  font-size: 24px;
+  line-height: 28px;
+  letter-spacing: -.6px;
+}
+
+.calculator .calculator-model span {
+  font-size: 13px;
+  letter-spacing: 0;
+  font-weight: 600;
+}
+
+.calculator .calculator-grid {
+  width: min(251px, 100% - 16px);
+  justify-self: start;
+  margin-left: clamp(8px, (100% - 251px) / 2 + 2px, 20px);
+  grid-template-rows: 40px 41px 41px 40px 44px 31px;
+  row-gap: 0;
+  padding: 14px 9px 14px 15px;
+  box-shadow: inset 0 0 0 2px #494949;
+}
+
+.calculator .calculator-grid button {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  min-width: 0;
+  height: 31px;
+  padding-left: 4px;
+  border: 1px solid #4a4a4a;
+  border-radius: 2.4px;
+  line-height: 24px;
+  text-align: left;
+}
+
+.calculator .calculator-grid .number {
+  color: #0f0f0f;
+  padding-left: 5px;
+  font-size: 17px;
+  border: 0;
+}
+
+.calculator .calculator-grid .equals { height: 76px; }
+.calculator .calculator-grid [aria-label="CLEAR"] { padding-left: 1px; }
+
+/* Below the normal case's minimum height, fit the keypad and display
+ * together. Scrolling to reach ON/C used to move the result off screen. */
+@media (max-height: 410px) {
+  .calculator {
+    grid-template-rows: 36px 2px 42px 20px minmax(204px, 1fr);
+    scroll-padding-top: 38px;
+  }
+
+  .calculator .calculator-display { height: 35px; }
+  .calculator .calculator-sign { top: 10px; }
+  .calculator .calculator-model { font-size: 16px; line-height: 16px; }
+  .calculator .calculator-model span { font-size: 10px; }
+  .calculator .calculator-grid {
+    grid-template-rows: repeat(6, minmax(29px, 1fr));
+    row-gap: clamp(3px, 10dvh - 29px, 10px);
+    padding-block: 6px;
+  }
+  .calculator .calculator-grid button,
+  .calculator .calculator-grid .equals { height: 100%; }
 }
 
 .calculator button:focus-visible {
@@ -867,12 +1015,23 @@
 }
 
 .dm-statement-workspace .yesno-options label {
+  position: relative;
   min-width: 0;
   min-height: 0;
   justify-content: center;
   color: #111;
   gap: 5px;
   font-size: 12px;
+}
+
+/* Anchor the native target to its visible label. Otherwise the fixed exam
+ * body positions the transparent radio independently of the scrolling pane. */
+.dm-statement-workspace .yesno-options input {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: inherit;
 }
 
 .dm-statement-workspace .yesno-options label:hover,
@@ -892,6 +1051,61 @@
   margin: 8px 0;
   color: #666;
   text-align: center;
+}
+
+/* The rehearsal navigator has a legend, three filters and two actions.
+ * Keep its grid and action row inside the panel even in short landscape
+ * windows. Ordinary Practice uses a separate status table. */
+@media (max-width: 600px), (max-height: 400px) {
+  .navigator-panel:not(.practice-navigator-panel) {
+    max-height: calc(100dvh - 16px);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .navigator-panel:not(.practice-navigator-panel) > header {
+    padding: 10px 14px 6px;
+  }
+
+  .navigator-panel:not(.practice-navigator-panel) > header p {
+    margin-bottom: 0;
+  }
+
+  .navigator-legend {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 8px;
+    padding: 0 14px 8px;
+    font-size: 12px;
+  }
+
+  .navigator-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding-inline: 8px;
+  }
+
+  .navigator-tabs button {
+    min-height: 38px;
+    padding: 6px 2px;
+    font-size: 13px;
+    line-height: 16px;
+  }
+
+  .navigator-grid {
+    grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+    min-height: 60px;
+    gap: 8px;
+    padding: 12px 14px;
+  }
+
+  .navigator-panel:not(.practice-navigator-panel) > footer {
+    padding: 8px 14px;
+  }
+
+  .navigator-panel:not(.practice-navigator-panel) > footer .button {
+    padding-inline: 12px;
+  }
 }
 
 @media (max-width: 768px) {
@@ -964,13 +1178,56 @@
   }
 }
 
-@media (max-width: 320px) {
+/* The shared mobile footer hides Quit. Keep all four labels and their
+ * keyboard targets in the same 35px band, removing only redundant icons
+ * when the labels need the space. */
+@media (max-width: 560px) {
+  .exam-footer .exit-button {
+    display: inline-flex;
+  }
+
   .exam-footer > div {
-    gap: 7px;
+    gap: 8px;
   }
 
   .exam-footer button,
   .exam-footer .terminal-next {
-    font-size: 14px;
+    font-size: clamp(16px, 5vw - 6.5px, 20px);
+  }
+
+  .exam-footer button:focus-visible {
+    outline: 2px solid white;
+    outline-offset: -2px;
+  }
+}
+
+@media (max-width: 449px) {
+  .exam-footer .exam-glyph {
+    display: none;
+  }
+
+  .exam-footer button,
+  .exam-footer .terminal-next {
+    min-width: 32px;
+    justify-content: center;
+    font-size: clamp(14px, 4.4vw, 16px);
+  }
+}
+
+@media (max-width: 560px), (max-height: 400px) {
+  .quit-attempt-modal {
+    max-height: calc(100dvh - 40px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 16px;
+  }
+
+  .quit-attempt-modal .modal-actions {
+    flex-wrap: wrap;
+    margin-top: 16px;
+  }
+
+  .quit-attempt-modal .button {
+    padding-inline: 12px;
   }
 }

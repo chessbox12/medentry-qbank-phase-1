@@ -1,16 +1,37 @@
 import type { Attempt, ResponseValue, ReviewQuestion, Score, Section } from './types.js';
+import { isValidQuestionResponse } from '../server/response-validation.js';
 
-type Outcome = { state: 'correct' | 'partial' | 'incorrect' | 'unanswered'; earned: number };
-type ScoreEvidence = Pick<Attempt, 'questionIds' | 'responses'> & { review?: ReviewQuestion[] };
+type Outcome = { state: 'correct' | 'partial' | 'incorrect' | 'unanswered' | 'unavailable'; earned: number };
+type ScoreEvidence = Pick<Attempt, 'questionIds' | 'responses'> & Partial<Pick<Attempt, 'section' | 'activityType' | 'review'>>;
 
 const aggregateTolerance = 0.011;
 const exactTolerance = 0.000_001;
 
-export function responseOutcome(question: ReviewQuestion, response: ResponseValue | undefined): Outcome {
-  if (response === undefined || response === '' || (typeof response === 'object' && Object.keys(response).length === 0)) {
-    return { state: 'unanswered', earned: 0 };
-  }
+export function validSection(value: unknown): value is Section {
+  return value === 'VR' || value === 'DM' || value === 'QR' || value === 'SJT';
+}
+
+export function validResponseMap(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function validResponse(value: unknown): value is ResponseValue {
+  return typeof value === 'string' || (validResponseMap(value) &&
+    Object.values(value).every(answer => answer === 'Yes' || answer === 'No'));
+}
+
+export function validResponses(value: unknown): value is Record<string, ResponseValue> {
+  return validResponseMap(value) && Object.values(value).every(validResponse);
+}
+
+export function responseOutcome(question: ReviewQuestion, response: unknown): Outcome {
+  // A damaged answer is neither an omitted answer nor a known wrong one.
+  if (response === undefined) return { state: 'unanswered', earned: 0 };
+  if (!validResponse(response)) return { state: 'unavailable', earned: 0 };
+  if (isUnanswered(response)) return { state: 'unanswered', earned: 0 };
+  if (!isValidQuestionResponse(question, response)) return { state: 'unavailable', earned: 0 };
   const correct = question.correct;
+  if (!validResponse(correct)) return { state: 'unavailable', earned: 0 };
   if (typeof correct === 'string') {
     return response === correct ? { state: 'correct', earned: 1 } : { state: 'incorrect', earned: 0 };
   }
@@ -43,7 +64,7 @@ export function hasValidScore(
 
   if (!score.bySection || typeof score.bySection !== 'object' || Array.isArray(score.bySection)) return false;
   const sectionEntries = Object.entries(score.bySection) as [Section, { earned: number; possible: number }][];
-  if (sectionEntries.some(([, section]) => !section || !Number.isFinite(section.earned)
+  if (sectionEntries.some(([key, section]) => !validSection(key) || !section || !Number.isFinite(section.earned)
     || !Number.isInteger(section.possible) || section.earned < 0 || section.possible <= 0 || section.earned > section.possible)) return false;
   if (sectionEntries.length) {
     const sectionPossible = sectionEntries.reduce((total, [, section]) => total + section.possible, 0);
@@ -53,6 +74,12 @@ export function hasValidScore(
 
   if (!evidence) return true;
   const attemptIdsBySection = evidence.questionIds;
+  if (!validResponses(evidence.responses) || !validResponseMap(attemptIdsBySection)) return false;
+  if (evidence.activityType === 'full' ? evidence.section !== null
+    : (evidence.activityType !== undefined || evidence.section !== undefined) && !validSection(evidence.section)) return false;
+  if (Object.entries(attemptIdsBySection).some(([section, ids]) =>
+    !validSection(section) || !Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !id.trim())
+    || (evidence.section && section !== evidence.section && ids.length > 0))) return false;
   const attemptIds = (Object.keys(attemptIdsBySection) as Section[]).flatMap((section) => attemptIdsBySection[section] ?? []);
   if (attemptIds.length !== score.possible || new Set(attemptIds).size !== attemptIds.length) return false;
   const attemptIdSet = new Set(attemptIds);
@@ -69,7 +96,8 @@ export function hasValidScore(
   const review = evidence.review;
   const responses = evidence.responses;
   if (review === undefined) return true;
-  if (review.length !== score.possible) return false;
+  if (!Array.isArray(review) || review.length !== score.possible || review.some(question =>
+    !question || !validSection(question.section) || !attemptIdsBySection[question.section]?.includes(question.id))) return false;
   if (new Set(review.map((question) => question.id)).size !== review.length) return false;
   if (review.some((question) => !attemptIdSet.has(question.id))) return false;
 
@@ -83,6 +111,7 @@ export function hasValidScore(
   };
   for (const question of review) {
     const outcome = responseOutcome(question, responses[question.id]);
+    if (outcome.state === 'unavailable') return false;
     derived.earned += outcome.earned;
     derived[outcome.state] += 1;
     const section = derived.bySection[question.section] ?? { earned: 0, possible: 0 };

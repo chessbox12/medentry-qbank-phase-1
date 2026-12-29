@@ -139,7 +139,11 @@ function AdmissionsResource({ slug, children }: { slug: string; children: string
   </a>;
 }
 
-export function Shell({ children }: { children: React.ReactNode }) {
+export function ReviewHeader() {
+  return <Shell review>{null}</Shell>;
+}
+
+export function Shell({ children, review = false }: { children: React.ReactNode; review?: boolean }) {
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(readCompactPreference);
   const toggleSidebar = () => {
@@ -150,7 +154,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
   const mobileMenuRef = useRef<HTMLElement>(null);
-  const qbankSelected = location.pathname.startsWith('/ucat/qbank/') || location.pathname.startsWith('/results/');
+  const qbankSelected = review || location.pathname.startsWith('/ucat/qbank/') || location.pathname.startsWith('/results/');
 
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 769px)');
@@ -197,6 +201,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setMobileMenuOpen(false);
   }, [location.pathname]);
+
+  // In Review the workspace is a sibling of the header and drawer.
+  useLayoutEffect(() => {
+    if (!review || !mobileMenuOpen) return;
+    const screen = mobileMenuButtonRef.current?.closest('.review-screen');
+    const siblings = Array.from(screen?.querySelectorAll<HTMLElement>(
+      ':scope > :not(.review-topbar,.mobile-menu-backdrop,.mobile-qbank-menu,[inert])',
+    ) ?? []);
+    for (const node of siblings) node.inert = true;
+    return () => { for (const node of siblings) node.inert = false; };
+  }, [mobileMenuOpen, review]);
 
   const compact = collapsed && !mobileMenuOpen;
   const navigation = <>
@@ -256,21 +271,27 @@ export function Shell({ children }: { children: React.ReactNode }) {
     if (mobileMenuOpen) setMobileMenuOpen(false);
   };
 
-  return (
-    <div className={`app-shell ${compact ? 'sidebar-collapsed' : ''}`}>
-      <header className="topbar">
-        <div className="topbar-brand"><Brand compact={collapsed} /></div>
-        <button type="button" className="collapse-button" aria-controls="desktop-navigation" aria-expanded={!collapsed} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={toggleSidebar}><ChevronLeft size={14} /></button>
+  const unavailable = review ? 'in review' : 'in this local evaluation';
+  const chrome = <>
+      <header className={review ? 'review-topbar topbar' : 'topbar'}>
+        {review ? <>
+          <div className="review-session-mark" data-review-session-mark role="img" aria-label="Review session status">
+            <span aria-hidden="true"><Clock3 size={16} /><i /></span>
+            <ChevronLeft className="review-session-chevron" size={12} aria-hidden="true" />
+          </div>
+          <NavLink className="topbar-brand" to="/" aria-label="Home"><Brand compact /></NavLink>
+        </> : <div className="topbar-brand"><Brand compact={collapsed} /></div>}
+        {!review && <button type="button" className="collapse-button" aria-controls="desktop-navigation" aria-expanded={!collapsed} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={toggleSidebar}><ChevronLeft size={14} /></button>}
         <button ref={mobileMenuButtonRef} className="mobile-menu-button" aria-controls="mobile-qbank-navigation" aria-expanded={mobileMenuOpen} aria-label={mobileMenuOpen ? 'Close QBank navigation' : 'Open QBank navigation'} onClick={() => setMobileMenuOpen((value) => !value)}>{mobileMenuOpen ? <X size={16} strokeWidth={1.5} /> : <Menu size={16} strokeWidth={1.5} />}</button>
         <div className="topbar-actions">
           <HelpMenu key={location.pathname} dismissNavigation={() => setMobileMenuOpen(false)} />
-          <TopbarUnavailableControl label="Saved items unavailable in this local evaluation"><Bookmark size={17} /></TopbarUnavailableControl>
-          <TopbarUnavailableControl label="Notifications unavailable in this local evaluation"><Bell size={17} className="red-icon" /></TopbarUnavailableControl>
+          <TopbarUnavailableControl label={`Saved items unavailable ${unavailable}`}><Bookmark size={16} /></TopbarUnavailableControl>
+          <TopbarUnavailableControl label={`Notifications unavailable ${unavailable}`}><Bell size={16} className="red-icon" /></TopbarUnavailableControl>
           <button
             type="button"
             disabled
-            aria-label="Account menu unavailable in this local evaluation"
-            title="Account menu unavailable in this local evaluation"
+            aria-label={`Account menu unavailable ${unavailable}`}
+            title={`Account menu unavailable ${unavailable}`}
             style={{ border: 0, background: 'transparent', padding: 0, color: 'inherit', display: 'flex', alignItems: 'center', cursor: 'not-allowed' }}
           ><span className="local-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="8.25" r="3.25" /><path d="M5.75 19c.55-3.35 2.65-5.25 6.25-5.25s5.7 1.9 6.25 5.25" /></svg></span><span className="local-user"><span>Evaluation User</span><small>Student</small></span><ChevronDown size={13} /></button>
         </div>
@@ -279,7 +300,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <div className="mobile-menu-backdrop" aria-hidden="true" onClick={dismissMenu} />
         <nav ref={mobileMenuRef} id="mobile-qbank-navigation" className="mobile-qbank-menu"
           aria-label="Mobile QBank navigation" onClick={followNavigation}>{navigation}</nav>
-      </> : <aside id="desktop-navigation" className="sidebar" aria-label="Desktop navigation" onClick={followNavigation}>{navigation}</aside>}
+      </> : !review && <aside id="desktop-navigation" className="sidebar" aria-label="Desktop navigation" onClick={followNavigation}>{navigation}</aside>}
+  </>;
+  if (review) return chrome;
+  return (
+    <div className={`app-shell ${compact ? 'sidebar-collapsed' : ''}`} data-desktop-compact={collapsed}>
+      {chrome}
       <main className="shell-workspace" inert={mobileMenuOpen}>{children}</main>
     </div>
   );
@@ -291,7 +317,7 @@ function TopbarUnavailableControl({ children, label }: { children: React.ReactNo
     disabled
     aria-label={label}
     title={label}
-    style={{ border: 0, background: 'transparent', padding: 0, width: 17, height: 17, color: 'inherit', display: 'grid', placeItems: 'center', cursor: 'not-allowed' }}
+    style={{ border: 0, background: 'transparent', padding: 0, width: 16, height: 16, color: 'inherit', display: 'grid', placeItems: 'center', cursor: 'not-allowed' }}
   >{children}</button>;
 }
 

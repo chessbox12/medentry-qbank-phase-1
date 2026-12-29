@@ -1,14 +1,16 @@
 import type { Attempt, HistoryItem, Section } from '../src/types.js';
+import { hasRetryReview, readableReview } from './practice-selection.js';
 
 // Only include category names in history. The active bank may have changed
 // since submission, so a submitted attempt uses its saved review snapshot.
-export function historySummary(attempt: Attempt, bankVersion: string): HistoryItem {
+export function historySummary(attempt: Attempt, bankVersion: string, eligible?: boolean): HistoryItem {
   const { questions, review, ...summary } = attempt;
   if (attempt.activityType !== 'practice') return summary;
-  const source = attempt.status === 'submitted' ? review
+  const source = attempt.status === 'submitted' ? (readableReview(review) ? review : [])
     : attempt.bankVersion === bankVersion ? questions : [];
   const categories = new Set((source ?? []).map(item => item.category).filter(Boolean));
-  return { ...summary, historyCategories: [...categories] };
+  return { ...summary, historyCategories: [...categories],
+    ...(attempt.status === 'submitted' && !(eligible ?? hasRetryReview(attempt)) && { retryUnavailable: true }) };
 }
 
 const subtests: Record<Section, string> = { VR: '1', DM: '2', QR: '3', SJT: '5' };

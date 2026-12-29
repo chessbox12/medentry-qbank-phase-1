@@ -49,6 +49,8 @@ export type Attempt = {
   currentIndex: number;
   /** Zero-based positions visited in this Practice set, independent of responses. */
   visitedIndexes?: number[];
+  /** Static adapter persistence for an explicitly quit Practice set. */
+  practiceReserved?: boolean;
   currentSection: number;
   transitionPending: boolean;
   questionIds: Record<Section, string[]>;
@@ -83,17 +85,25 @@ export type Definition = {
   rehearsal: boolean;
 };
 
-export type HistoryItem = Omit<Attempt, 'questions' | 'review'> & { historyCategories?: string[] };
+export type HistoryItem = Omit<Attempt, 'questions' | 'review'> & { historyCategories?: string[]; retryUnavailable?: boolean };
 
 export type Bootstrap = {
   bankVersion: string;
+  /** Section-level availability only. Never expose source files or approval records. */
+  importedSections?: Section[];
   fixtureCounts: Record<Section, number>;
   categories: Record<Section, string[]>;
   categoryCounts: Record<Section, Record<string, number>>;
+  /** Unique misses in readable, current Practice reviews. No keys or answers. */
+  retryAvailability?: Partial<Record<Section, { count: number; categoryCounts: Record<string, number> }>>;
+  /** Ordinary Practice excludes questions held by unfinished, explicitly quit sessions. */
+  practiceAvailability?: Partial<Record<Section, { count: number; categoryCounts: Record<string, number> }>>;
   practiceSelection?: Partial<Record<Section, {
     all: { counts: number[]; unitQuestionCounts: number[] };
     categories: Record<string, { counts: number[]; unitQuestionCounts: number[] }>;
   }>>;
   definitions: Definition[];
   attempts: HistoryItem[];
+  unreadableAttempts?: number;
+  pendingExpiry?: boolean;
 };

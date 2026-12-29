@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { trainerIds } from '../../src/trainers/model.js';
+import { scoreRound, startRound } from '../../src/trainers/catalogue.js';
+import { equations } from '../../src/trainers/quantitative.js';
+import { emptyStore, finishRound, storeKey } from '../../src/trainers/progress.js';
 
 const root = '/ucat/skill-trainers';
 for (const id of trainerIds) {
@@ -15,8 +18,14 @@ for (const id of trainerIds) {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await control('Progress').click();
-    await expect(page.getByRole('dialog')).toContainText('Complete a round');
+    const graph = page.getByRole('dialog', { name: 'Performance Graph' });
+    await expect(graph).toContainText('Complete a round');
+    await expect(graph.getByRole('img', { name: 'No completed attempts' })).toBeVisible();
+    await expect(graph.getByRole('combobox', { name: 'Attempts on graph' })).toHaveValue('10');
+    await expect(graph.locator('.tr-stats')).toContainText(
+      ['keyword-scanning', 'numeric-keypad'].includes(id) ? 'No. Attempts' : 'Total Questions');
     await control('Close dialog').click();
+    await expect(control('Progress')).toBeFocused();
     await control('Rank').click();
     await expect(page.getByRole('dialog')).toContainText('Beginner');
     await control('Close dialog').click();
@@ -59,6 +68,55 @@ for (const id of trainerIds) {
   });
 }
 
+test('Performance graph changes range, keeps all reviews and isolates the chosen attempt', async ({ page }) => {
+  const id = 'arithmetic';
+  const store = { ...emptyStore(), automatic: false };
+  const now = Date.UTC(2026, 11, 1);
+  // Newest first. The first two submissions share a wall-clock timestamp.
+  for (let i = 0; i < 22; i++) {
+    const round = startRound(id, store, 42 + i, now + i * 1000);
+    round.elapsedMs = 3000;
+    equations(round.seed, round.level).forEach(({ answer }, j) => {
+      round.data['answer' + j] = j < i % 10 ? String(answer) : '';
+    });
+    store.history = finishRound(store, round, scoreRound(round), now + Math.max(1, i) * 1000 + 3000).history;
+  }
+  await page.goto(root);
+  await page.evaluate(([key, value]) => localStorage.setItem(key, value), [storeKey(id), JSON.stringify(store)]);
+  await page.goto(root + '/arithmetic-trainer');
+  const progress = page.getByRole('button', { name: 'Progress', exact: true });
+  await progress.click();
+  const dialog = page.getByRole('dialog', { name: 'Performance Graph' });
+  const range = dialog.getByRole('combobox', { name: 'Attempts on graph' });
+  const points = dialog.locator('.tr-evolution circle title');
+  const reviews = dialog.getByRole('region', { name: 'Saved attempts' }).getByRole('button');
+  const series = (count: number) => store.history.slice(0, count).reverse().map(r => r.points + ' points');
+  await expect(points).toHaveText(series(10));
+  await expect(reviews).toHaveCount(22);
+  await range.selectOption({ label: 'Last 20 attempts' });
+  await expect(points).toHaveText(series(20));
+  await expect(dialog.locator('.tr-stats')).toContainText('220Total Questions');
+  await expect(dialog.locator('.tr-stats')).toContainText('01:06Total Practice Time');
+  for (const width of [1280, 768, 639, 390, 320, 1280]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect.poll(() => dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await expect(range).toHaveValue('20');
+  }
+  await page.keyboard.press('Escape');
+  await expect(progress).toBeFocused();
+  await progress.press('Enter');
+  await expect(range).toHaveValue('10');
+  await expect(points).toHaveText(series(10));
+  await reviews.last().click();
+  await expect(page.locator('.tr-results')).toContainText('0 / 10 correct answers');
+  await expect(page.locator('.tr-results .tr-evolution circle')).toHaveCount(1);
+  await expect(page.locator('.tr-sums-review li')).toHaveCount(10);
+  await page.reload();
+  await progress.click();
+  await expect(reviews).toHaveCount(22);
+  await expect(points).toHaveText(series(10));
+});
+
 for (const id of ['syllogisms', 'venn-diagram']) {
   test('Decision Making review, skipped question and answer changes: ' + id, async ({ page }) => {
     await page.goto(root + '/' + id + '-trainer');
@@ -94,6 +152,52 @@ for (const id of ['syllogisms', 'venn-diagram']) {
     await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
   });
 }
+
+test('Exit stops on a failed trainer save, then recovers the paused round', async ({ page }) => {
+  const key = storeKey('syllogisms');
+  await page.goto(root + '/syllogisms-trainer');
+  await page.getByRole('button', { name: 'START', exact: true }).click();
+  await page.evaluate(key => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key && sessionStorage.getItem('blockSave')) throw new DOMException('Full', 'QuotaExceededError');
+      original.call(this, name, value);
+    };
+    sessionStorage.setItem('blockSave', '1');
+  }, key);
+  await page.getByRole('radio').first().check();
+  await page.getByRole('link', { name: 'Exit and save' }).click();
+  const warning = page.getByRole('dialog', { name: 'Progress could not be saved' });
+  await expect(warning).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'RESUME' })).toBeVisible();
+  await page.getByRole('link', { name: 'Exit and save' }).click();
+  await page.evaluate(() => sessionStorage.removeItem('blockSave'));
+  await warning.getByRole('link', { name: 'Retry save and exit' }).click();
+  await expect(page).toHaveURL(new RegExp(root + '$'));
+  await page.locator('.skill-trainer-card[href$="/syllogisms-trainer"]').click();
+  await page.getByRole('button', { name: 'RESUME' }).click();
+  await expect(page.getByRole('radio').first()).toBeChecked();
+});
+
+test('Exit can abandon in-memory work without replacing a damaged trainer save', async ({ page }) => {
+  const key = storeKey('arithmetic');
+  await page.goto(root);
+  await page.evaluate(key => localStorage.setItem(key, '{bad'), key);
+  await page.locator('.skill-trainer-card[href$="/arithmetic-trainer"]').click();
+  await page.getByRole('button', { name: 'START', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await page.goBack();
+  const card = page.locator('.skill-trainer-card[href$="/arithmetic-trainer"]');
+  await expect(card).toContainText('Resume');
+  await card.click();
+  await expect(page.getByRole('button', { name: 'RESUME' })).toBeVisible();
+  await page.locator('.tr-crumb').getByRole('link').click();
+  await page.getByRole('link', { name: 'Leave without saving' }).click();
+  await expect(page).toHaveURL(new RegExp(root + '$'));
+  await expect(card).not.toContainText('Resume');
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe('{bad');
+});
 
 test('Unknown trainers return to the catalogue', async ({ page }) => {
   await page.goto(root + '/unknown-trainer');

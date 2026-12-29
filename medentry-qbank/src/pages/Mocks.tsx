@@ -241,6 +241,10 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
 
   return <Shell><div className={`page-card mocks-page ${kind}`}>
     <h1>{title}</h1>
+    {data?.pendingExpiry && <p role="alert" className="error-text">
+      This browser could not save a mock that ran out of time. Free up storage, then{' '}
+      <button className="text-button" onClick={() => { void refresh().catch(() => undefined); }}>try saving again</button>.
+    </p>}
     {actionError && <p className="error-text" role="alert">{actionError}</p>}
     {kind === 'subtest' ? <div className="mocks-layout">
       <aside ref={sectionRail} className="mock-section-rail" aria-label="Subtest mock sections">{mockSections.map((value) => <button key={value} className={section === value ? 'selected' : ''} aria-pressed={section === value} onClick={() => changeSection(value)}><SectionIcon section={value} size={14} /><span>{sectionNames[value]}<small>{completedSubtestCount(value)}/{subtestReferences[value].length}</small></span></button>)}</aside>

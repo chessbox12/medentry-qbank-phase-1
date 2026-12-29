@@ -33,6 +33,7 @@ db.exec(`
     elapsed_seconds INTEGER NOT NULL DEFAULT 0,
     current_index INTEGER NOT NULL DEFAULT 0,
     visited_indexes TEXT NOT NULL DEFAULT '[]',
+    practice_reserved INTEGER NOT NULL DEFAULT 0,
     current_section INTEGER NOT NULL DEFAULT 0,
     transition_pending INTEGER NOT NULL DEFAULT 0,
     question_ids TEXT NOT NULL,
@@ -55,6 +56,10 @@ if (!attemptColumns.some((column) => column.name === 'timing_version')) {
 }
 if (!attemptColumns.some((column) => column.name === 'visited_indexes')) {
   db.exec("ALTER TABLE attempts ADD COLUMN visited_indexes TEXT NOT NULL DEFAULT '[]'");
+}
+
+if (!attemptColumns.some(column => column.name === 'practice_reserved')) {
+  db.exec('ALTER TABLE attempts ADD COLUMN practice_reserved INTEGER NOT NULL DEFAULT 0');
 }
 
 export function resetForTests() {

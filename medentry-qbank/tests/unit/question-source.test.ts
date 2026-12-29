@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { BANK_VERSION } from '../../server/fixtures.js';
-import { authorizeAttemptAsset, createQuestionSource, publicQuestion, resolveImportedAsset, scopeImportedAssets } from '../../server/question-source.js';
+import { authorizeAttemptAsset, createQuestionSource, publicQuestion, readImportedAsset, resolveImportedAsset, scopeImportedAssets } from '../../server/question-source.js';
 import checkServer from '../e2e/check-server.js';
 
 function bundle(section: 'VR' | 'DM' | 'QR', id: string) {
@@ -23,7 +23,7 @@ function bundle(section: 'VR' | 'DM' | 'QR', id: string) {
       explanation: 'Beta is the synthetic answer.',
       source: { ref: `${section.toLowerCase()}-synthetic-source`, digest: hash(`${section}:${id}:source`) },
     }],
-    exclusions: [],
+    exclusions: [] as Array<{ sourceRef: string; sourceDigest: string; reasons: string[] }>,
     summary: { total: 1, imported: 1, excluded: 0, exclusionReasons: {} },
     provenance: {},
   });
@@ -362,6 +362,90 @@ describe('local imported question provider', () => {
     expect(source.questionIds('QR')).toEqual(['imported-trusted-qr']);
   });
 
+  describe('reconciling independently sealed source decisions', () => {
+    type Sample = ReturnType<typeof bundle>;
+    function load(...documents: Sample[]) {
+      const directory = mkdtempSync(join(tmpdir(), 'provider-decisions-'));
+      const paths = documents.map((doc, index) => {
+        const file = join(directory, index + '.json');
+        writeFileSync(file, JSON.stringify(doc));
+        return file;
+      });
+      return createQuestionSource(paths, directory, documents.map(trustedBundleDigest));
+    }
+
+    function exclude(document: Sample, source: Sample['questions'][number]['source'], reasons: string[]) {
+      const provenance: Record<string, unknown> = document.provenance;
+      delete provenance.bundleContentDigest;
+      document.exclusions = [{ sourceRef: source.ref, sourceDigest: source.digest, reasons }];
+      document.summary = { total: 2, imported: 1, excluded: 1,
+        exclusionReasons: Object.fromEntries(reasons.map(reason => [reason, 1])) };
+      provenance.bundleContentDigest = hash(document);
+      return document;
+    }
+
+    it('rejects two revisions of a source under distinct question IDs in either order', () => {
+      const a = bundle('DM', 'synthetic-first');
+      const b = bundle('DM', 'synthetic-changed');
+      expect(() => load(a, b)).toThrow(/conflicting source decisions/i);
+      expect(() => load(b, a)).toThrow(/conflicting source decisions/i);
+      b.questions[0].source.ref += '-unrelated';
+      expect(load(a, seal(b)).questionIds('DM')).toEqual(['synthetic-first', 'synthetic-changed']);
+    });
+
+    it('does not resurrect a withdrawn approval by loading two different snapshots', () => {
+      const a = bundle('QR', 'synthetic-first');
+      const b = bundle('QR', 'synthetic-other');
+      b.questions[0].source.ref += '-other';
+      const source = a.questions[0].source;
+      for (const digest of [source.digest, hash('revised')]) {
+        exclude(seal(b), { ...source, digest }, ['not-explicitly-validated']);
+        expect(() => load(a, b)).toThrow(/conflicting source decisions/i);
+        expect(() => load(b, a)).toThrow(/conflicting source decisions/i);
+      }
+      exclude(seal(b), source, ['duplicate-source-ref']);
+      expect(() => load(b, a)).toThrow(/conflicting source decisions/i);
+      expect(load(b).questionIds('QR')).toEqual(['synthetic-other']);
+    });
+
+    it('allows only a local exact redundant DM or QR copy to be excluded beside an approval', () => {
+      for (const section of ['DM', 'QR', 'VR'] as const) {
+        const doc = bundle(section, 'synthetic-first');
+        if (section === 'VR') Object.assign(doc.questions[0], { groupId: 'vrg-' + '1'.repeat(24), stimulus: 'Synthetic' });
+        const source = doc.questions[0].source;
+        exclude(seal(doc), source, ['duplicate-source-ref']);
+        if (section === 'VR') expect(() => load(doc)).toThrow(/conflicting source decisions/i);
+        else expect(load(doc).questionIds(section)).toEqual(['synthetic-first']);
+        exclude(seal(doc), { ...source, digest: hash('revised') }, ['duplicate-source-ref']);
+        expect(() => load(doc)).toThrow(/conflicting source decisions/i);
+        exclude(seal(doc), source, ['duplicate-source-ref', 'source-not-validated']);
+        expect(() => load(doc)).toThrow(/conflicting source decisions/i);
+      }
+    });
+
+    it('keeps independently reviewed VR groups separate across bundles', () => {
+      const a = bundle('VR', 'synthetic-first');
+      const b = bundle('VR', 'synthetic-second');
+      b.questions[0].source.ref += '-other';
+      for (const doc of [a, b]) {
+        Object.assign(doc.questions[0], { groupId: 'vrg-' + '2'.repeat(24), stimulus: 'Synthetic passage' });
+        seal(doc);
+      }
+      expect(() => load(a, b)).toThrow(/passage.*bundles/i);
+      expect(() => load(b, a)).toThrow(/passage.*bundles/i);
+      Object.assign(b.questions[0], { groupId: 'vrg-' + '3'.repeat(24) });
+      expect(load(a, seal(b)).questionIds('VR')).toEqual(['synthetic-first', 'synthetic-second']);
+    });
+
+    it('rejects duplicate JSON decisions even when the final property would match the seal', () => {
+      const directory = mkdtempSync(join(tmpdir(), 'provider-duplicate-'));
+      const file = join(directory, 'ambiguous.json');
+      const doc = bundle('DM', 'synthetic-first');
+      writeFileSync(file, JSON.stringify(doc).replace('"questions":', '"questions":[],"questions":'));
+      expect(() => createQuestionSource([file], directory, [trustedBundleDigest(doc)])).toThrow(/duplicate key in import JSON/i);
+    });
+  });
+
   it('rejects unsealed or post-import edited bundles', () => {
     const directory = mkdtempSync(join(tmpdir(), 'medentry-provider-'));
     const unsealed = join(directory, 'unsealed.bundle.json');
@@ -473,6 +557,39 @@ describe('local imported question provider', () => {
     expect(() => createQuestionSource([dm], directory, [trustedBundleDigest(changedBytes)])).toThrow(/asset bytes do not match/);
   });
 
+  it('keeps provider answers, choices, membership and diagram roles unchanged across consumer edits', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-provider-'));
+    const file = join(directory, 'dm.json');
+    const dm = bundle('DM', 'reviewed-test-record');
+    const diagram = assetEntry('dm', 'diagram', 'immutable synthetic bytes', 'explanation');
+    mkdirSync(join(directory, 'assets', 'dm'), { recursive: true });
+    writeFileSync(join(directory, diagram.entry.path), diagram.bytes);
+    Object.assign(dm.questions[0], { assets: [diagram.entry] });
+    writeFileSync(file, JSON.stringify(seal(dm)));
+    const provider = createQuestionSource([file], directory, [trustedBundleDigest(dm)]);
+    const item = provider.questionById('reviewed-test-record')!;
+    const expected = structuredClone(item);
+    const exposed = publicQuestion(item);
+    item.correct = 'A';
+    item.assets![0].role = 'question';
+    exposed.options!.reverse();
+    item.section = 'QR';
+    expect(provider.questionById('reviewed-test-record')).toEqual(expected);
+    expect(provider.questionIds('DM')).toEqual(['reviewed-test-record']);
+    expect(publicQuestion(provider.questionById('reviewed-test-record')!).assets).toEqual([]);
+  });
+
+  it('rejects an empty or malformed asset list without reassigning asset roles', () => {
+    const attempt = { id: 'synthetic-only', status: 'submitted', bankVersion: 'retired' };
+    const request = { attemptId: attempt.id, section: 'qr', role: 'question', file: `image-${hash('image')}.png` };
+    const ok = { role: 'question', path: `/api/imported-assets/qr/${request.file}` };
+    for (const assets of [[], [null], 'broken', [ok, null], [undefined, ok], [{ ...ok, path: 42 }]]) {
+      const row = { section: 'QR', assets } as Parameters<typeof authorizeAttemptAsset>[3][number];
+      expect(authorizeAttemptAsset(attempt, 'new', request, [row])).toBeNull();
+      expect(scopeImportedAssets(row, attempt.id, ['question']).assets).toBeUndefined();
+    }
+  });
+
   it('fails closed if an imported asset changes after the provider has loaded', () => {
     const directory = mkdtempSync(join(tmpdir(), 'medentry-provider-'));
     const dm = join(directory, 'dm-assets.bundle.json');
@@ -487,7 +604,10 @@ describe('local imported question provider', () => {
     createQuestionSource([dm], directory, [trustedBundleDigest(document)]);
 
     expect(resolveImportedAsset('dm', asset.file, join(directory, 'assets'))).toBe(realpathSync(assetPath));
+    const checked = readImportedAsset('dm', asset.file, join(directory, 'assets'));
     writeFileSync(assetPath, 'mutated after source load');
+    expect(checked).toEqual(Buffer.from(asset.bytes));
+    expect(readImportedAsset('dm', asset.file, join(directory, 'assets'))).toBeNull();
     expect(resolveImportedAsset('dm', asset.file, join(directory, 'assets'))).toBeNull();
   });
 

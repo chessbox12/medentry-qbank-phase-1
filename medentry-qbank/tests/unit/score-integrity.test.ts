@@ -74,6 +74,41 @@ describe('shared score integrity', () => {
     expect(hasValidScore(validScore, { review, responses: { ...responses, 'score-dm-1': { s1: 'Yes', s2: 'No' } }, questionIds })).toBe(false);
   });
 
+  it('separates absent answers from damaged answers without invalidating other review targets', () => {
+    expect(responseOutcome(review[0], undefined).state).toBe('unanswered');
+    expect(responseOutcome(review[1], {}).state).toBe('unanswered');
+    for (const value of [null, false, 7, [], ['A'], { s1: null }, { wrong: 'Yes' }, 'missing']) {
+      expect(responseOutcome(review[1], value).state).toBe('unavailable');
+      const damaged = { ...responses, 'score-dm-1': value } as typeof responses;
+      expect(hasValidScore(validScore, { review, responses: damaged, questionIds })).toBe(false);
+      expect(responseOutcome(review[0], damaged['score-vr-1']).state).toBe('correct');
+    }
+  });
+
+  it('rejects malformed containers, section coercion and score attribution to another subtest', () => {
+    for (const value of [null, false, 'QR', 1, []]) {
+      expect(hasValidScore(validScore, { review, responses: value as unknown as typeof responses, questionIds })).toBe(false);
+      expect(hasValidScore(validScore, { review, responses, questionIds: value as unknown as typeof questionIds })).toBe(false);
+    }
+    const full = { review, responses, questionIds, section: null, activityType: 'full' as const };
+    expect(hasValidScore(validScore, full)).toBe(true);
+    expect(hasValidScore(validScore, { ...full, section: ['QR'] as unknown as 'QR' })).toBe(false);
+    const single = { ...full, activityType: 'practice' as const, section: 'VR' as const };
+    expect(hasValidScore(validScore, single)).toBe(false);
+    expect(hasValidScore(validScore, { ...full, questionIds: { ...questionIds, VR: questionIds.DM, DM: questionIds.VR } })).toBe(false);
+  });
+
+  it('does not accept corrupted answers even when unanswered totals would otherwise match', () => {
+    const empty = { ...validScore, correct: 0, partial: 0, unanswered: 2, earned: 0,
+      bySection: { VR: { earned: 0, possible: 1 }, DM: { earned: 0, possible: 1 } } };
+    expect(hasValidScore(empty, { review, responses: {}, questionIds })).toBe(true);
+    for (const value of [null, [], { s1: false }]) {
+      const damaged = { 'score-dm-1': value } as unknown as typeof responses;
+      expect(hasValidScore(empty, { review, responses: damaged, questionIds })).toBe(false);
+      expect(hasValidScore(empty, { responses: damaged, questionIds })).toBe(false);
+    }
+  });
+
   it('fails closed for a malformed statement renderer with no answer key', () => {
     const malformed: ReviewQuestion = {
       id: 'score-dm-empty', section: 'DM', category: 'Synthetic', renderer: 'yesno',

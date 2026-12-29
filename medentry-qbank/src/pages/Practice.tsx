@@ -5,6 +5,7 @@ import { api } from '../api';
 import { ClearAttemptDialog } from '../components/ClearAttemptDialog';
 import { useAppState } from '../context';
 import { Shell, SectionIcon, sectionNames } from '../components/Shell';
+import { canPracticeAgain, storeConfiguration } from '../practiceContinuation';
 import type { ResponseValue, ReviewQuestion, Section } from '../types';
 
 type Step = 'subtest' | 'category' | 'time';
@@ -34,20 +35,6 @@ function storedValue(key: string) {
   catch { return null; }
 }
 
-function storeConfiguration(section: Section, categories: string[], scope: 'all' | 'specific') {
-  try {
-    // Invalidate the old selection first so a quota error can't combine
-    // a new section with a previous set of categories.
-    sessionStorage.removeItem('practice-categories');
-    sessionStorage.removeItem('practice-category-scope');
-    sessionStorage.setItem('practice-section', section);
-    if (categories.length) {
-      sessionStorage.setItem('practice-category-scope', scope);
-      sessionStorage.setItem('practice-categories', JSON.stringify(categories));
-    }
-  } catch { /* Keep the current setup in React state if storage is blocked. */ }
-}
-
 function storedSection(): Section | null {
   const value = storedValue('practice-section');
   return value === 'VR' || value === 'DM' || value === 'QR' || value === 'SJT' ? value : null;
@@ -74,7 +61,11 @@ function durationLabel(durationSeconds: number) {
 }
 
 export function Practice() {
-  const { data, loading, error, refresh } = useAppState();
+  const { data: cachedData, loading, error, refresh } = useAppState();
+  const loadError = error || (cachedData && !cachedData.bankVersion ? 'The current question bank is unavailable.' : '');
+  const data = loadError ? null : cachedData;
+  const currentBank = useRef(data?.bankVersion);
+  useLayoutEffect(() => { currentBank.current = data?.bankVersion; }, [data?.bankVersion]);
   const navigate = useNavigate();
   const location = useLocation();
   const routeStep = location.pathname.split('/').at(-1);
@@ -99,17 +90,21 @@ export function Practice() {
   const startPendingRef = useRef(false);
   const clearOperationRef = useRef(0);
   const clearPendingRef = useRef(false);
-  const incomplete = useMemo(() => data?.attempts.filter((attempt) => attempt.activityType === 'practice' && attempt.status !== 'submitted' && !removedAttemptIds.has(attempt.id)) ?? [], [data, removedAttemptIds]);
-  const staleIncomplete = useMemo(() => incomplete.filter((attempt) => data && attempt.bankVersion !== data.bankVersion), [data, incomplete]);
-  const resumableIncomplete = useMemo(() => incomplete.filter((attempt) => !data || attempt.bankVersion === data.bankVersion), [data, incomplete]);
+  // Keep only the outstanding delete targets available while a partial clear is retried.
+  const clearData = dialog ? cachedData : data;
+  const incomplete = useMemo(() => clearData?.attempts.filter((attempt) => attempt.activityType === 'practice' && attempt.status !== 'submitted' && !removedAttemptIds.has(attempt.id)) ?? [], [clearData, removedAttemptIds]);
+  const staleIncomplete = useMemo(() => incomplete.filter((attempt) => attempt.bankVersion !== clearData?.bankVersion), [clearData, incomplete]);
+  const resumableIncomplete = useMemo(() => incomplete.filter((attempt) => data && attempt.bankVersion === data.bankVersion), [data, incomplete]);
+  const completedPractice = useMemo(() => data?.attempts.filter((attempt) =>
+    attempt.activityType === 'practice' && canPracticeAgain(attempt, data)) ?? [], [data]);
   const progressBySection = useMemo(() => Object.fromEntries((['VR', 'DM', 'QR', 'SJT'] as Section[]).map((value) => {
     if (!data) return [value, 0];
-    const completed = new Set(data.attempts
-      .filter((attempt) => attempt.activityType === 'practice' && attempt.status === 'submitted')
+    const completed = new Set(completedPractice
+      .filter((attempt) => attempt.section === value)
       .flatMap((attempt) => attempt.questionIds[value] ?? []));
     const available = data.fixtureCounts[value];
     return [value, available > 0 ? Math.min(100, Math.round((completed.size / available) * 100)) : 0];
-  })) as Record<Section, number>, [data]);
+  })) as Record<Section, number>, [completedPractice, data]);
   const isQR = activeSection === 'QR';
   const bankCategories = data?.categories[activeSection] ?? [];
   // Empty categories cannot contribute to the QR minimum or a persisted selection.
@@ -124,15 +119,19 @@ export function Practice() {
     ? selectedCategories.length === activeCategories.length && activeCategories.every((category) => selectedCategories.includes(category))
     : specificCategories.length === selectedCategories.length
       && (isQR ? specificCategories.length >= qrMinimumCategories : specificCategories.length === 1));
-  const fixtureCount = data?.fixtureCounts[activeSection] ?? questionsPerUnit[activeSection];
-  const selectionContract = data?.practiceSelection?.[activeSection];
+  // Ordinary starts exclude quit attempts. Retries use only the distinct
+  // missed questions in compatible history, even for a partial unit.
+  const remaining = retryIncorrect ? data?.retryAvailability?.[activeSection] : data?.practiceAvailability?.[activeSection];
+  const fixtureCount = remaining?.count ?? (retryIncorrect ? 0 : data?.fixtureCounts[activeSection] ?? 0);
+  const categoryCounts = remaining?.categoryCounts ?? (retryIncorrect ? undefined : data?.categoryCounts[activeSection]);
+  const selectionContract = retryIncorrect ? undefined : data?.practiceSelection?.[activeSection];
   const scopedSelection = categoryScope === 'all'
     ? selectionContract?.all
     : selectedCategories.length === 1 ? selectionContract?.categories[selectedCategories[0]] : undefined;
   const supportedQuestionCounts = scopedSelection?.counts;
   const eligibleQuestionCount = categoryScope === 'all'
     ? fixtureCount
-    : selectedCategories.reduce((total, category) => total + (data?.categoryCounts?.[activeSection]?.[category] ?? 0), 0);
+    : selectedCategories.reduce((total, category) => total + (categoryCounts?.[category] ?? 0), 0);
   const supportsQuestionCount = (questions: number) => questions > 0 && (supportedQuestionCounts
     ? supportedQuestionCounts.includes(questions)
     : questions <= eligibleQuestionCount);
@@ -206,7 +205,7 @@ export function Practice() {
     navigate(`${practiceRoot}/time`);
   };
   const start = async () => {
-    if (startPendingRef.current || clearPendingRef.current || !categoriesAreValid) return;
+    if (startPendingRef.current || clearPendingRef.current || !data || !categoriesAreValid) return;
     if (mode === 'timed' && !timedCountIsValid) return;
     if (mode === 'untimed' && !unitsAreValid) {
       setActionError(unitsValidation || 'Choose a valid number of units.');
@@ -221,13 +220,26 @@ export function Practice() {
     try {
       let retryQuestionIds: string[] | undefined;
       if (retryIncorrect) {
-        const completed = data?.attempts.filter((attempt) => attempt.activityType === 'practice' && attempt.section === activeSection && attempt.status === 'submitted') ?? [];
+        const completed = completedPractice.filter((attempt) => attempt.section === activeSection);
         const attempts = await Promise.all(completed.map((attempt) => api.attempt(attempt.id)));
         if (!isCurrent()) return;
-        retryQuestionIds = Array.from(new Set(attempts.flatMap((attempt) => (attempt.review ?? []).filter((question) => !isCorrect(question, attempt.responses[question.id])).map((question) => question.id))));
-        if (!retryQuestionIds.length) throw new Error(`There are no incorrect ${sectionNames[activeSection]} questions to retry.`);
+        if (currentBank.current !== data.bankVersion || attempts.some((attempt, index) =>
+          attempt.id !== completed[index].id || attempt.activityType !== 'practice' || attempt.section !== activeSection
+          || !canPracticeAgain(attempt, data) || !attempt.review?.length
+          || attempt.review.length !== completed[index].questionIds[activeSection].length
+          || attempt.review.some((question, i) => question.section !== activeSection || question.id !== completed[index].questionIds[activeSection][i]))) {
+          throw new Error('The practice history has changed. Reload QBank before retrying.');
+        }
+        retryQuestionIds = Array.from(new Set(attempts.flatMap((attempt) => (attempt.review ?? [])
+          .filter((question) => selectedCategories.includes(question.category) && !isCorrect(question, attempt.responses[question.id]))
+          .map((question) => question.id))));
+        if (!retryQuestionIds.length || retryQuestionIds.length !== eligibleQuestionCount) {
+          throw new Error('The practice history has changed. Reload QBank before retrying.');
+        }
       }
-      const attempt = await api.start({ activityType: 'practice', section: activeSection, categories: selectedCategories, questionCount: count, mode, retryQuestionIds });
+      const attempt = await api.start({ activityType: 'practice', section: activeSection, categories: selectedCategories,
+        questionCount: mode === 'untimed' ? untimedCount : count,
+        mode, retryQuestionIds, expectedBankVersion: data.bankVersion });
       if (!isCurrent()) { void refresh().catch(() => undefined); return; }
       try { await refresh(); } catch { /* The destination loads the created attempt directly. */ }
       if (isCurrent()) navigate(`/attempt/${attempt.id}`);
@@ -283,16 +295,25 @@ export function Practice() {
     }
   };
   const availableQuestionCount = categoriesAreValid
-    ? (supportedQuestionCounts?.at(-1) ?? eligibleQuestionCount)
+    ? (supportedQuestionCounts ? supportedQuestionCounts.at(-1) ?? 0 : eligibleQuestionCount)
     : fixtureCount;
   const unitQuestionCounts = scopedSelection?.unitQuestionCounts;
   const unitSize = Math.max(1, Math.min(questionsPerUnit[activeSection], availableQuestionCount));
-  const maxUnits = unitQuestionCounts?.length ?? Math.floor(availableQuestionCount / unitSize);
+  const maxUnits = unitQuestionCounts?.length ?? (retryIncorrect
+    ? Math.ceil(availableQuestionCount / unitSize)
+    : Math.floor(availableQuestionCount / unitSize));
+  const questionsForUnits = (units: number) => unitQuestionCounts?.[units - 1] ?? Math.min(units * unitSize, availableQuestionCount);
   const parsedUnits = Number(unitsInput);
+  const untimedCount = questionsForUnits(parsedUnits);
   const unitsAreWhole = /^\d+$/.test(unitsInput) && Number.isInteger(parsedUnits);
   const unitsAreValid = unitsAreWhole && parsedUnits >= 1 && parsedUnits <= maxUnits;
+  const unavailableMessage = retryIncorrect
+    ? remaining ? 'No incorrect questions are available for this selection.' : 'Retry counts are unavailable. Reload QBank before retrying.'
+    : remaining && !availableQuestionCount
+      ? 'No questions remain for this selection. Continue or clear an unfinished attempt, or change your selection.'
+      : 'No practice units are available for this selection.';
   const unitsValidation = !maxUnits
-    ? 'No practice units are available for this selection.'
+    ? unavailableMessage
     : unitsInput === ''
       ? 'Enter the number of units.'
       : !unitsAreWhole
@@ -300,11 +321,8 @@ export function Practice() {
         : parsedUnits < 1
           ? 'Number of units must be at least 1.'
           : parsedUnits > maxUnits
-            ? `Max questions limit is ${unitQuestionCounts?.at(-1) ?? maxUnits * unitSize}.`
+            ? `Max questions limit is ${questionsForUnits(maxUnits)}.`
             : '';
-  const questionsForUnits = (units: number) => unitQuestionCounts?.[units - 1] ?? units * unitSize;
-  const supportedCountKey = supportedQuestionCounts?.join(',') ?? `range:${eligibleQuestionCount}`;
-  const unitCountKey = unitQuestionCounts?.join(',') ?? `fixed:${unitSize}:${maxUnits}`;
   useEffect(() => {
     if (step !== 'time' || !data) return;
     if (mode === 'timed') {
@@ -315,8 +333,8 @@ export function Practice() {
       }
       return;
     }
-    if (unitsAreValid) setCount(unitQuestionCounts?.[parsedUnits - 1] ?? parsedUnits * unitSize);
-  }, [activeSection, data, eligibleQuestionCount, mode, parsedUnits, step, supportedCountKey, supportedQuestionCounts, timedCountIsValid, unitCountKey, unitQuestionCounts, unitSize, unitsAreValid]);
+    if (unitsAreValid) setCount(untimedCount);
+  }, [activeSection, data, eligibleQuestionCount, mode, step, supportedQuestionCounts, timedCountIsValid, unitsAreValid, untimedCount]);
   const chooseMode = (value: 'timed' | 'untimed') => {
     editConfiguration();
     setMode(value);
@@ -375,27 +393,30 @@ export function Practice() {
               <i aria-hidden="true" /><span>Power Up with AI</span><Info size={16} aria-hidden="true" />
             </label>
             <label className="switch-row" title="Only include questions you previously missed in this selection">
-              <input type="checkbox" checked={retryIncorrect} disabled={busy} onChange={(event) => { editConfiguration(); setRetryIncorrect(event.target.checked); }} />
+              <input type="checkbox" checked={retryIncorrect} disabled={busy || !data} onChange={(event) => { editConfiguration(); setRetryIncorrect(event.target.checked); }} />
               <i aria-hidden="true" /><span>Retry incorrect</span><Info size={16} aria-hidden="true" />
             </label>
           </aside>
           <section className={`setup-content setup-content-${step}`} data-section={activeSection} key={step}>
             {step !== 'subtest' && <button type="button" className="practice-mobile-back" onClick={() => navigate(`${practiceRoot}/${step === 'time' ? 'category' : 'subtest'}`)}><ChevronLeft size={14} />{step === 'time' ? 'Category' : 'Subtest'}</button>}
             {loading && !error && <p role="status">Loading QBank…</p>}
-            {!data && error && <div role="alert" className="practice-load-error error-text">
-              <span>{error}</span>
+            {!dialog && loadError && <div role="alert" className="practice-load-error error-text">
+              <span>{actionError || loadError}</span>
               <button className="button primary" aria-disabled={loading} aria-busy={loading} onClick={() => {
-                if (!loading) void refresh().catch(() => undefined);
+                if (!loading) {
+                  setActionError('');
+                  void refresh().catch(() => undefined);
+                }
               }}>{loading ? 'TRYING…' : 'TRY AGAIN'}</button>
             </div>}
-            {data && !dialog && (actionError || error) && <p className="error-text" role="alert">{actionError || error}</p>}
+            {data && !dialog && actionError && <p className="error-text" role="alert">{actionError}</p>}
             {step === 'subtest' && data && <>
               <div className="setup-title-row"><h2>Subtest</h2><button className="text-button" onClick={() => navigate('/ucat/qbank/history')}>View previous attempts</button></div>
               <p className="setup-prompt">Which subtest would you like to practice?</p>
               <div className="subtest-grid">
                 {(['VR', 'DM', 'QR', 'SJT'] as Section[]).map((value) => <button key={value} className={`subtest-card ${section === value ? 'selected' : ''}`} onClick={() => chooseSection(value)}>
                   <div className="subtest-card-top"><span className="section-bubble"><SectionIcon section={value} size={24} /></span><strong>{sectionNames[value]}</strong></div>
-                  <div className="progress-line" aria-label={`${sectionNames[value]} local fixture progress ${progressBySection[value]}%`}><i style={{ width: `${progressBySection[value]}%` }} /><span>{progressBySection[value]}%</span></div>
+                  <div className="progress-line" aria-label={`${sectionNames[value]} ${data.importedSections?.includes(value) ? 'practice' : 'local fixture'} progress ${progressBySection[value]}%`}><i style={{ width: `${progressBySection[value]}%` }} /><span>{progressBySection[value]}%</span></div>
                 </button>)}
               </div>
             </>}
@@ -423,19 +444,22 @@ export function Practice() {
               <div className="choice-row" role="tablist" aria-label="Practice timing"><button ref={timedTabRef} id="practice-tab-timed" role="tab" aria-selected={mode === 'timed'} aria-controls="practice-panel-timed" tabIndex={mode === 'timed' ? 0 : -1} className={mode === 'timed' ? 'selected' : ''} disabled={busy} onKeyDown={handleTimingKeys} onClick={() => chooseMode('timed')}>TIMED</button><button ref={untimedTabRef} id="practice-tab-untimed" role="tab" aria-selected={mode === 'untimed'} aria-controls="practice-panel-untimed" tabIndex={mode === 'untimed' ? 0 : -1} className={mode === 'untimed' ? 'selected' : ''} disabled={busy} onKeyDown={handleTimingKeys} onClick={() => chooseMode('untimed')}>UNTIMED</button></div>
               {mode === 'timed' ? <div id="practice-panel-timed" className="mode-panel" role="tabpanel" aria-label="TIMED" aria-labelledby="practice-tab-timed" key="timed">
                 <p className="time-prompt">How much time would you like to spend (approximately)?</p>
+                {!availableQuestionCount && <p className="unit-validation" role="status">{unavailableMessage}</p>}
+                {retryIncorrect && availableQuestionCount > 0 && availableQuestionCount < timedChoices[activeSection][0].questions &&
+                  <p className="unit-validation" role="status">Choose Untimed to retry {availableQuestionCount} incorrect {availableQuestionCount === 1 ? 'question' : 'questions'}.</p>}
                 <div className="size-grid">{timedChoices[activeSection].map(({ questions, durationSeconds }) => {
                   const unavailable = !supportsQuestionCount(questions);
                   const duration = durationLabel(durationSeconds);
-                  return <button key={questions} className={count === questions ? 'selected' : ''} disabled={busy || unavailable} aria-pressed={count === questions} aria-label={`${duration} — ${questions} Questions${unavailable ? ' (unavailable)' : ''}`} title={unavailable ? 'This size will be available when the complete bank is integrated.' : undefined} onClick={() => { editConfiguration(); setCount(questions); }}><strong>{duration}</strong><span>{questions}{'\u00a0'}Questions</span></button>;
+                  return <button key={questions} className={count === questions && !unavailable ? 'selected' : ''} disabled={busy || unavailable} aria-pressed={count === questions && !unavailable} aria-label={`${duration} — ${questions} Questions${unavailable ? ' (unavailable)' : ''}`} title={unavailable ? 'This size is unavailable for the current selection.' : undefined} onClick={() => { editConfiguration(); setCount(questions); }}><strong>{duration}</strong><span>{questions}{'\u00a0'}Questions</span></button>;
                 })}</div>
                 <p className="practice-recommendation">If you would like to do longer timed practice, we recommend you do a <button onClick={() => navigate('/ucat/qbank/subtest-mocks')}>Subtest Mock</button> or a <button onClick={() => navigate('/ucat/qbank/full-exam-mocks')}>Full Mock</button>.</p>
                 <button className="button primary start-practice" disabled={busy || !timedCountIsValid} onClick={start}>START PRACTICE <Play size={18} /></button>
               </div> : <div id="practice-panel-untimed" className="mode-panel untimed-panel" role="tabpanel" aria-label="UNTIMED" aria-labelledby="practice-tab-untimed" key="untimed">
                 <div className="untimed-advice"><Info size={15} /><p>We recommend that you select timed practice to simulate the live UCAT and so more accurate feedback can be provided.</p></div>
                 <h3>How many questions / units would you like to practice?</h3>
-                <label className="unit-input"><span>Number of units</span><input aria-label="Number of units" type="number" min={1} max={maxUnits} step={1} value={unitsInput} disabled={busy} aria-invalid={!unitsAreValid} aria-describedby={unitsAreValid ? 'practice-unit-question-count' : 'practice-unit-validation'} onChange={(event) => updateUnits(event.currentTarget.value)} /></label>
+                <label className="unit-input"><span>Number of units</span><input aria-label="Number of units" type="number" min={maxUnits ? 1 : 0} max={maxUnits} step={1} value={maxUnits ? unitsInput : ''} disabled={busy || !maxUnits} aria-invalid={!unitsAreValid} aria-describedby={unitsAreValid ? 'practice-unit-question-count' : 'practice-unit-validation'} onChange={(event) => updateUnits(event.currentTarget.value)} /></label>
                 {unitsAreValid
-                  ? <p id="practice-unit-question-count" className="untimed-question-count">{questionsForUnits(parsedUnits)} Questions</p>
+                  ? <p id="practice-unit-question-count" className="untimed-question-count">{untimedCount} {untimedCount === 1 ? 'Question' : 'Questions'}</p>
                   : <p id="practice-unit-validation" className="unit-validation" role="status" aria-live="polite">{unitsValidation}</p>}
                 <button className="button primary start-practice" disabled={busy || !unitsAreValid} onClick={start}>START PRACTICE <Play size={18} /></button>
               </div>}

@@ -3,6 +3,7 @@ import type { Attempt, Bootstrap, ResponseValue, Section } from './types';
 import { assertValidQuestionResponse, practiceVisits, updatedFlags } from '../server/response-validation';
 import { historySummary } from '../server/history';
 import { practiceClocks } from '../server/practice-clock';
+import { activePracticeIds, hasRetryReview, practiceAvailability, readableQuestion, readableReview, retryInventory } from '../server/practice-selection';
 
 const clocks = practiceClocks();
 function practiceNow(attempt: Attempt) {
@@ -31,8 +32,14 @@ function practiceDurationSeconds(section: Section, questionCount: number) {
   return Math.max(1, Math.round((questionCount * timing.seconds) / timing.questions));
 }
 
-function categoryCounts(section: Section) {
-  return questionIds(section).reduce<Record<string, number>>((counts, id) => {
+function remainingPracticeIds(section: Section, attempts: Attempt[]) {
+  const reserved = new Set(attempts.filter(a => a.activityType === 'practice' && a.status === 'active'
+    && a.practiceReserved && a.bankVersion === BANK_VERSION && a.section === section).flatMap(a => a.questionIds[section]));
+  return questionIds(section).filter(id => !reserved.has(id));
+}
+
+function categoryCounts(section: Section, ids = questionIds(section)) {
+  return ids.reduce<Record<string, number>>((counts, id) => {
     const category = questionById(id)?.category;
     if (category) counts[category] = (counts[category] ?? 0) + 1;
     return counts;
@@ -56,9 +63,11 @@ type StartInput = {
   mode?: 'timed' | 'untimed';
   definitionId?: string;
   retryQuestionIds?: string[];
+  expectedBankVersion?: string;
 };
 
 export type SaveInput = {
+  reserveQuestions?: boolean;
   response?: { questionId: string; value: ResponseValue };
   flag?: { questionId: string; flagged: boolean };
   toggleFlag?: string;
@@ -72,24 +81,84 @@ function emptyQuestionMap(): Record<Section, string[]> {
   return { VR: [], DM: [], QR: [], SJT: [] };
 }
 
-function readAttempts(): Attempt[] {
-  try {
-    const value = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
-    return Array.isArray(value) ? value : [];
-  } catch {
-    return [];
-  }
+type AttemptStore = { attempts: Attempt[]; unreadable: unknown[]; raw: string | null };
+
+// Check the fields History and the expiry handler must iterate. Individual
+// answers and review snapshots have their own per-question recovery paths.
+function readableAttempt(row: unknown): row is Attempt {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return false;
+  const a = row as Attempt;
+  if (typeof a.id !== 'string' || !a.id.trim() || typeof a.label !== 'string'
+    || !['practice', 'subtest', 'full'].includes(a.activityType)
+    || (a.activityType === 'full' ? a.section != null : !a.section || !sections.includes(a.section))
+    || !Number.isInteger(a.currentSection) || !sections[a.currentSection]
+    || !['active', 'submitted', 'transition'].includes(a.status)
+    || typeof a.createdAt !== 'string' || typeof a.updatedAt !== 'string'
+    || (a.submittedAt != null && typeof a.submittedAt !== 'string')
+    || !a.questionIds || typeof a.questionIds !== 'object' || Array.isArray(a.questionIds)
+    || !Object.values(a.questionIds).every(ids => Array.isArray(ids) && ids.every(id => typeof id === 'string'))
+    || !Array.isArray(a.flags) || a.flags.some(id => typeof id !== 'string')) return false;
+  if (a.status === 'submitted') return true;
+  const section = a.activityType === 'full' ? sections[a.currentSection] : a.section;
+  const ids = allAttemptQuestionIds(a);
+  const timed = a.status === 'active' && a.mode === 'timed';
+  return !!section && sections.includes(section) && !!a.questionIds[section]?.length
+    && (a.mode === 'timed' || (a.mode === 'untimed' && a.activityType === 'practice'))
+    && (a.status !== 'transition' || a.activityType === 'full')
+    && Number.isInteger(a.currentIndex) && a.currentIndex >= 0 && a.currentIndex < a.questionIds[section].length
+    && Array.isArray(a.questions) && a.questions.length === ids.length && new Set(ids).size === ids.length
+    && a.questions.every((q, i) => readableQuestion(q) && q.id === ids[i] && a.questionIds[q.section]?.includes(q.id))
+    && !!a.responses && typeof a.responses === 'object' && !Array.isArray(a.responses)
+    && Array.isArray(a.lockedSections) && a.lockedSections.every(s => sections.includes(s))
+    && Number.isFinite(a.elapsedSeconds) && a.elapsedSeconds >= 0
+    && (a.activeStartedAt == null || Number.isFinite(a.activeStartedAt))
+    && (timed ? a.deadline != null && Number.isFinite(a.deadline) && a.deadline > 0 && a.deadline < 8.64e15 : a.deadline == null);
 }
 
-function writeAttempts(attempts: Attempt[]) {
-  localStorage.setItem(storageKey, JSON.stringify(attempts));
+function readAttempts(): AttemptStore {
+  const raw = localStorage.getItem(storageKey);
+  let values: unknown;
+  try { values = raw === null ? [] : JSON.parse(raw); }
+  catch { throw new Error('Saved practice history is unreadable. The original data has been kept.'); }
+  if (!Array.isArray(values)) throw new Error('Saved practice history has an unknown format. The original data has been kept.');
+  const attempts: Attempt[] = [];
+  const unreadable: unknown[] = [];
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const entry of values) {
+    if (typeof entry?.id !== 'string') continue;
+    if (seen.has(entry.id)) duplicates.add(entry.id);
+    seen.add(entry.id);
+  }
+  for (const entry of values) {
+    if (readableAttempt(entry) && !duplicates.has(entry.id)) attempts.push(entry);
+    else unreadable.push(entry);
+  }
+  return { attempts, unreadable, raw };
+}
+
+function writeAttempts(store: AttemptStore, allowPendingExpiry = false) {
+  const saved = JSON.stringify([...store.attempts, ...store.unreadable]);
+  if (store.raw !== localStorage.getItem(storageKey)) {
+    throw new Error('Practice history changed in another tab. Refresh before trying again.');
+  }
+  try { localStorage.setItem(storageKey, saved); }
+  catch (error) {
+    // Expiry can be recomputed from the original deadline on the next read.
+    // User mutations and stale-tab conflicts must still fail explicitly.
+    if (allowPendingExpiry) return false;
+    throw error;
+  }
+  store.raw = saved;
+  return true;
 }
 
 function findAttempt(id: string) {
-  const attempts = readAttempts();
+  const store = readAttempts();
+  const { attempts } = store;
   const index = attempts.findIndex((attempt) => attempt.id === id);
   if (index < 0) throw new Error('Attempt not found');
-  return { attempts, index, attempt: attempts[index] };
+  return { store, index, attempt: attempts[index] };
 }
 
 function assertCurrentBank(attempt: Attempt) {
@@ -124,9 +193,9 @@ function assertTimedPracticeMutationBoundary(attempt: Attempt, input: SaveInput,
   return true;
 }
 
-function saveAttempt(attempts: Attempt[], index: number, attempt: Attempt) {
-  attempts[index] = attempt;
-  writeAttempts(attempts);
+function saveAttempt(store: AttemptStore, index: number, attempt: Attempt) {
+  store.attempts[index] = attempt;
+  writeAttempts(store);
   return structuredClone(attempt);
 }
 
@@ -213,26 +282,27 @@ function expire(attempt: Attempt) {
   return finalize(attempt, new Date(attempt.deadline).toISOString());
 }
 
-function withExpiry(id: string) {
+function withExpiry(id: string, readOnly = false) {
   const record = findAttempt(id);
   assertCurrentBank(record.attempt);
   const expired = expire(record.attempt);
-  if (expired !== record.attempt) return { ...record, attempt: saveAttempt(record.attempts, record.index, expired) };
+  if (expired !== record.attempt) {
+    record.store.attempts[record.index] = expired;
+    writeAttempts(record.store, readOnly);
+    return { ...record, attempt: expired };
+  }
   return record;
-}
-
-function attemptCount(activityType: Attempt['activityType'], section: Section | null) {
-  return readAttempts().filter((attempt) => attempt.activityType === activityType && attempt.section === section).length + 1;
 }
 
 function createAttempt(input: StartInput) {
   assertValidStartInput(input);
+  const store = readAttempts();
+  const { attempts } = store;
   if (input.activityType !== 'practice' && input.definitionId) {
-    const attempts = readAttempts();
     const index = attempts.findIndex((attempt) => attempt.activityType === input.activityType && attempt.definitionId === input.definitionId && attempt.bankVersion === BANK_VERSION && attempt.status !== 'submitted');
     if (index >= 0) {
       const current = expire(attempts[index]);
-      if (current !== attempts[index]) saveAttempt(attempts, index, current);
+      if (current !== attempts[index]) saveAttempt(store, index, current);
       if (current.status !== 'submitted') return structuredClone(current);
     }
   }
@@ -245,9 +315,8 @@ function createAttempt(input: StartInput) {
 
   if (input.activityType === 'practice') {
     if (!section || !sections.includes(section)) throw new Error('Choose a valid subtest');
-    const sectionQuestions = Array.isArray(input.retryQuestionIds)
-      ? [...new Set(input.retryQuestionIds)].filter((id) => questionById(id)?.section === section)
-      : questionIds(section);
+    const sectionQuestions = input.retryQuestionIds === undefined ? remainingPracticeIds(section, attempts)
+      : activePracticeIds(questionIds(section), input.retryQuestionIds);
     const available = input.categories?.length
       ? sectionQuestions.filter((id) => input.categories?.includes(questionById(id)?.category ?? ''))
       : sectionQuestions;
@@ -258,7 +327,8 @@ function createAttempt(input: StartInput) {
     }
     const count = input.questionCount ?? available.length;
     ids[section] = available.slice(0, count);
-    label = `${sectionNames[section]} #${attemptCount('practice', section)}`;
+    const nextNumber = attempts.filter(a => a.activityType === 'practice' && a.section === section).length + 1;
+    label = `${sectionNames[section]} #${nextNumber}`;
     durationSeconds = practiceDurationSeconds(section, count);
   } else if (input.activityType === 'subtest') {
     const definition = definitions.find((item) => item.id === input.definitionId && item.type === 'subtest');
@@ -306,7 +376,8 @@ function createAttempt(input: StartInput) {
     questions: flatIds.map(questionById).filter((question): question is NonNullable<typeof question> => Boolean(question)).map(publicQuestion),
     reviewMeta: {},
   };
-  writeAttempts([attempt, ...readAttempts()]);
+  attempts.unshift(attempt);
+  writeAttempts(store);
   practiceNow(attempt);
   return structuredClone(attempt);
 }
@@ -318,6 +389,9 @@ function assertValidStartInput(input: StartInput) {
   if (input.mode !== undefined && input.mode !== 'timed' && input.mode !== 'untimed') throw new Error('Choose a valid timing mode');
   if (input.activityType === 'practice') {
     if (input.definitionId !== undefined) throw new Error('Practice attempts cannot use a mock definition');
+    if (input.expectedBankVersion !== undefined && input.expectedBankVersion !== BANK_VERSION) {
+      throw new Error('The question bank has changed. Reload QBank before starting Practice.');
+    }
     if (input.categories !== undefined && (!Array.isArray(input.categories) || input.categories.some((value) => typeof value !== 'string'))) {
       throw new Error('Choose valid Practice categories');
     }
@@ -340,30 +414,46 @@ function assertValidStartInput(input: StartInput) {
 }
 
 function bootstrap(): Bootstrap {
-  const attempts = readAttempts().map(expire).sort((left, right) => {
+  const store = readAttempts();
+  const attempts = store.attempts.map(expire);
+  let pendingExpiry = false;
+  if (attempts.some((a, i) => a !== store.attempts[i])) {
+    store.attempts = [...attempts];
+    pendingExpiry = !writeAttempts(store, true);
+  }
+  attempts.sort((left, right) => {
     const leftTime = left.status === 'submitted' ? left.submittedAt ?? left.createdAt : left.updatedAt;
     const rightTime = right.status === 'submitted' ? right.submittedAt ?? right.createdAt : right.updatedAt;
     return rightTime.localeCompare(leftTime);
   });
-  writeAttempts(attempts);
+  const retry = retryInventory(sections, BANK_VERSION, questionById);
   return {
+    ...(store.unreadable.length && { unreadableAttempts: store.unreadable.length }),
+    ...(pendingExpiry && { pendingExpiry }),
     bankVersion: BANK_VERSION,
+    retryAvailability: retry.counts,
     fixtureCounts: Object.fromEntries(sections.map((section) => [section, questionIds(section).length])) as Record<Section, number>,
     categories: Object.fromEntries(sections.map((section) => [section, [...new Set(questionIds(section).map((id) => questionById(id)?.category).filter((value): value is string => Boolean(value)))] ])) as Record<Section, string[]>,
     categoryCounts: Object.fromEntries(sections.map((section) => [section, categoryCounts(section)])) as Record<Section, Record<string, number>>,
     definitions,
-    attempts: attempts.map(attempt => historySummary(attempt, BANK_VERSION)),
+    practiceAvailability: practiceAvailability(sections, questionIds, section => remainingPracticeIds(section, attempts), categoryCounts),
+    attempts: attempts.map(attempt => historySummary(attempt, BANK_VERSION, retry.include(attempt))),
   };
 }
 
 export const demoApi = {
   bootstrap: async () => bootstrap(),
   attempt: async (id: string) => {
-    const { attempt } = withExpiry(id);
+    const { attempt } = withExpiry(id, true);
     if (attempt.activityType === 'practice' && attempt.mode === 'timed' && attempt.status === 'active') {
       return structuredClone({ ...attempt, practiceObservedAt: practiceNow(attempt) });
     }
-    return structuredClone(attempt);
+    const snapshot = structuredClone(attempt);
+    // Older rehearsals stored illustrative percentages. Do not present
+    // these as poll evidence or rewrite the original record on read.
+    if (!readableReview(snapshot.review)) delete snapshot.review;
+    else for (const question of snapshot.review) delete question.polls;
+    return snapshot;
   },
   start: async (input: StartInput) => createAttempt(input),
   save: async (id: string, input: SaveInput) => {
@@ -371,6 +461,7 @@ export const demoApi = {
     const receivedAt = practiceNow(record.attempt);
     const reachedTimedPracticeBoundary = assertTimedPracticeMutationBoundary(record.attempt, input, receivedAt);
     if (reachedTimedPracticeBoundary
+      && input.reserveQuestions !== true
       && !input.response?.questionId
       && input.toggleFlag === undefined
       && input.flag === undefined
@@ -411,20 +502,21 @@ export const demoApi = {
       flags,
       currentIndex,
       ...(attempt.activityType === 'practice' && attempt.status === 'active' && {
+        ...(input.reserveQuestions === true && { practiceReserved: true }),
         visitedIndexes: practiceVisits(attempt.visitedIndexes, activeQuestionIds.length, attempt.currentIndex, currentIndex),
       }),
       elapsedSeconds: attempt.status === 'active' && attempt.mode === 'untimed' && Number.isFinite(input.elapsedSeconds) ? Math.max(attempt.elapsedSeconds, Number(input.elapsedSeconds)) : attempt.elapsedSeconds,
       reviewMeta,
       updatedAt: new Date().toISOString(),
     };
-    return saveAttempt(record.attempts, record.index, attempt);
+    return saveAttempt(record.store, record.index, attempt);
   },
   submit: async (id: string) => {
     const record = withExpiry(id);
     if (record.attempt.activityType === 'full' && record.attempt.currentSection < sections.length - 1 && record.attempt.status !== 'submitted') {
       throw new Error('Complete each full-mock section before final submission');
     }
-    const result = saveAttempt(record.attempts, record.index,
+    const result = saveAttempt(record.store, record.index,
       finalize(record.attempt, new Date(practiceNow(record.attempt)).toISOString()));
     clocks.release(id);
     return result;
@@ -442,7 +534,7 @@ export const demoApi = {
     const startedAt = attempt.activeStartedAt ?? new Date(attempt.createdAt).getTime();
     const elapsedSeconds = attempt.elapsedSeconds
       + Math.max(1, Math.ceil(Math.max(0, switchedAt - startedAt) / 1000));
-    const result = saveAttempt(record.attempts, record.index, {
+    const result = saveAttempt(record.store, record.index, {
       ...attempt,
       mode: 'untimed',
       deadline: null,
@@ -458,10 +550,10 @@ export const demoApi = {
     const attempt = record.attempt;
     if (attempt.activityType !== 'full') throw new Error('Only full mocks have section handoffs');
     if (attempt.status === 'submitted' || attempt.status === 'transition') return structuredClone(attempt);
-    if (attempt.currentSection >= sections.length - 1) return saveAttempt(record.attempts, record.index, finalize(attempt));
+    if (attempt.currentSection >= sections.length - 1) return saveAttempt(record.store, record.index, finalize(attempt));
     const current = sections[attempt.currentSection];
     const endedAt = Date.now();
-    return saveAttempt(record.attempts, record.index, {
+    return saveAttempt(record.store, record.index, {
       ...attempt,
       status: 'transition',
       transitionPending: true,
@@ -478,7 +570,7 @@ export const demoApi = {
     if (attempt.activityType !== 'full' || attempt.status !== 'transition') throw new Error('No section transition is pending');
     const currentSection = Math.min(attempt.currentSection + 1, sections.length - 1);
     const activeStartedAt = Date.now();
-    return saveAttempt(record.attempts, record.index, {
+    return saveAttempt(record.store, record.index, {
       ...attempt,
       status: 'active',
       transitionPending: false,
@@ -492,21 +584,18 @@ export const demoApi = {
   retry: async (id: string) => {
     const attempt = withExpiry(id).attempt;
     if (attempt.status !== 'submitted') throw new Error('Submit the original attempt before retrying');
-    const reviewed = new Map((attempt.review ?? []).map((question) => [question.id, question]));
-    const allIds = sections.flatMap((section) => attempt.questionIds[section] ?? []);
-    const incorrect = allIds.filter((questionId) => {
-      const question = reviewed.get(questionId);
-      return question && responseScore(question.correct, attempt.responses[questionId]).earned < 1;
-    });
-    const section = attempt.section ?? reviewed.get(incorrect[0] ?? '')?.section;
-    if (!section || !incorrect.length) throw new Error('There are no incorrect questions to retry');
+    if (attempt.bankVersion !== BANK_VERSION) throw new Error('The question bank has changed. Review is still available.');
+    if (!hasRetryReview(attempt, questionById)) throw new Error('Cannot retry an incomplete or inconsistent saved review.');
+    const section = attempt.section;
+    const incorrect = attempt.review.filter(q => responseScore(q.correct, attempt.responses[q.id]).earned < 1).map(q => q.id);
+    if (!incorrect.length) throw new Error('There are no incorrect questions to retry');
     return createAttempt({ activityType: 'practice', section, mode: 'untimed', retryQuestionIds: incorrect });
   },
   remove: async (id: string) => {
     const record = findAttempt(id);
     if (record.attempt.status === 'submitted') throw new Error('Completed attempts are immutable');
-    record.attempts.splice(record.index, 1);
-    writeAttempts(record.attempts);
+    record.store.attempts.splice(record.index, 1);
+    writeAttempts(record.store);
     clocks.release(id);
   },
 };

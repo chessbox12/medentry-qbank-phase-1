@@ -3,12 +3,15 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
   Archive,
+  ArrowLeft,
+  ArrowRight,
   BarChart3,
   BookOpen,
   Calculator,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
   GitBranch,
   Glasses,
   Info,
@@ -26,8 +29,13 @@ import {
   Users,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { Shell } from '../components/Shell';
+import { Shell, activityNames, sectionNames } from '../components/Shell';
+import { WorkHeatMap, workCounts } from '../components/WorkHeatMap';
+import { useAppState } from '../context';
+import type { HistoryItem } from '../types';
+import { historySearch } from '../../server/history';
 import { trainerIds } from '../trainers/model';
+import { displayLevel } from '../trainers/levels';
 import { loadProgress } from '../trainers/progress';
 
 export type SidebarPageId = 'home' | 'calendar' | 'chatbot' | 'live-classes' | 'live-class-recordings' | 'live-workshop' | 'live-workshop-resources' | 'learn' | 'analytics' | 'analytics-errors' | 'skill-trainers' | 'interviews' | 'community';
@@ -138,6 +146,7 @@ export function SidebarPage({ page }: { page: SidebarPageId }) {
   const destination = sidebarDestinations[page];
   const Icon = destination.icon;
 
+  if (page === 'home') return <HomePage />;
   if (page === 'calendar') return <CalendarPage />;
   if (page === 'live-classes') return <LiveTeachingPage kind="classes" tab="bookings" />;
   if (page === 'live-class-recordings') return <LiveTeachingPage kind="classes" tab="resources" />;
@@ -175,6 +184,157 @@ export function SidebarPage({ page }: { page: SidebarPageId }) {
         <Link className="button primary" to="/ucat/qbank/practice/subtest">OPEN PRACTICE</Link>
       </section>
     </section>
+  </Shell>;
+}
+
+const homeActivities = [
+  ['practice', '/ucat/qbank/history', ListChecks],
+  ['subtest', '/ucat/qbank/history/subtest', Timer],
+  ['full', '/ucat/qbank/history/full-exam', BookOpen],
+] as const;
+
+type HomeFilter = (typeof analyticsSections)[number];
+
+function moveHomeFocus(event: ReactKeyboardEvent<HTMLButtonElement>, current: HomeFilter) {
+  const index = analyticsSections.indexOf(current);
+  const count = analyticsSections.length;
+  const target = event.key === 'Home' ? 0 : event.key === 'End' ? count - 1
+    : event.key === 'ArrowRight' ? (index + 1) % count
+      : event.key === 'ArrowLeft' ? (index + count - 1) % count : null;
+  if (target === null) return;
+  event.preventDefault();
+  // On Home the arrow keys move focus independently of the selected section.
+  document.getElementById('home-filter-' + analyticsSections[target])?.focus();
+}
+
+function HomeAttempts({ attempts, filter }: { attempts: HistoryItem[]; filter: HomeFilter }) {
+  const section = filter === 'Overall' ? '' : filter === 'SJ' ? 'SJT' : filter;
+  const entries = attempts.filter(row =>
+    row.status === 'submitted'
+    && (!section || row.section === section || row.activityType === 'full'));
+  const query = historySearch(section, '', 'submitted');
+  return <div className="home-attempts">
+    <p>{section ? sectionNames[section] : 'Local QBank'}</p>
+    <strong>{entries.length} {entries.length === 1 ? 'attempt' : 'attempts'} completed</strong>
+    {homeActivities.map(([kind, path, Icon]) =>
+      <Link key={kind} to={path + '?' + query}>
+        <Icon aria-hidden="true" size={20} />
+        <span>{activityNames[kind]}</span>
+        <strong>{entries.filter(row => row.activityType === kind).length}</strong>
+        <ChevronRight aria-hidden="true" size={16} />
+      </Link>)}
+    <p>Open a history list to review completed attempts.</p>
+  </div>;
+}
+
+const workMonth = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric' });
+
+function HomeWork({ attempts, pending }: { attempts: HistoryItem[] | null; pending: boolean }) {
+  const [month, setMonth] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+  const start = (month.getDay() + 6) % 7;
+  const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const counts = workCounts(attempts, month);
+  const changeMonth = (step: number) => setMonth(old => new Date(old.getFullYear(), old.getMonth() + step, 1));
+  return <section className="home-work" aria-labelledby="home-work-title">
+    <h2 id="home-work-title" aria-label="Work">Work<WorkHeatMap attempts={attempts} pending={pending} /></h2>
+    <div className="home-work-month">
+      <button type="button" aria-label="Previous month" onClick={() => changeMonth(-1)}><ArrowLeft size={12} /></button>
+      <h3 aria-live="polite">{workMonth.format(month)}</h3>
+      <button type="button" aria-label="Next month" onClick={() => changeMonth(1)}><ArrowRight size={12} /></button>
+    </div>
+    <table aria-label={workMonth.format(month) + ' local QBank completions'} aria-busy={pending}>
+      <thead><tr>{['Mo','Tu','We','Th','Fr','Sa','Su'].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
+      <tbody>{Array.from({ length: Math.ceil((start + days) / 7) }, (_, week) =>
+        <tr key={week}>{Array.from({ length: 7 }, (_, column) => {
+          const day = week * 7 + column + 1 - start;
+          if (day < 1 || day > days) return <td key={column} />;
+          const total = counts.get(day);
+          return <td key={column} className={total ? 'has-work' : undefined}>
+            {day}{total && <span className="visually-hidden">, {total} {total === 1 ? 'attempt' : 'attempts'} submitted</span>}
+          </td>;
+        })}</tr>)}</tbody>
+    </table>
+    <p>{attempts ? 'Highlighted days show when you submitted local QBank attempts.'
+      : pending ? 'Loading activity…' : 'Local activity is unavailable.'}</p>
+  </section>;
+}
+
+function HomePage() {
+  const { data, error, loading, refresh } = useAppState();
+  const [filter, setFilter] = useState<HomeFilter>('Overall');
+  // The provider owns the first request. Re-entering Home from another page
+  // must refresh the history snapshot before displaying counts.
+  const [revisit] = useState(() => Boolean(data || error));
+  const [checking, setChecking] = useState(revisit);
+  useEffect(() => {
+    if (!revisit) return;
+    let current = true;
+    void refresh().catch(() => undefined).finally(() => { if (current) setChecking(false); });
+    return () => { current = false; };
+  }, [refresh, revisit]);
+  const pending = checking || loading;
+  const attempts = !pending && !error && Array.isArray(data?.attempts) ? data.attempts : null;
+  return <Shell>
+    <div className="sidebar-destination-page home-dashboard" data-reference-status="functional-partial">
+      <div className="home-ask">
+        <MessageCircle size={36} aria-hidden="true" />
+        <div><h1>Home</h1><p>Chat with Mai is unavailable in this local workspace.</p></div>
+        <Link to="/ucat/chatbot">ASK MAI</Link>
+      </div>
+      <div className="home-columns">
+        <div className="home-column">
+          <section className="home-progress" aria-labelledby="home-progress-title">
+            <h2 id="home-progress-title" aria-label="Progress">Progress<Link aria-label="Open performance analytics" to="/ucat/analytics/performance"><ExternalLink size={20} /></Link></h2>
+            <div role="tablist" aria-label="Progress by subtest">
+              {analyticsSections.map(name => <button key={name} role="tab" type="button" id={'home-filter-' + name}
+                aria-selected={filter === name} tabIndex={filter === name ? 0 : -1} aria-controls="home-progress-panel"
+                onClick={() => setFilter(name)} onKeyDown={event => moveHomeFocus(event, name)}>{name}</button>)}
+            </div>
+            <div role="tabpanel" id="home-progress-panel" aria-labelledby={'home-filter-' + filter} aria-busy={pending}>
+              {attempts ? <HomeAttempts filter={filter} attempts={attempts} />
+                : pending ? <p role="status">Loading local activity…</p>
+                  : <div role="alert">Local activity could not be loaded.
+                    <button type="button" className="button primary" onClick={() => {
+                      setChecking(true);
+                      void refresh().catch(() => undefined).finally(() => setChecking(false));
+                    }}>TRY AGAIN</button>
+                  </div>}
+            </div>
+          </section>
+          <section className="home-continue" aria-labelledby="home-continue-title">
+            <h2 id="home-continue-title">Continue</h2>
+            <div>
+              <Link to="/ucat/learn" aria-label="Open Learn"><BookOpen size={24} aria-hidden="true" />LEARN</Link>
+              <span>or</span>
+              <Link to="/ucat/qbank/practice/subtest" aria-label="OPEN PRACTICE"><ListChecks size={20} aria-hidden="true" />PRACTICE</Link>
+            </div>
+          </section>
+          <section className="home-achievements">
+            <h2>Achievements</h2>
+            <a href="https://masterucat.medentry.edu.au/profile/badges" target="_blank" rel="noopener noreferrer">
+              View badges on MedEntry <ExternalLink size={16} aria-hidden="true" />
+            </a>
+          </section>
+        </div>
+        <div className="home-column">
+          <HomeWork attempts={attempts} pending={pending} />
+          <section className="home-journey">
+            <h2>Journey</h2>
+            <Link to="/ucat/qbank/full-exam-mocks">Diagnostic Exam <ChevronRight size={16} aria-hidden="true" /></Link>
+            <a href="https://masterucat.medentry.edu.au/home/my-journey" target="_blank" rel="noopener noreferrer">
+              View your journey on MedEntry <ExternalLink size={16} aria-hidden="true" />
+            </a>
+          </section>
+          <section className="home-tasks">
+            <h2>Tasks</h2>
+            <Link to="/ucat/calendar">Open Calendar <ChevronRight size={16} aria-hidden="true" /></Link>
+          </section>
+        </div>
+      </div>
+    </div>
   </Shell>;
 }
 
@@ -381,7 +541,7 @@ function SkillTrainersPage() {
               <span className="sidebar-catalogue-eyebrow">{trainer.section}</span>
               <h2 id={`skill-trainer-${index}-title`}>{trainer.title}</h2>
               <p>{trainer.detail}</p>
-              <span className="skill-level-boundary">Level: <strong>{progress.history.length || progress.draft || !progress.automatic || progress.level !== 1 ? progress.level : 'N/A'}</strong>{progress.draft && ' · Resume'}</span>
+              <span className="skill-level-boundary">Level: <strong>{progress.history.length || progress.draft || !progress.automatic || progress.level !== 1 ? displayLevel(progress.level) : 'N/A'}</strong>{progress.draft && ' · Resume'}</span>
             </div>
           </Link>;
         })}

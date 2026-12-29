@@ -308,8 +308,7 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   });
   expect(matchedReviewGeometry.mainX).toBe(80);
   expect(matchedReviewGeometry.mainWidth).toBeGreaterThan(1300);
-  expect(matchedReviewGeometry.splitRatio).toBeGreaterThan(0.6);
-  expect(matchedReviewGeometry.splitRatio).toBeLessThan(0.62);
+  expect(matchedReviewGeometry.splitRatio).toBeCloseTo(0.6, 4);
   await expect(page.locator('.review-pagination [aria-current="page"]')).toHaveText('3');
   await settleCapture(page);
   await page.screenshot({ path: resolve(evidence, 'answer-review.png'), fullPage: true });
@@ -335,7 +334,8 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await expect(page.getByPlaceholder('Add a note for this question')).toHaveValue('Compare the final sentence with option C.');
   await page.getByRole('button', { name: 'Close notes' }).click();
   await expect(page.getByRole('button', { name: 'Bookmark question' })).toHaveAttribute('aria-pressed', 'true');
-  const divider = await page.locator('.review-divider').boundingBox();
+  await expect(page.locator('.review-divider')).toBeVisible();
+  const divider = await page.locator('.review-divider-track').boundingBox();
   const stimulusBefore = await page.locator('.review-stimulus').boundingBox();
   expect(divider).not.toBeNull();
   expect(stimulusBefore).not.toBeNull();
@@ -344,7 +344,17 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await page.mouse.move(700, divider!.y + 80);
   await page.mouse.up();
   await expect.poll(async () => (await page.locator('.review-stimulus').boundingBox())?.width ?? 0).toBeLessThan(stimulusBefore!.width);
-  await expect(page.getByText('84%')).toBeVisible();
+  // The old 84% was a fixture, never a measured cohort answer rate.
+  const reviewOptions = page.locator('.review-option');
+  await expect(reviewOptions).toHaveCount(4);
+  await expect(page.getByText('84%', { exact: true })).toHaveCount(0);
+  await expect(reviewOptions.locator('em')).toHaveText(Array(4).fill('Poll unavailable'));
+  await expect(reviewOptions.locator('em small')).toHaveCount(0);
+  for (const row of await reviewOptions.all()) {
+    await expect(row.getByText('Poll unavailable', { exact: true })).toBeVisible();
+  }
+  await expect(reviewOptions.nth(2)).toHaveClass(/chosen/);
+  await expect(reviewOptions.nth(2).getByText('Correct Answer', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Filters (0)' }).click();
   await page.locator('.review-filter-popover').getByRole('option', { name: /Flagged/ }).click();
   await expect(page.locator('.review-pagination > div button')).toHaveCount(1);
@@ -378,6 +388,13 @@ test('Practice preserves answers, flags, position and score across reload', asyn
 });
 
 test('Practice category and Retry Incorrect controls constrain the fixture query', async ({ page, request }) => {
+  const endpoint = 'http://127.0.0.1:4173/api/attempts';
+  const seeded = await request.post(endpoint, {
+    data: { activityType: 'practice', section: 'VR', mode: 'untimed', questionCount: 8 },
+  });
+  expect(seeded.ok()).toBeTruthy();
+  const seed = await seeded.json();
+  expect((await request.post(`${endpoint}/${seed.id}/submit`)).ok()).toBeTruthy();
   await page.goto('/ucat/qbank/practice/subtest');
   await expect(page.getByLabel('Power Up with AI (unavailable in Phase 1)')).toBeDisabled();
   await page.locator('.switch-row', { hasText: 'Retry incorrect' }).click();
@@ -389,6 +406,7 @@ test('Practice category and Retry Incorrect controls constrain the fixture query
   const id = page.url().split('/').pop()!;
   const attempt = await (await request.get(`http://127.0.0.1:4173/api/attempts/${id}`)).json();
   expect(attempt.questionIds.VR).toEqual(['fx-vr-02', 'fx-vr-04', 'fx-vr-06', 'fx-vr-08']);
+  expect((await request.delete(`${endpoint}/${seed.id}`)).ok()).toBeTruthy();
   expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${id}`)).ok()).toBeTruthy();
 });
 
@@ -482,8 +500,10 @@ test('Full Mock locks all four sections, survives transition refresh, finalises 
   await endFullSection(page, 'Quantitative Reasoning');
   await page.getByRole('button', { name: 'START NEXT SECTION' }).click();
   await page.locator('.option-row', { hasText: 'A very appropriate thing to do' }).locator('input').check();
-  await page.getByRole('button', { name: /Quit Question Bank/i }).click();
-  await page.getByRole('button', { name: 'END REVIEW' }).click();
+  await page.getByRole('button', { name: 'Navigator', exact: true }).click();
+  const navigator = page.getByRole('dialog', { name: 'Question Navigator' });
+  await expect(navigator).toBeVisible();
+  await navigator.getByRole('button', { name: 'END REVIEW' }).click();
   await expect(page.getByRole('heading', { name: 'Submit full mock?' })).toBeVisible();
   await page.getByRole('button', { name: 'SUBMIT' }).click();
   await expect(page).toHaveURL(/results/);
@@ -555,8 +575,10 @@ async function finishOrdinary(page: Page) {
 }
 
 async function endFullSection(page: Page, currentSection: string) {
-  await page.getByRole('button', { name: /Quit Question Bank/i }).click();
-  await page.getByRole('button', { name: 'END REVIEW' }).click();
+  await page.getByRole('button', { name: 'Navigator', exact: true }).click();
+  const navigator = page.getByRole('dialog', { name: 'Question Navigator' });
+  await expect(navigator).toBeVisible();
+  await navigator.getByRole('button', { name: 'END REVIEW' }).click();
   await page.getByRole('button', { name: 'END SECTION' }).click();
   await expect(page.getByRole('heading', { name: currentSection })).toBeVisible();
   await expect(page.getByText('SECTION COMPLETE')).toBeVisible();

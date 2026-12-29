@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { questionById } from '../../server/fixtures.js';
 import { historySearch, historySummary, sectionForHistory } from '../../server/history.js';
+import { canPracticeAgain, continuationPath } from '../../src/practiceContinuation.js';
 import type { Attempt, Bootstrap, ResponseValue, Section } from '../../src/types.js';
 
 const storageKey = 'medentry-qbank-phase1-attempts';
@@ -16,10 +17,12 @@ type DemoApi = {
     mode?: 'timed' | 'untimed';
     definitionId?: string;
     retryQuestionIds?: unknown;
+    expectedBankVersion?: string;
   }) => Promise<Attempt>;
   save: (id: string, input: {
     response?: { questionId: string; value: ResponseValue };
     toggleFlag?: string;
+    reserveQuestions?: boolean;
     flag?: { questionId: string; flagged: boolean };
     currentIndex?: number;
     elapsedSeconds?: number;
@@ -31,6 +34,7 @@ type DemoApi = {
   endSection: (id: string) => Promise<Attempt>;
   beginSection: (id: string) => Promise<Attempt>;
   retry: (id: string) => Promise<Attempt>;
+  remove: (id: string) => Promise<void>;
 };
 
 let demoApi: DemoApi;
@@ -62,6 +66,61 @@ describe('static demo attempt integrity', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('continues the saved section and category only when the current bank supports it', async () => {
+    const storage = new MemoryStorage();
+    vi.stubGlobal('sessionStorage', storage);
+    const a = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 4, mode: 'timed' });
+    const attempt = await demoApi.submit(a.id);
+    const data = await demoApi.bootstrap();
+    expect(continuationPath(attempt, data, true)).toBe('/ucat/qbank/practice/time');
+    expect(storage.getItem('practice-section')).toBe('VR');
+    expect(storage.getItem('practice-category-scope')).toBe('all');
+    expect(JSON.parse(storage.getItem('practice-categories')!)).toEqual(data.categories.VR);
+    expect(continuationPath(attempt, null, false)).toBe('/ucat/qbank/practice/subtest');
+    expect(continuationPath(attempt, null, true)).toBeNull();
+    expect(continuationPath({ ...attempt, bankVersion: 'other' }, data, true)).toBeNull();
+    expect(continuationPath({ ...attempt, review: attempt.review!.slice(1) }, data, true)).toBeNull();
+    expect(continuationPath({ ...attempt, review: [...attempt.review!].reverse() }, data, true)).toBeNull();
+    expect(continuationPath(attempt, { ...data, categories: { ...data.categories, VR: [] } }, true)).toBeNull();
+    const changed = { ...data, importedSections: ['VR'] as Section[] };
+    expect(canPracticeAgain({ ...attempt, activityType: 'subtest' }, changed)).toBe(false);
+    expect(canPracticeAgain(attempt, changed)).toBe(true);
+    expect(continuationPath(attempt, { ...data, practiceSelection: {
+      VR: { all: { counts: [], unitQuestionCounts: [] }, categories: {} },
+    } }, true)).toBeNull();
+    expect((await demoApi.bootstrap()).attempts).toHaveLength(1);
+  });
+
+  it('preserves a specific selection and fails safely on storage denial', async () => {
+    const storage = new MemoryStorage();
+    vi.stubGlobal('sessionStorage', storage);
+    const a = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 1, mode: 'untimed' });
+    const attempt = await demoApi.submit(a.id);
+    const data = await demoApi.bootstrap();
+    expect(continuationPath(attempt, data, true)).toBe('/ucat/qbank/practice/time');
+    expect(storage.getItem('practice-category-scope')).toBe('specific');
+    expect(JSON.parse(storage.getItem('practice-categories')!)).toEqual([attempt.review![0].category]);
+    vi.stubGlobal('sessionStorage', { removeItem() { throw Error('Denied'); } });
+    expect(continuationPath(attempt, data, true)).toBeNull();
+    expect(continuationPath(attempt, data, false)).toBe('/ucat/qbank/practice/subtest');
+  });
+
+  it('never supplies fixture poll percentages as cohort analytics, even on a saved review', async () => {
+    const a = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' });
+    const submitted = await demoApi.submit(a.id);
+    expect(submitted.review).toHaveLength(4);
+    for (const question of submitted.review!) expect(question).not.toHaveProperty('polls');
+    const legacy = structuredClone(submitted);
+    legacy.review![0].polls = { A: 8, B: 3, C: 84, D: 5 };
+    const stored = JSON.stringify([legacy]);
+    localStorage.setItem(storageKey, stored);
+    const reopened = await demoApi.attempt(a.id);
+    expect(reopened.review).toEqual(submitted.review);
+    expect(reopened.score).toEqual(submitted.score);
+    expect(localStorage.getItem(storageKey)).toBe(stored);
   });
 
   it('remembers accepted Practice visits without assuming skipped questions were seen', async () => {
@@ -204,6 +263,270 @@ describe('static demo attempt integrity', () => {
     expect(retry.questionIds.VR).toEqual([questionId]);
   });
 
+  it.each(['VR', 'DM', 'QR', 'SJT'] as const)('rejects incomplete %s retries without altering review history', async section => {
+    const a = await demoApi.start({ activityType: 'practice', section, questionCount: 2 });
+    const snapshot = await demoApi.submit(a.id);
+    const [first, second] = snapshot.review!;
+    const other: Section = section === 'DM' ? 'VR' : 'DM';
+    for (const review of [[first], [first, first], [second, first], [first, { ...second, section: other }],
+      [first, { ...second, correct: '' }], [first, second, first], undefined]) {
+      const damaged = { ...snapshot, review };
+      const saved = JSON.stringify([damaged]);
+      localStorage.setItem(storageKey, saved);
+      await expect(demoApi.retry(a.id)).rejects.toThrow(/saved review/i);
+      const data = await demoApi.bootstrap();
+      expect(canPracticeAgain(data.attempts[0], data)).toBe(false);
+      expect(canPracticeAgain(damaged, data)).toBe(false);
+      expect(localStorage.getItem(storageKey)).toBe(saved);
+    }
+    localStorage.setItem(storageKey, JSON.stringify([snapshot]));
+    expect((await demoApi.retry(a.id)).questionIds[section]).toEqual(snapshot.questionIds[section]);
+  });
+
+  it.each(['VR', 'DM', 'QR', 'SJT'] as const)('keeps healthy %s retries independent from retired IDs and changed categories', async section => {
+    const a = await demoApi.start({ activityType: 'practice', section, questionCount: 2 });
+    const saved = await demoApi.submit(a.id);
+    const [first, next] = saved.review!;
+    const intact = { ...saved, id: 'intact', responses: { [first.id]: first.correct } };
+    for (const item of [{ ...first, id: 'inactive' }, { ...first, category: 'mismatched' }, { ...first, category: '' }]) {
+      for (const answered of [false, true]) {
+        const bad = { ...saved, review: [item, next], responses: answered ? { [item.id]: item.correct } : {},
+          questionIds: { ...saved.questionIds, [section]: [item.id, next.id] } };
+        const before = JSON.stringify([bad, intact]);
+        localStorage.setItem(storageKey, before);
+        const data = await demoApi.bootstrap();
+        expect(data.retryAvailability?.[section]).toEqual({ count: 1, categoryCounts: { [next.category]: 1 } });
+        expect(data.attempts[0].retryUnavailable).toBe(true);
+        expect(canPracticeAgain(bad, data)).toBe(false);
+        expect(canPracticeAgain(data.attempts[1], data)).toBe(true);
+        await expect(demoApi.retry(a.id)).rejects.toThrow(/saved review/i);
+        expect(localStorage.getItem(storageKey)).toBe(before);
+        expect((await demoApi.retry('intact')).questionIds[section]).toEqual([next.id]);
+      }
+    }
+  });
+
+  it.each(['VR', 'DM'] as const)('isolates malformed %s snapshots from the rest of History', async section => {
+    const a = await demoApi.start({ activityType: 'practice', section, questionCount: 2 });
+    const snapshot = await demoApi.submit(a.id);
+    const [first, last] = snapshot.review!;
+    const key = section === 'DM' ? 'statements' : 'options';
+    const choices = first[key]!;
+    const damaged = [null, 'broken', [...choices, null], [null, ...choices], [...choices, choices[0]]];
+    for (const review of ['broken', [null, last], [first, null], ...damaged.map(value => [{ ...first, [key]: value }, last])]) {
+      const saved = JSON.stringify([{ ...snapshot, review }, { ...snapshot, id: 'intact' }]);
+      localStorage.setItem(storageKey, saved);
+      const data = await demoApi.bootstrap();
+      expect(data.attempts).toHaveLength(2);
+      expect(canPracticeAgain(data.attempts[0], data)).toBe(false);
+      expect(canPracticeAgain(data.attempts[1], data)).toBe(true);
+      expect((await demoApi.attempt(a.id)).review).toBeUndefined();
+      expect((await demoApi.attempt('intact')).review).toEqual(snapshot.review);
+      await expect(demoApi.retry(a.id)).rejects.toThrow(/saved review/i);
+      expect(localStorage.getItem(storageKey)).toBe(saved);
+    }
+  });
+
+  it.each(['VR','DM','QR','SJT'] as const)('keeps explicitly quit %s questions out of ordinary practice', async section => {
+    const initial = await demoApi.bootstrap();
+    const input = { activityType: 'practice', section, mode: 'untimed' as const };
+    const attempt = await demoApi.start({ ...input, questionCount: 2 });
+    await demoApi.save(attempt.id, { currentIndex: 1 });
+    expect((await demoApi.bootstrap()).practiceAvailability?.[section]).toBeUndefined();
+    await demoApi.save(attempt.id, { currentIndex: 1, reserveQuestions: true });
+    const updated = await demoApi.bootstrap();
+    expect(updated.fixtureCounts).toEqual(initial.fixtureCounts);
+    expect(updated.practiceAvailability?.[section]?.count).toBe(initial.fixtureCounts[section] - 2);
+    const next = await demoApi.start(input);
+    expect(next.questionIds[section].some(id => attempt.questionIds[section].includes(id))).toBe(false);
+    await demoApi.save(next.id, { currentIndex: 0, reserveQuestions: true });
+    expect((await demoApi.bootstrap()).practiceAvailability?.[section]?.count).toBe(0);
+    await expect(demoApi.start(input)).rejects.toThrow(/No eligible/);
+    expect((await demoApi.attempt(attempt.id)).currentIndex).toBe(1);
+    await demoApi.remove(next.id);
+    expect((await demoApi.start(input)).questionIds[section]).toEqual(next.questionIds[section]);
+    await demoApi.submit(attempt.id);
+    expect((await demoApi.bootstrap()).practiceAvailability?.[section]).toBeUndefined();
+  });
+
+  it.each(['VR', 'DM', 'QR', 'SJT'] as const)('counts unique missed %s questions independently of ordinary availability', async section => {
+    const input = { activityType: 'practice', section, mode: 'untimed' as const, questionCount: 1 };
+    expect((await demoApi.bootstrap()).retryAvailability?.[section]?.count).toBe(0);
+    const correct = await demoApi.start(input);
+    const id = correct.questionIds[section][0];
+    const question = questionById(id)!;
+    await demoApi.save(correct.id, { response: { questionId: id, value: question.correct } });
+    await demoApi.submit(correct.id);
+    expect((await demoApi.bootstrap()).retryAvailability?.[section]?.count).toBe(0);
+    for (let i = 0; i < 2; i++) {
+      const missed = await demoApi.start(input);
+      if (section === 'DM') await demoApi.save(missed.id, { response: { questionId: id, value: { s1: 'Yes' } } });
+      await demoApi.submit(missed.id);
+    }
+    const reserved = await demoApi.start(input);
+    await demoApi.save(reserved.id, { reserveQuestions: true, currentIndex: 0 });
+    const data = await demoApi.bootstrap();
+    expect(data.retryAvailability?.[section]).toEqual({ count: 1, categoryCounts: { [question.category]: 1 } });
+    expect(data.practiceAvailability?.[section]?.count).toBe(data.fixtureCounts[section] - 1);
+    expect((await demoApi.start({ ...input, retryQuestionIds: [id] })).questionIds[section]).toEqual([id]);
+    const stale: Attempt[] = JSON.parse(localStorage.getItem(storageKey)!);
+    localStorage.setItem(storageKey, JSON.stringify(stale.map(a => ({ ...a, bankVersion: 'retired' }))));
+    expect((await demoApi.bootstrap()).retryAvailability?.[section]?.count).toBe(0);
+  });
+
+  it.each(['{bad', 'null', '{}', 'false'])('preserves an unreadable store through refresh and start (%s)', async raw => {
+    localStorage.setItem(storageKey, raw);
+    await expect(demoApi.bootstrap()).rejects.toThrow(/original data has been kept/i);
+    await expect(demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 4 })).rejects.toThrow(/original data has been kept/i);
+    expect(localStorage.getItem(storageKey)).toBe(raw);
+  });
+
+  it('isolates malformed entries and ambiguous IDs while healthy entries remain usable', async () => {
+    const good = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' });
+    const invalid = [null, false, { ...good, id: 'incomplete', questionIds: null },
+      { ...good, id: 'broken', questions: [null] }, { ...good, id: 'bad-date', updatedAt: 5 },
+      { ...good, id: 'both' }, { ...good, id: 'both', currentIndex: 1 }];
+    const raw = JSON.stringify([invalid[0], good, ...invalid.slice(1)], null, 2);
+    localStorage.setItem(storageKey, raw);
+    const history = await demoApi.bootstrap();
+    expect(history.unreadableAttempts).toBe(invalid.length);
+    expect(history.attempts.map(a => a.id)).toEqual([good.id]);
+    expect(localStorage.getItem(storageKey)).toBe(raw);
+    await expect(demoApi.attempt('both')).rejects.toThrow(/not found/);
+    const edited = await demoApi.save(good.id, { currentIndex: 2 });
+    expect(edited.currentIndex).toBe(2);
+    expect((await demoApi.submit(good.id)).review).toHaveLength(4);
+    const another = await demoApi.start({ activityType: 'practice', section: 'QR', questionCount: 1 });
+    await demoApi.remove(another.id);
+    const remaining = JSON.parse(localStorage.getItem(storageKey)!);
+    expect(remaining.slice(1)).toEqual(invalid);
+    expect((await demoApi.attempt(good.id)).status).toBe('submitted');
+  });
+
+  it('can read saved results with a full storage quota and avoids writes when nothing expires', async () => {
+    const good = await demoApi.start({ activityType: 'practice', section: 'QR', questionCount: 1, mode: 'untimed' });
+    await demoApi.submit(good.id);
+    const setter = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('Full'); });
+    expect((await demoApi.bootstrap()).attempts.map(a => a.id)).toEqual([good.id]);
+    expect(setter).not.toHaveBeenCalled();
+    await expect(demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 1 })).rejects.toThrow('Full');
+    expect((await demoApi.attempt(good.id)).review).toHaveLength(1);
+    setter.mockRestore();
+  });
+
+  it('isolates broken active mock navigation, deadlines and question snapshots', async () => {
+    const good = await demoApi.start({ activityType: 'subtest', definitionId: 'phase1-vr-mock' });
+    const problems = [{ currentIndex: -1 }, { currentIndex: 9999 }, { currentSection: {} },
+      { questions: [] }, { questions: [...good.questions].reverse() }, { deadline: null },
+      { questions: [{ ...good.questions[0], prompt: {} }, ...good.questions.slice(1)] }];
+    const bad = problems.map((fields, i) => ({ ...good, id: 'broken' + i, ...fields }));
+    const raw = JSON.stringify([...bad, good]);
+    localStorage.setItem(storageKey, raw);
+    const history = await demoApi.bootstrap();
+    expect(history.unreadableAttempts).toBe(bad.length);
+    expect(history.attempts.map(a => a.id)).toEqual([good.id]);
+    expect((await demoApi.attempt(good.id)).questions).toEqual(good.questions);
+    expect(localStorage.getItem(storageKey)).toBe(raw);
+  });
+
+  it('keeps damaged review fields out of the question renderer and retry inventory', async () => {
+    const a = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 1 });
+    const saved = await demoApi.submit(a.id);
+    const problems = [{ stimulus: {} }, { prompt: [] }, { explanation: {} }, { table: {} },
+      { table: { caption: 'Table', columns: ['A'], rows: [[{}]] } },
+      { statementExplanations: { 1: [] } }, { assets: [null] }, { assets: {} }, { statements: {} }];
+    const bad = problems.map((fields, i) => ({ ...saved, id: 'bad' + i, review: [{ ...saved.review![0], ...fields }] }));
+    const raw = JSON.stringify(bad);
+    localStorage.setItem(storageKey, raw);
+    const history = await demoApi.bootstrap();
+    expect(history.retryAvailability?.VR?.count).toBe(0);
+    for (const row of bad) {
+      expect((await demoApi.attempt(row.id)).review).toBeUndefined();
+      await expect(demoApi.retry(row.id)).rejects.toThrow(/saved review/i);
+    }
+    expect(localStorage.getItem(storageKey)).toBe(raw);
+  });
+
+  it('isolates unsafe section and category values and rejects non-map responses on retry', async () => {
+    const a = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 1 });
+    const saved = await demoApi.submit(a.id);
+    const malformed = { toString: 1 };
+    const raw = JSON.stringify([saved, { ...saved, id: 'section', section: malformed },
+      { ...saved, id: 'category', review: [{ ...saved.review![0], category: malformed }] },
+      ...[[], false, 7, 'bad'].map((responses, i) => ({ ...saved, id: 'map' + i, responses }))]);
+    localStorage.setItem(storageKey, raw);
+    const data = await demoApi.bootstrap();
+    expect(data.unreadableAttempts).toBe(1);
+    expect(data.attempts.find(r => r.id === 'category')?.historyCategories).toEqual([]);
+    expect((await demoApi.attempt('category')).review).toBeUndefined();
+    expect((await demoApi.attempt(a.id)).review).toEqual(saved.review);
+    for (const row of data.attempts.filter(r => r.id !== a.id)) {
+      expect(row.retryUnavailable).toBe(true);
+      await expect(demoApi.retry(row.id)).rejects.toThrow(/saved review/i);
+    }
+    expect(localStorage.getItem(storageKey)).toBe(raw);
+  });
+
+  it('keeps healthy history and expired results readable while a mock save is pending', async () => {
+    const good = await demoApi.start({ activityType: 'practice', section: 'QR', questionCount: 1 });
+    const completed = await demoApi.submit(good.id);
+    const active = await demoApi.start({ activityType: 'subtest', definitionId: 'phase1-vr-mock' });
+    const deadline = Date.now() - 1000;
+    const raw = JSON.stringify([completed, { ...active, deadline, activeStartedAt: deadline - 30000 }]);
+    localStorage.setItem(storageKey, raw);
+    const setter = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('Full'); });
+    const history = await demoApi.bootstrap();
+    expect(history.pendingExpiry).toBe(true);
+    expect(history.attempts.map(a => a.status)).toEqual(['submitted', 'submitted']);
+    expect((await demoApi.attempt(good.id)).review).toEqual(completed.review);
+    const expired = await demoApi.attempt(active.id);
+    expect(expired.submittedAt).toBe(new Date(deadline).toISOString());
+    expect(expired.elapsedSeconds).toBe(30);
+    await expect(demoApi.save(active.id, { currentIndex: 1 })).rejects.toThrow('Full');
+    expect(localStorage.getItem(storageKey)).toBe(raw);
+    setter.mockRestore();
+    expect((await demoApi.bootstrap()).pendingExpiry).toBeUndefined();
+    expect(JSON.parse(localStorage.getItem(storageKey)!)[1]).toMatchObject({ status: 'submitted', submittedAt: expired.submittedAt });
+  });
+
+  it('does not write an obsolete attempt list after another tab has changed it', async () => {
+    const good = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 2, mode: 'untimed' });
+    const old = localStorage.getItem(storageKey);
+    const fresh = JSON.stringify([{ ...good, currentIndex: 1 }]);
+    localStorage.setItem(storageKey, fresh);
+    const getter = vi.spyOn(localStorage, 'getItem').mockReturnValueOnce(old);
+    await expect(demoApi.save(good.id, { toggleFlag: good.questions[0].id })).rejects.toThrow(/another tab/);
+    expect(localStorage.getItem(storageKey)).toBe(fresh);
+    getter.mockRestore();
+  });
+
+  it('refuses a stale selection even when the same IDs still exist', async () => {
+    const input = { activityType: 'practice', section: 'VR' as const, retryQuestionIds: ['fx-vr-01'] };
+    await expect(demoApi.start({ ...input, expectedBankVersion: 'retired' })).rejects.toThrow(/bank has changed/i);
+    const data = await demoApi.bootstrap();
+    expect(data.attempts).toHaveLength(0);
+    expect((await demoApi.start({ ...input, expectedBankVersion: data.bankVersion })).questionIds.VR).toEqual(input.retryQuestionIds);
+  });
+
+  it('keeps a retired Practice review readable but cannot retry it against a new version', async () => {
+    const a = await demoApi.start({ activityType: 'practice', section: 'DM', questionCount: 2, mode: 'untimed' });
+    const snapshot = await demoApi.submit(a.id);
+    snapshot.bankVersion = 'retired-synthetic';
+    const saved = JSON.stringify([snapshot]);
+    localStorage.setItem(storageKey, saved);
+    expect((await demoApi.attempt(a.id)).review).toEqual(snapshot.review);
+    await expect(demoApi.retry(a.id)).rejects.toThrow(/question bank has changed/i);
+    expect(localStorage.getItem(storageKey)).toBe(saved);
+  });
+
+  it('does not silently drop retired or wrong-section retry IDs from mixed selections', async () => {
+    for (const other of ['retired-synthetic', 'fx-dm-01']) {
+      await expect(demoApi.start({ activityType: 'practice', section: 'VR',
+        retryQuestionIds: ['fx-vr-01', other] })).rejects.toThrow(/no longer available/i);
+    }
+    expect((await demoApi.bootstrap()).attempts).toHaveLength(0);
+  });
+
   it('does not change submitted untimed duration', async () => {
     const attempt = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 1, mode: 'untimed' });
     const active = await demoApi.save(attempt.id, { elapsedSeconds: 17 });
@@ -243,6 +566,19 @@ describe('static demo attempt integrity', () => {
     expect(submitted.submittedAt).toBe(new Date(start + 120_000).toISOString());
     const later = await demoApi.start(options);
     await expect(demoApi.switchToUntimed(later.id)).rejects.toThrow('after time expires');
+  });
+
+  it('preserves a quit reservation across expiry without altering a timed answer or flag', async () => {
+    vi.useFakeTimers();
+    const a = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 1, mode: 'timed' });
+    vi.setSystemTime(new Date(a.deadline! + 1));
+    const quit = { reserveQuestions: true, currentIndex: 0 };
+    const questionId = a.questionIds.VR[0];
+    await expect(demoApi.save(a.id, { ...quit, flag: { questionId, flagged: true } })).rejects.toThrow('expired');
+    await expect(demoApi.save(a.id, { ...quit, response: { questionId, value: 'A' } })).rejects.toThrow('expired');
+    await expect(demoApi.save(a.id, quit)).resolves.toMatchObject({ status: 'active', responses: {}, flags: [], deadline: a.deadline });
+    const next = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 1, mode: 'untimed' });
+    expect(next.questionIds.VR).not.toContain(questionId);
   });
 
   it('keeps expired timed Practice active until an explicit timeout decision', async () => {

@@ -11,6 +11,7 @@ node_modules/
 playwright/.auth/
 orchestration/config.env
 dist/
+dist-offline/
 data/*.sqlite*
 data/imported/
 public/imported-question-assets/

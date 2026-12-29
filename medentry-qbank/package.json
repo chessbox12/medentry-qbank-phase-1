@@ -8,6 +8,7 @@
     "dev:saved": "VITE_STATIC_DEMO=true VITE_SAVED_REVIEW=true vite --host 127.0.0.1 --port 5196 --strictPort",
     "start": "NODE_ENV=production tsx server/index.ts",
     "build": "tsc -b && vite build",
+    "build:offline": "tsc -b && node scripts/build-offline.mjs",
     "typecheck": "tsc -b --pretty false",
     "lint": "eslint .",
     "test": "vitest run",

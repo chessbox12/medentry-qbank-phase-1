@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { Attempt } from '../../src/types.js';
 
 test.describe.configure({ mode: 'serial' });
@@ -6,6 +6,180 @@ test.describe.configure({ mode: 'serial' });
 test.beforeEach(async ({ request }) => {
   const response = await request.post('http://127.0.0.1:4173/api/test/reset');
   expect(response.ok()).toBeTruthy();
+});
+
+async function chooseDifferentQuestionType(page: Page) {
+  const menu = page.getByRole('dialog', { name: 'Keep practicing' });
+  await expect(menu.getByRole('radio', { name: 'Same Question Type' })).toBeChecked();
+  await menu.getByRole('radio', { name: 'Different Question Type' }).check();
+  await menu.getByRole('button', { name: 'GO' }).click();
+}
+
+test('Keep Practicing repositions, retains the radio choice and opens local setup without starting an attempt', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  let starts = 0;
+  page.on('request', req => {
+    if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/attempts') starts++;
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/results/${id}`);
+  const trigger = page.getByRole('button', { name: 'KEEP PRACTICING' });
+  const menu = page.getByRole('dialog', { name: 'Keep practicing' });
+  const same = menu.getByRole('radio', { name: 'Same Question Type' });
+  const other = menu.getByRole('radio', { name: 'Different Question Type' });
+  const go = menu.getByRole('button', { name: 'GO' });
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(trigger).toHaveCSS('color', 'rgb(32, 32, 32)');
+  const beforeHover = await trigger.boundingBox();
+  await trigger.hover();
+  await expect(trigger).toHaveCSS('background-color', 'rgb(218, 64, 52)');
+  await expect(trigger).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(trigger).toHaveCSS('box-shadow', 'none');
+  await expect(trigger).toHaveCSS('transform', 'none');
+  expect(await trigger.boundingBox()).toEqual(beforeHover);
+  await trigger.press('Enter');
+  await expect(same).toBeChecked();
+  await expect(same).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(other).toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await trigger.press('Enter');
+  await expect(other).toBeChecked();
+  await expect(other).toBeFocused();
+  await trigger.press('Enter');
+  await expect(menu).toHaveCount(0);
+  await trigger.press('Enter');
+  await page.getByRole('heading', { name: 'Attempt Details' }).click();
+  await expect(menu).toHaveCount(0);
+  await trigger.press('Enter');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  for (const width of [1280, 769, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(other).toBeChecked();
+    await expect.poll(async () => {
+      const box = (await menu.boundingBox())!;
+      const button = (await trigger.boundingBox())!;
+      return [box.width, box.height, box.x - (width === 390 ? button.x : button.x + button.width), box.y - button.y];
+    }).toEqual([256, 140, width === 390 ? 0 : 14, width === 390 ? -144 : -48]);
+    const box = (await menu.boundingBox())!;
+    expect(await go.boundingBox()).toEqual({ x: box.x + 25, y: box.y + 89, width: 55.3125, height: 34 });
+    expect(await same.boundingBox()).toMatchObject({ x: box.x + 25, y: box.y + 27, width: 16, height: 16 });
+    expect(await other.boundingBox()).toMatchObject({ x: box.x + 25, y: box.y + 55, width: 16, height: 16 });
+    await expect(go).toBeInViewport();
+    await expect(page).toHaveURL(`/results/${id}`);
+  }
+  await same.check();
+  await go.click();
+  await expect(page).toHaveURL('/ucat/qbank/practice/time');
+  await expect(page.getByRole('button', { name: 'START PRACTICE' })).toBeVisible();
+  expect(starts).toBe(0);
+});
+
+test('GO rechecks the bank at click time and dismissal cancels late setup', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  await page.goto(`/results/${id}`);
+  const trigger = page.getByRole('button', { name: 'KEEP PRACTICING' });
+  await expect(page.getByRole('button', { name: 'Retry Incorrect Questions' })).toBeVisible();
+  await trigger.click();
+  const menu = page.getByRole('dialog', { name: 'Keep practicing' });
+  const go = menu.getByRole('button', { name: 'GO' });
+  const current = await (await request.get('http://127.0.0.1:4173/api/bootstrap')).json();
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let reads = 0;
+  await page.route('**/api/bootstrap', async route => {
+    if (++reads === 1) {
+      await pending;
+      return route.fulfill({ json: current });
+    }
+    return route.fulfill({ json: { ...current, bankVersion: 'synthetic-changed' } });
+  });
+  try {
+    await go.click();
+    await expect(go).toHaveAttribute('aria-busy', 'true');
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    const finished = page.waitForResponse('**/api/bootstrap');
+    release();
+    await finished;
+    await trigger.click();
+    await go.click();
+    await expect(menu.getByRole('status')).toContainText('This question type is unavailable');
+    await expect(page).toHaveURL(`/results/${id}`);
+    await expect(page.getByRole('button', { name: 'Retry Incorrect Questions' })).toHaveCount(0);
+    expect(reads).toBe(2);
+  } finally { release(); }
+});
+
+test('Stale Results preserve saved review, block retry and offer a different setup if the same type is unavailable', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  const attempt = await (await request.get(`http://127.0.0.1:4173/api/attempts/${id}`)).json() as Attempt;
+  await page.route(`**/api/attempts/${id}`, route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { ...attempt, bankVersion: 'synthetic-retired-bank' } }) : route.continue());
+  await page.goto(`/results/${id}`);
+  await expect(page.locator('.attempt-summary').getByRole('status')).toContainText('Retry is unavailable');
+  await expect(page.getByRole('button', { name: 'Retry Incorrect Questions' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'REVIEW QUESTIONS' }).click();
+  await expect(page.locator('.review-questionbar strong')).toHaveText('Question 1');
+  await page.goBack();
+  await page.getByRole('button', { name: 'KEEP PRACTICING' }).click();
+  const menu = page.getByRole('dialog', { name: 'Keep practicing' });
+  await menu.getByRole('button', { name: 'GO' }).click();
+  await expect(menu.getByRole('status')).toContainText('This question type is unavailable');
+  await expect(page).toHaveURL(`/results/${id}`);
+  await chooseDifferentQuestionType(page);
+  await expect(page).toHaveURL('/ucat/qbank/practice/subtest');
+});
+
+test('Results fills the track proportionally through zero, small and full scores and keeps labels readable', async ({ page, request }) => {
+  const single = async (correct: boolean) => {
+    const created = await request.post('http://127.0.0.1:4173/api/attempts', {
+      data: { activityType: 'practice', section: 'VR', questionCount: 1, mode: 'untimed' },
+    });
+    expect(created.ok()).toBeTruthy();
+    const { id } = await created.json() as Attempt;
+    if (correct) {
+      const saved = await request.patch(`http://127.0.0.1:4173/api/attempts/${id}`, {
+        data: { response: { questionId: 'fx-vr-01', value: 'C' } },
+      });
+      expect(saved.ok()).toBeTruthy();
+    }
+    expect((await request.post(`http://127.0.0.1:4173/api/attempts/${id}/submit`)).ok()).toBeTruthy();
+    return id;
+  };
+  const samples = [[await single(false), 0], [await submittedPractice(request), 13], [await single(true), 100]] as const;
+  for (const [id, percent] of samples) {
+    await page.goto(`/results/${id}`);
+    const track = page.locator('.performance-row').first().locator('i');
+    const label = track.locator('b > span');
+    await expect(label).toHaveText(`${percent}%`);
+    await expect(track).toHaveCSS('background-color', 'rgb(242, 242, 242)');
+    await expect(track).toHaveCSS('border-radius', '6px');
+    for (const width of [1280, 769, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      const geometry = await track.evaluate(node => {
+        const bounds = node.getBoundingClientRect();
+        const fill = node.querySelector('b')!.getBoundingClientRect();
+        const text = node.querySelector('b > span')!.getBoundingClientRect();
+        return { width: bounds.width, height: bounds.height, fill: fill.width,
+          left: text.left - bounds.left, right: text.right - bounds.left, heightLabel: text.height };
+      });
+      expect(geometry.height).toBe(24);
+      expect(geometry.fill).toBeCloseTo(geometry.width * percent / 100, 1);
+      expect(geometry.heightLabel).toBe(16);
+      expect(geometry.left).toBeGreaterThanOrEqual(0);
+      expect(geometry.right).toBeLessThanOrEqual(geometry.width);
+      if (geometry.fill < 44) {
+        expect(geometry.left - geometry.fill).toBeCloseTo(8, 1);
+        await expect(label).toHaveCSS('color', 'rgb(32, 32, 32)');
+      } else {
+        expect(geometry.fill - geometry.right).toBeCloseTo(8, 1);
+        await expect(label).toHaveCSS('color', 'rgb(255, 255, 255)');
+      }
+    }
+  }
 });
 
 test('Results places one pair of actions after performance below 640px and keeps the selected view', async ({ page, request }) => {
@@ -37,7 +211,302 @@ test('Results places one pair of actions after performance below 640px and keeps
   await expect(page).toHaveURL(`/review/${id}/1`);
   await page.goBack();
   await keep.click();
+  await chooseDifferentQuestionType(page);
   await expect(page).toHaveURL(/practice\/subtest$/);
+});
+
+test('Results opens at the top from scrolled History and keeps tablet actions and grouped keyboard links usable', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  // Place the oldest saved record below the fold on the narrow desktop.
+  for (let index = 0; index < 4; index++) await submittedPractice(request);
+  await page.setViewportSize({ width: 769, height: 720 });
+  await page.goto('/ucat/qbank/history');
+  const entry = page.locator('.history-row', { hasText: 'Verbal Reasoning #1' }).getByRole('button', { name: 'REVIEW' });
+  await entry.scrollIntoViewIfNeeded();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await entry.press('Enter');
+  await expect(page).toHaveURL(`/results/${id}`);
+  const summary = page.locator('.attempt-summary');
+  await expect.poll(() => summary.getByRole('heading').boundingBox()).toEqual({ x: 312, y: 204, width: 75.25, height: 48 });
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  const retry = summary.getByRole('button', { name: 'Retry Incorrect Questions' });
+  await expect(retry).toHaveCSS('font-weight', '600');
+  await expect(retry).toHaveCSS('line-height', '24px');
+  await expect(retry).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(retry).toHaveCSS('transition-duration', '0s');
+  expect(await retry.boundingBox()).toMatchObject({ x: 344, height: 72 });
+  expect(await summary.locator('.result-retry').boundingBox()).toMatchObject({ x: 312, width: 75.25, height: 96 });
+  const review = page.getByRole('link', { name: 'REVIEW QUESTIONS' });
+  const keep = page.getByRole('button', { name: 'KEEP PRACTICING' });
+  const first = (await review.boundingBox())!;
+  expect(first).toMatchObject({ x: 312, width: 75.25, height: 64 });
+  expect(await keep.boundingBox()).toEqual({ x: 312, y: first.y + first.height + 16, width: 75.25, height: 66 });
+  const rows = page.locator('.performance-row');
+  expect(await page.locator('.chart-axis-label').boundingBox()).toMatchObject({ y: 424, height: 19 });
+  const legend = page.locator('.chart-legend > div');
+  await expect(legend).toHaveText(['Correct', 'Partially Correct', 'Incorrect', 'Unanswered']);
+  const colours = ['rgb(138, 195, 74)', 'rgb(255, 145, 2)', 'rgb(242, 71, 58)', 'rgb(215, 215, 215)'];
+  for (let index = 0; index < 4; index++) {
+    expect(await legend.nth(index).boundingBox()).toMatchObject({ x: 495.125, y: 463 + 35 * index, height: 19 });
+    expect(await legend.nth(index).locator('span').boundingBox()).toMatchObject({ width: 16, height: 16 });
+    await expect(legend.nth(index).locator('span')).toHaveCSS('background-color', colours[index]);
+  }
+  const marks = page.locator('.timing-chart a > span');
+  expect(await marks.evaluateAll(items => items.map(item => getComputedStyle(item).backgroundColor)))
+    .toEqual([colours[0], colours[2], ...Array(6).fill(colours[3])]);
+  expect(await page.getByRole('heading', { name: 'Performance', exact: true }).boundingBox()).toMatchObject({ x: 436.25, y: 651 });
+  expect(await rows.first().boundingBox()).toMatchObject({ x: 436.25, width: 276.75, height: 68 });
+  expect(await rows.first().locator('span').first().boundingBox()).toMatchObject({ height: 40 });
+  expect(Math.round((await rows.first().locator('i').boundingBox())!.x)).toBe(569);
+  expect(await rows.last().boundingBox()).toMatchObject({ height: 52 });
+
+  const group = page.getByRole('button', { name: 'GROUP BY UNIT' });
+  await group.press('Space');
+  const chart = page.getByRole('group', { name: 'Per-question outcomes' });
+  await chart.press('End');
+  await page.keyboard.press('ArrowLeft');
+  const mark = chart.getByRole('link').nth(6);
+  await expect(mark).toBeFocused();
+  for (const width of [768, 769]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect(mark).toBeFocused();
+    await expect(mark).toBeInViewport({ ratio: 0.95 });
+  }
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(`/review/${id}/7`);
+  await expect(page.locator('.review-pagination [aria-current="page"]')).toHaveText('7');
+  await page.goBack();
+  await expect(group).toHaveAttribute('aria-pressed', 'true');
+  await expect(review).toHaveAttribute('href', `/review/${id}/7`);
+  await review.press('Enter');
+  await expect(page.locator('.review-questionbar strong')).toHaveText('Question 7');
+});
+
+test('Results wraps the legend at 324px and 425px without moving Performance or covering outcomes', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  await page.goto(`/results/${id}`);
+  const detail = page.locator('.result-detail');
+  for (const [width, columns] of [[387, 1], [388, 2], [390, 2], [831, 1], [832, 2], [962, 2], [963, 3], [1024, 3], [1110, 3], [387, 1]]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => detail.evaluate((section) => {
+      const box = section.getBoundingClientRect();
+      const offset = (element: Element) => Math.round(element.getBoundingClientRect().top - box.top);
+      const legend = Array.from(section.querySelectorAll('.chart-legend > div'));
+      const marks = Array.from(section.querySelectorAll('.timing-chart a'));
+      const notice = section.querySelector('.timing-unavailable')!.getBoundingClientRect();
+      return {
+        axis: offset(section.querySelector('.chart-axis-label')!),
+        labels: legend.map(offset),
+        step: Math.round(legend[1].getBoundingClientRect().left - legend[0].getBoundingClientRect().left),
+        performance: offset(section.querySelector('h2')!),
+        clearMarks: marks.filter(mark => mark.getBoundingClientRect().top >= notice.bottom).length,
+      };
+    })).toEqual({
+      axis: columns === 1 ? 220 : 290,
+      labels: columns === 1 ? [259, 294, 329, 364] : columns === 2 ? [329, 329, 364, 364] : [329, 329, 329, 364],
+      step: columns === 1 ? 0 : columns === 2 ? 113 : 146,
+      performance: 447,
+      clearMarks: 8,
+    });
+  }
+});
+
+test('QR grouping keeps the reference frame and native keyboard selection across desktop and phone layouts', async ({ page, request }) => {
+  const attempt = await submittedQrPractice(request);
+  await page.setViewportSize({ width: 1280, height: 920 });
+  await page.goto(`/results/${attempt.id}`);
+  const frame = page.getByRole('group', { name: 'Results grouping' });
+  const question = frame.getByRole('button', { name: 'QUESTION', exact: true });
+  const unit = frame.getByRole('button', { name: 'GROUP BY UNIT' });
+  await expect(frame).toHaveCSS('padding', '2px');
+  await expect(frame).toHaveCSS('border-radius', '6px');
+  await expect(question).toHaveCSS('line-height', '16px');
+  await expect(unit).toHaveCSS('transition-duration', '0.15s');
+  for (const [width, height, left] of [[1280, 920, 973], [1440, 900, 1133], [390, 844, 107]]) {
+    await page.setViewportSize({ width, height });
+    // A growing synthetic attempt number can cause the same second 32px
+    // title line seen at 390px on the reference.
+    const heading = page.locator('.results-page h1');
+    await expect(heading).toHaveCSS('line-height', '32px');
+    const titleHeight = await heading.evaluate(e => e.getBoundingClientRect().height);
+    expect(width === 390 ? [32, 64] : [32]).toContain(titleHeight);
+    await expect.poll(() => frame.evaluate(e => {
+      const r = e.getBoundingClientRect();
+      const detail = e.closest('.result-detail')!.getBoundingClientRect();
+      return [r.left, r.top + scrollY, r.width, r.height, r.top - detail.top];
+    })).toEqual([left, width === 390 ? 508 + titleHeight : 204, 251, 38, 0]);
+    await expect.poll(() => frame.evaluate(e => {
+      const r = e.getBoundingClientRect();
+      return [...e.querySelectorAll('button')].map(button => {
+        const b = button.getBoundingClientRect();
+        return [b.x - r.x, b.y - r.y, b.width, b.height];
+      });
+    })).toEqual([[2, 2, 106, 34], [108, 2, 141, 34]]);
+    await question.focus();
+    await page.keyboard.press('Tab');
+    await expect(unit).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(unit).toHaveAttribute('aria-pressed', 'true');
+    await expect(question).toHaveAttribute('aria-pressed', 'false');
+    for (const key of ['ArrowLeft', 'ArrowRight']) {
+      await page.keyboard.press(key);
+      await expect(unit).toBeFocused();
+      await expect(unit).toHaveAttribute('aria-pressed', 'true');
+    }
+    const units = page.locator('.unit-breakdown');
+    await expect(units.getByRole('status')).toHaveText('Unit grouping is unavailable for this attempt. Each question is listed separately.');
+    await expect(units.locator('.unit-summary')).toHaveCount(4);
+    await expect(units.locator('.unit-questions')).toHaveCount(0);
+    for (let i = 0; i < 4; i++) {
+      const entry = units.getByRole('link', { name: new RegExp('^Question ' + (i + 1)) });
+      await expect(entry).toHaveAttribute('href', `/review/${attempt.id}/${i + 1}`);
+      await expect(entry.locator('small')).toHaveText('Quantitative Reasoning · ' + attempt.review![i].category);
+    }
+    await page.keyboard.press('Shift+Tab');
+    await expect(question).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(question).toHaveAttribute('aria-pressed', 'true');
+    await expect(unit).toHaveAttribute('aria-pressed', 'false');
+    await expect(units).toHaveCount(0);
+  }
+  await unit.click();
+  const third = page.locator('.unit-summary').nth(2);
+  await third.click();
+  await expect(page).toHaveURL(`/review/${attempt.id}/3`);
+  await expect(page.locator('.review-answer h2')).toHaveText(attempt.review![2].prompt);
+  await page.goBack();
+  await expect(third).toBeFocused();
+  await expect(third).toBeInViewport({ ratio: 1 });
+  await expect(unit).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('QR Results never infer units from damaged group or category metadata', async ({ page, request }) => {
+  const attempt = await submittedQrPractice(request);
+  const review = attempt.review!.map((row, i) => ({
+    ...row, category: i === 3 ? null : 'Tables', groupId: i < 2 ? '  ' : {},
+  }));
+  await page.route(`**/api/attempts/${attempt.id}`, route => route.fulfill({
+    json: { ...attempt, review },
+  }));
+  await page.goto(`/results/${attempt.id}`);
+  await expect(page.locator('.attempt-summary > div').filter({ hasText: 'Subtest' }).locator('strong')).toHaveText('Quantitative Reasoning');
+  await page.getByRole('button', { name: 'GROUP BY UNIT' }).click();
+  const units = page.locator('.unit-breakdown');
+  await expect(units.getByRole('status')).toContainText('Each question is listed separately');
+  await expect(units.locator('.unit-questions')).toHaveCount(0);
+  await expect(units.locator('.unit-summary')).toHaveCount(4);
+  await expect(units.locator('.unit-summary').last()).toContainText('Category unavailable');
+  const marks = page.locator('.timing-chart a');
+  for (let i = 0; i < 4; i++) {
+    await expect(marks.nth(i)).toHaveAccessibleName(`Review Question ${i + 1}: unanswered`);
+    await expect(units.locator('.unit-summary').nth(i)).toHaveAttribute('href', `/review/${attempt.id}/${i + 1}`);
+  }
+});
+
+test('Results never coerce a malformed or missing subtest into a valid section', async ({ page, request }) => {
+  const attempt = await submittedQrPractice(request);
+  let section: unknown;
+  await page.route(`**/api/attempts/${attempt.id}`, route => route.fulfill({ json: { ...attempt, section } }));
+  for (section of [null, ['QR'], 'Unknown', 'constructor', undefined]) {
+    await page.goto(`/results/${attempt.id}`);
+    const details = page.locator('.attempt-summary > div');
+    for (const name of ['Subtest', 'Grade']) {
+      await expect(details.filter({ hasText: name }).locator('strong')).toHaveText('Unavailable');
+    }
+    await expect(page.getByRole('button', { name: 'Retry Incorrect Questions' })).toHaveCount(0);
+    await expect(page.locator('.timing-chart a')).toHaveCount(4);
+    await expect(page.locator('.timing-chart a').last()).toHaveAttribute('href', `/review/${attempt.id}/4`);
+  }
+});
+
+test('A null saved response stays unavailable while valid and omitted answers retain their own Review states', async ({ page, request }) => {
+  const attempt = await submittedQrPractice(request);
+  const [first, second, third] = attempt.review!;
+  const wrong = third.options!.find(option => option.id !== third.correct)!;
+  const responses = { [first.id]: null, [second.id]: second.correct, [third.id]: wrong.id };
+  await page.route(`**/api/attempts/${attempt.id}`, async route => {
+    // Preserve the damaged answer across real local review-metadata saves.
+    const saved = await route.fetch();
+    await route.fulfill({ response: saved, json: { ...await saved.json(), responses } });
+  });
+  await page.goto(`/results/${attempt.id}`);
+  const grade = page.locator('.attempt-summary > div').filter({ hasText: 'Grade' });
+  await expect(grade.locator('strong')).toHaveText('Unavailable');
+  await expect(page.locator('.chart-legend .unavailable-dot')).toBeVisible();
+  const links = page.locator('.timing-chart a');
+  for (const [i, state] of ['unavailable', 'correct', 'incorrect', 'unanswered'].entries()) {
+    await expect(links.nth(i)).toHaveAccessibleName(`Review Question ${i + 1}: ${state}`);
+    await expect(links.nth(i).locator('span')).toHaveClass(state);
+    await expect(links.nth(i)).toHaveAttribute('href', `/review/${attempt.id}/${i + 1}`);
+  }
+  await links.first().click();
+  await expect(page.locator('.review-answer h2')).toHaveText(first.prompt);
+  const unavailable = page.locator('.explanation-block .unavailable-feedback');
+  await expect(unavailable).toHaveText('Your saved answer is unavailable.');
+  await expect(page.locator('.review-option.chosen, .incorrect-feedback, .your-answer-badge')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Hide Answers' }).click();
+  await expect(unavailable).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show Answers' }).click();
+  await expect(unavailable).toBeVisible();
+  const numbers = page.getByRole('group', { name: 'Question numbers' });
+  await numbers.getByRole('button', { name: '2', exact: true }).click();
+  await expect(page.locator('.explanation-block .correct-feedback')).toHaveText('You answered correctly');
+  await expect(numbers.locator('.unanswered')).toHaveText(['4']);
+  await page.getByRole('button', { name: 'Filters (0)' }).click();
+  const incorrect = page.getByRole('option', { name: /Incorrect/ });
+  await expect(incorrect.locator('small')).toHaveText('1');
+  await incorrect.click();
+  await expect(page).toHaveURL(`/review/${attempt.id}/3`);
+  await expect(numbers.getByRole('button')).toHaveText(['3']);
+  await expect(page.locator('.explanation-block .incorrect-feedback')).toHaveText('Your answer was incorrect');
+});
+
+test('A missing or malformed response map keeps Results and Review reachable without inventing unanswered marks', async ({ page, request }) => {
+  const attempt = await submittedQrPractice(request);
+  let responses: unknown;
+  await page.route(`**/api/attempts/${attempt.id}`, async route => {
+    const saved = await route.fetch();
+    await route.fulfill({ response: saved, json: { ...await saved.json(), responses } });
+  });
+  for (responses of [null, [], 'broken', undefined]) {
+    await page.goto(`/results/${attempt.id}`);
+    const grade = page.locator('.attempt-summary > div').filter({ hasText: 'Grade' });
+    await expect(grade.locator('strong')).toHaveText('Unavailable');
+    await expect(page.locator('.timing-chart .unavailable')).toHaveCount(4);
+    await expect(page.locator('.timing-chart .unanswered')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Retry Incorrect Questions' })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Review Question 3: unavailable' }).click();
+    await expect(page).toHaveURL(`/review/${attempt.id}/3`);
+    await expect(page.locator('.review-answer h2')).toHaveText(attempt.review![2].prompt);
+    await expect(page.locator('.explanation-block .unavailable-feedback')).toBeVisible();
+    await expect(page.locator('.review-pagination .unanswered, .incorrect-feedback')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Filters (0)' }).click();
+    await expect(page.getByRole('option', { name: /Incorrect/ })).toBeDisabled();
+  }
+});
+
+test('Damaged DM statement answers never produce false feedback or selected choices', async ({ page, request }) => {
+  const base = 'http://127.0.0.1:4173/api/attempts';
+  const created = await request.post(base, {
+    data: { activityType: 'practice', section: 'DM', questionCount: 1, mode: 'untimed' },
+  });
+  expect(created.ok()).toBeTruthy();
+  const { id } = await created.json();
+  const submitted = await request.post(`${base}/${id}/submit`);
+  expect(submitted.ok()).toBeTruthy();
+  const question = (await submitted.json() as Attempt).review![0];
+  let answer: unknown;
+  await page.route(`**/api/attempts/${id}`, async route => {
+    const saved = await route.fetch();
+    await route.fulfill({ response: saved, json: { ...await saved.json(), responses: { [question.id]: answer } } });
+  });
+  for (answer of [null, { [question.statements![0].id]: null }, { unknown: 'Yes' }]) {
+    await page.goto(`/review/${id}/1`);
+    await expect(page.locator('.review-statements .unavailable-feedback')).toHaveCount(5);
+    await expect(page.locator('.review-statements .chosen, .incorrect-feedback, .correct-feedback')).toHaveCount(0);
+    await expect(page.locator('.explanation-block .unavailable-feedback')).toBeVisible();
+    await expect(page.locator('.review-statement b', { hasText: 'Correct Answer' })).toHaveCount(5);
+  }
 });
 
 test('Results keeps the grouping through Review, resets on reload and scopes it to the current visit', async ({ page, request }) => {
@@ -66,6 +535,7 @@ test('Results keeps the grouping through Review, resets on reload and scopes it 
   await expect(page.getByRole('link', { name: 'REVIEW QUESTIONS' })).toHaveAttribute('href', `/review/${id}/5`);
   await grouped.click();
   await page.getByRole('button', { name: 'KEEP PRACTICING' }).click();
+  await chooseDifferentQuestionType(page);
   await expect(page).toHaveURL(/practice\/subtest$/);
   await page.goBack();
   await expect(question).toHaveAttribute('aria-pressed', 'true');
@@ -256,6 +726,7 @@ test('Results grouped questions retain their submitted positions even across non
   await page.goto(`/results/${id}`);
   await page.getByRole('button', { name: 'GROUP BY UNIT' }).click();
   const units = page.locator('.unit-breakdown');
+  await expect(units.getByRole('status')).toHaveText('Questions without a saved unit are listed separately.');
   await expect(units.getByRole('group', { name: 'Unit 1' }).getByRole('link')).toHaveText(['1', '3', '5', '7']);
   await expect(units.getByRole('group', { name: 'Unit 2' }).getByRole('link')).toHaveText(['2', '4', '6']);
   await expect(units.getByRole('link', { name: /^Unit 2/ })).toHaveAttribute('href', `/review/${id}/2`);
@@ -630,11 +1101,11 @@ test('Review enters fullscreen, keeps the current question and recovers when nat
   await expect(page.locator('.review-pagination [aria-current="page"]')).toHaveText('4');
 });
 
-async function longReview(page: Page, request: APIRequestContext) {
+async function longReview(page: Page, request: APIRequestContext, count = 44) {
   const id = await submittedPractice(request);
   const record = await request.get(`http://127.0.0.1:4173/api/attempts/${id}`);
   const attempt = await record.json() as Attempt;
-  const review = Array.from({ length: 44 }, (_, index) => ({
+  const review = Array.from({ length: count }, (_, index) => ({
     ...attempt.review![index % 8],
     id: `synthetic-vr-${index + 1}`,
     groupId: `unit-${Math.floor(index / 4)}`,
@@ -643,9 +1114,9 @@ async function longReview(page: Page, request: APIRequestContext) {
   }));
   const expanded: Attempt = {
     ...attempt, review, responses: {}, questionIds: { ...attempt.questionIds, VR: review.map((item) => item.id) },
-    flags: [review[1].id, review[42].id],
+    flags: [review[1].id, review[count - 2].id],
     reviewMeta: Object.fromEntries(review.map((item) => [item.id, { reviewed: true }])),
-    score: { earned: 0, possible: 44, unanswered: 44, correct: 0, partial: 0, incorrect: 0, bySection: { VR: { earned: 0, possible: 44 } } },
+    score: { earned: 0, possible: count, unanswered: count, correct: 0, partial: 0, incorrect: 0, bySection: { VR: { earned: 0, possible: count } } },
   };
   await page.route(`**/api/attempts/${id}`, (route) => route.fulfill({ json: expanded }));
   return id;
@@ -679,6 +1150,350 @@ test('Grouped VR chart keeps all 44 marks in submission order through keyboard, 
   await expect(page.locator('.review-questionbar strong')).toHaveText('Question 6');
 });
 
+async function expectVisibleReturnLink(link: Locator) {
+  await expect(link).toBeFocused();
+  await expect(link).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => link.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    const top = document.querySelector('.app-shell > .topbar')!.getBoundingClientRect().bottom;
+    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return box.top >= top && box.bottom <= document.documentElement.clientHeight && node.contains(hit);
+  })).toBe(true);
+}
+
+test.describe('Fitted Results chart', () => {
+  test.use({ hasTouch: true });
+
+  test('36 QR questions match desktop and phone label density while all marks stay interactive', async ({ page, request }) => {
+    const attempt = await submittedQrPractice(request);
+    const review = Array.from({ length: 36 }, (_, index) => ({
+      ...attempt.review![index % 4], id: `synthetic-qr-${index + 1}`, groupId: `unit-${Math.floor(index / 4)}`,
+    }));
+    const expanded: Attempt = {
+      ...attempt, review, responses: {}, questionIds: { ...attempt.questionIds, QR: review.map(item => item.id) },
+      reviewMeta: Object.fromEntries(review.map(item => [item.id, { reviewed: true }])),
+      score: { earned: 0, possible: 36, unanswered: 36, correct: 0, partial: 0, incorrect: 0, bySection: { QR: { earned: 0, possible: 36 } } },
+    };
+    await page.route(`**/api/attempts/${attempt.id}`, route => route.fulfill({ json: expanded }));
+    await page.goto(`/results/${attempt.id}`);
+    const chart = page.getByRole('group', { name: 'Per-question outcomes' });
+    const links = chart.getByRole('link');
+    await expect(links).toHaveCount(36);
+    for (const [width, height, stride] of [[1280, 720, 2], [390, 844, 5]]) {
+      await page.setViewportSize({ width, height });
+      await chart.evaluate(node => node.scrollIntoView({ block: 'center' }));
+      const numbers = Array.from({ length: Math.ceil(36 / stride) }, (_, i) => String(1 + i * stride));
+      await expect(chart.locator('a[data-tick] small')).toHaveText(numbers);
+      await expect(chart.locator('a:not([data-tick]):not(:focus):not(:hover) small').first()).toBeHidden();
+      expect(await chart.evaluate(node => node.scrollWidth)).toBe(await chart.evaluate(node => node.clientWidth));
+      expect(await links.evaluateAll(nodes => nodes.every(node => {
+        const check = (element: Element) => {
+          const r = element.getBoundingClientRect();
+          return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('a') === node;
+        };
+        return check(node.querySelector('span')!) && (!node.hasAttribute('data-tick') || check(node.querySelector('small')!));
+      }))).toBe(true);
+      const position = width === 390 ? 36 : 35;
+      await links.nth(position - 1).locator('small').tap();
+      await expect(page).toHaveURL(`/review/${attempt.id}/${position}`);
+      await page.goBack();
+      await expectVisibleReturnLink(links.nth(position - 1));
+      await links.nth(7).locator('span').tap();
+      await expect(page.locator('.review-questionbar strong')).toHaveText('Question 8');
+      await page.goBack();
+      await expectVisibleReturnLink(links.nth(7));
+      await expect(links.nth(7).locator('small')).toBeVisible();
+      await page.keyboard.press('ArrowRight');
+      await expect(links.nth(8)).toBeFocused();
+      await expect(links.nth(8).locator('small')).toBeVisible();
+      await page.getByRole('button', { name: 'GROUP BY UNIT' }).click();
+      await expect(page.locator('.unit-questions a')).toHaveCount(36);
+    }
+    await page.locator('.unit-questions a').nth(7).tap();
+    await expect(page).toHaveURL(`/review/${attempt.id}/8`);
+    await expect(page.locator('.review-pagination [aria-current="page"]')).toHaveText('8');
+  });
+
+  test('all 44 VR outcomes fit at narrow widths and a tap on the last unlabelled bar opens its saved position', async ({ page, request }) => {
+    const id = await longReview(page, request);
+    await page.goto(`/results/${id}`);
+    const chart = page.getByRole('group', { name: 'Per-question outcomes' });
+    const links = chart.getByRole('link');
+    await expect(links).toHaveCount(44);
+    for (const width of [320, 769, 1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect.poll(() => chart.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
+      await chart.evaluate(node => node.scrollIntoView({ block: 'center' }));
+      await expect(links.first()).toBeInViewport({ ratio: 1 });
+      await expect(links.last()).toBeInViewport({ ratio: 1 });
+    }
+    await links.last().locator('span').tap();
+    await expect(page).toHaveURL(`/review/${id}/44`);
+    await page.goBack();
+    await expectVisibleReturnLink(links.last());
+  });
+});
+
+test('Results keeps first and last bars and numbers clickable while an oversized chart scrollbar is active', async ({ page, request }) => {
+  const id = await longReview(page, request, 88);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`/results/${id}`);
+  const chart = page.getByRole('group', { name: 'Per-question outcomes' });
+  const links = chart.getByRole('link');
+  await expect(links).toHaveCount(88);
+  for (const [width, height] of [[1280, 720], [390, 844], [769, 720]]) {
+    await page.setViewportSize({ width, height });
+    for (const [position, selector] of [[88, 'span'], [1, 'small']] as const) {
+      await expect.poll(() => chart.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
+      await chart.evaluate(node => node.scrollIntoView({ block: 'center' }));
+      const bounds = (await chart.boundingBox())!;
+      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      await page.mouse.wheel(position === 88 ? 4000 : -4000, 0);
+      const link = links.nth(position - 1);
+      await expect(link).toBeInViewport({ ratio: 1 });
+      const hits = await link.evaluate(node => {
+        const box = node.getBoundingClientRect();
+        const plot = node.parentElement!.getBoundingClientRect();
+        return {
+          clearance: plot.bottom - box.bottom,
+          targets: ['span', 'small'].map(selector => {
+            const rect = node.querySelector(selector)!.getBoundingClientRect();
+            const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+            return hit?.closest('a') === node;
+          }),
+        };
+      });
+      expect(hits.clearance).toBeGreaterThanOrEqual(20);
+      expect(hits.targets).toEqual([true, true]);
+      await link.locator(selector).click();
+      await expect(page).toHaveURL(`/review/${id}/${position}`);
+      await expect(page.locator('.review-pagination [aria-current="page"]')).toHaveText(String(position));
+      await page.goBack();
+      await expectVisibleReturnLink(link);
+    }
+    await page.getByRole('button', { name: 'GROUP BY UNIT' }).click();
+  }
+});
+
+test('Results reserves scrollbar space only during overflow and adapts to text scaling', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/results/${id}`);
+  const chart = page.getByRole('group', { name: 'Per-question outcomes' });
+  const mark = chart.getByRole('link').first();
+  await expect(chart.getByRole('link')).toHaveCount(8);
+  await expect(mark).toHaveCSS('margin-bottom', '0px');
+  const before = await chart.boundingBox();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(mark).toHaveCSS('margin-bottom', '0px');
+  await chart.evaluate(node => node.style.fontSize = '24px');
+  await expect.poll(() => chart.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
+  await expect(mark).toHaveCSS('margin-bottom', '20px');
+  await chart.evaluate(node => node.style.removeProperty('font-size'));
+  await expect(mark).toHaveCSS('margin-bottom', '0px');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(() => chart.boundingBox()).toEqual(before);
+  await expect(mark).toHaveCSS('margin-bottom', '0px');
+});
+
+test('Review shortcuts navigate within the filtered rail and reopen neither the current page nor the calculator', async ({ page, request }) => {
+  const id = await longReview(page, request);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`/review/${id}/1`);
+  const current = page.locator('.review-pagination [aria-current="page"]');
+  const filters = page.getByRole('button', { name: /^Filters/ });
+  const calculator = page.getByRole('dialog', { name: 'Calculator' });
+  await expect(page.getByRole('button', { name: 'NEXT', exact: true })).toHaveAttribute('aria-keyshortcuts', 'Alt+N');
+  await expect(page.getByRole('button', { name: 'PREV', exact: true })).toHaveAttribute('aria-keyshortcuts', 'Alt+P');
+  await expect(page.getByRole('button', { name: 'Open calculator' })).toHaveAttribute('aria-keyshortcuts', 'Alt+C');
+  await filters.press('Alt+n');
+  await expect(current).toHaveText('2');
+  await page.keyboard.press('Alt+p');
+  await expect(current).toHaveText('1');
+  await page.keyboard.press('Alt+c');
+  await expect(calculator).toBeVisible();
+  await page.keyboard.press('7');
+  await page.keyboard.press('Alt+c');
+  await expect(calculator).toHaveCount(1);
+  await expect(calculator.locator('.calculator-display')).toHaveText('7');
+  await calculator.getByRole('button', { name: 'Close calculator' }).click();
+  await filters.click();
+  await page.getByRole('option', { name: /Flagged/ }).click();
+  await expect(page.locator('.review-pagination > div button')).toHaveText(['2', '43']);
+  await expect(current).toHaveText('2');
+  await filters.dispatchEvent('keydown', { code: 'KeyN', key: 'Dead', altKey: true, bubbles: true, cancelable: true });
+  await expect(page).toHaveURL(`/review/${id}/43`);
+  await page.keyboard.press('Alt+n');
+  await page.keyboard.press('Alt+p');
+  await expect(current).toHaveText('2');
+  await expect(page).toHaveURL(`/review/${id}/2`);
+  await page.keyboard.press('Alt+p');
+  await page.goBack();
+  await expect(current).toHaveText('43');
+});
+
+test('Review shortcuts leave typing, open menus, dialogs and handled keystrokes alone', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`/review/${id}/2`);
+  const current = page.locator('.review-pagination [aria-current="page"]');
+  const filters = page.getByRole('button', { name: /^Filters/ });
+  const unchanged = async () => {
+    await page.keyboard.press('Alt+n');
+    await expect(current).toHaveText('2');
+    await page.keyboard.press('Alt+c');
+    await expect(page.locator('.calculator')).toHaveCount(0);
+    await expect(page).toHaveURL(`/review/${id}/2`);
+  };
+  await filters.click();
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await unchanged();
+  await page.keyboard.press('Escape');
+  await filters.evaluate(button => button.addEventListener('keydown', event => {
+    if ((event as KeyboardEvent).altKey) event.preventDefault();
+  }));
+  await unchanged();
+  await page.getByRole('button', { name: 'My Notes' }).click();
+  const note = page.getByPlaceholder('Add a note for this question');
+  await note.fill('Unsaved note');
+  await unchanged();
+  await expect(note).toHaveValue('Unsaved note');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Help', exact: true }).click();
+  await expect(page.locator('.help-links')).toBeVisible();
+  await unchanged();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Report', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Report a question' })).toBeVisible();
+  await unchanged();
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Open review filters' }).click();
+  await expect(page.getByRole('dialog', { name: 'Filter', exact: true })).toBeVisible();
+  await unchanged();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Open QBank navigation' }).click();
+  await expect(page.getByRole('navigation', { name: 'Mobile QBank navigation' })).toBeVisible();
+  await unchanged();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Alt+p');
+  await expect(current).toHaveText('1');
+});
+
+test('A repeated selection takes one Back to its chart mark even when saving the page fails', async ({ page, request }) => {
+  const id = await longReview(page, request);
+  const key = `qbank:review-position:${id}`;
+  await page.addInitScript(positionKey => {
+    localStorage.setItem(positionKey, '2');
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === positionKey) throw new DOMException('Synthetic storage quota', 'QuotaExceededError');
+      return set.call(this, name, value);
+    };
+  }, key);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/results/${id}`);
+  const resume = page.getByRole('link', { name: 'REVIEW QUESTIONS' });
+  const chart = page.getByRole('group', { name: 'Per-question outcomes' });
+  const mark = chart.getByRole('link').last();
+  const selected = page.locator('.review-pagination [aria-current="page"]');
+  await expect(resume).toHaveAttribute('href', `/review/${id}/2`);
+  await page.getByRole('button', { name: 'GROUP BY UNIT' }).click();
+  await chart.press('End');
+  await expect(mark).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(selected).toHaveText('44');
+  await selected.click();
+  await selected.press('Enter');
+  await page.goBack();
+  await expect(page).toHaveURL(`/results/${id}`);
+  await expect(mark).toBeFocused();
+  await expect.poll(() => chart.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+  await chart.scrollIntoViewIfNeeded();
+  await expect(mark).toBeInViewport({ ratio: 1 });
+  await expect(resume).toHaveAttribute('href', `/review/${id}/44`);
+  expect(await page.evaluate(name => localStorage.getItem(name), key)).toBe('2');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Enter');
+  await expect(selected).toHaveText('43');
+  await page.getByRole('link', { name: 'Back to results' }).click();
+  await expect(resume).toHaveAttribute('href', `/review/${id}/43`);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await resume.click();
+  await expect(selected).toHaveText('43');
+});
+
+test('Back does not refocus a deep Results row after user input during the reload', async ({ page, request }) => {
+  const id = await longReview(page, request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/results/${id}`);
+  const grouped = page.getByRole('button', { name: 'GROUP BY UNIT' });
+  const entry = page.getByRole('group', { name: 'Unit 11', exact: true }).getByRole('link').last();
+  await grouped.click();
+  await entry.click();
+  await expect(page.locator('.review-questionbar strong')).toHaveText('Question 44');
+  let release!: () => void;
+  const paused = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`**/api/attempts/${id}`, async route => {
+    await paused;
+    await route.fallback();
+  }, { times: 1 });
+  try {
+    await page.goBack();
+    await expect(page.getByText('Loading result…')).toBeVisible();
+    await page.keyboard.press('Home');
+  } finally {
+    release();
+  }
+  await expect(grouped).toHaveAttribute('aria-pressed', 'true');
+  await expect(entry).not.toBeFocused();
+  await expect(entry).not.toBeInViewport();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+test.describe('Long mobile review navigation', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('Tapping the last grouped marks and a non-first unit entry opens each submitted position', async ({ page, request }) => {
+    const id = await longReview(page, request);
+    await page.goto(`/results/${id}`);
+    const grouped = page.getByRole('button', { name: 'GROUP BY UNIT' });
+    const chart = page.getByRole('group', { name: 'Per-question outcomes' });
+    const marks = chart.getByRole('link');
+    const unit = page.getByRole('group', { name: 'Unit 11', exact: true });
+    const entry = unit.getByRole('link', { name: 'Review Question 42: unanswered' });
+    const finalEntry = unit.getByRole('link', { name: 'Review Question 44: unanswered' });
+    const summary = page.locator('.unit-summary').last();
+    const resume = page.getByRole('link', { name: 'REVIEW QUESTIONS' });
+    await grouped.tap();
+    for (const [target, number, origin] of [
+      [marks.last().locator('span'), 44, marks.last()],
+      [marks.nth(40).locator('small'), 41, marks.nth(40)],
+      [finalEntry, 44, finalEntry],
+      [summary, 41, summary],
+      [entry, 42, entry],
+      [resume, 42, resume],
+    ] as const) {
+      await target.tap();
+      await expect(page).toHaveURL(`/review/${id}/${number}`);
+      await expect(page.locator('.review-questionbar strong')).toHaveText(`Question ${number}`);
+      const active = page.locator('.review-pagination [aria-current="page"]');
+      await expect(active).toHaveText(String(number));
+      await expect(active).toBeInViewport({ ratio: 1 });
+      await active.tap();
+      await page.goBack();
+      await expect(grouped).toHaveAttribute('aria-pressed', 'true');
+      await expectVisibleReturnLink(origin);
+    }
+    await expect(page.getByRole('link', { name: 'REVIEW QUESTIONS' })).toHaveAttribute('href', `/review/${id}/42`);
+    await finalEntry.tap();
+    await page.getByRole('link', { name: 'Back to results' }).tap();
+    await expect(grouped).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(finalEntry).not.toBeFocused();
+  });
+});
+
 test('Review keeps the directions fixed and only scrolls overflowing question numbers', async ({ page, request }) => {
   const id = await longReview(page, request);
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -695,6 +1510,8 @@ test('Review keeps the directions fixed and only scrolls overflowing question nu
   const bounds = (await rail.boundingBox())!;
   expect(bounds.x).toBe(183);
   expect(Math.abs(bounds.width - 953)).toBeLessThanOrEqual(1);
+  expect(bounds).toMatchObject({ y: 620, height: 68 });
+  expect(await rail.evaluate(node => node.scrollWidth)).toBe(1928);
   expect(await rail.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
   for (const direction of [prev, next]) {
     await expect(direction).toHaveCSS('font-size', '12px');
@@ -709,18 +1526,27 @@ test('Review keeps the directions fixed and only scrolls overflowing question nu
   await expect(next).toBeEnabled();
   const first = numbers.first();
   const second = numbers.nth(1);
-  expect(await first.boundingBox()).toMatchObject({ x: 183, width: 36, height: 36 });
+  expect(await first.boundingBox()).toMatchObject({ x: 183, y: 636, width: 36, height: 36 });
   expect(await second.boundingBox()).toMatchObject({ x: 227, width: 36, height: 36 });
   await expect(first).toHaveCSS('background-color', 'rgb(242, 71, 58)');
   await expect(first).toHaveCSS('color', 'rgb(255, 255, 255)');
   await expect(second).toHaveCSS('border', '1px solid rgb(242, 71, 58)');
   await expect(second).toHaveCSS('border-radius', '4px');
   await expect(second).toHaveCSS('font-size', '16px');
+  await expect(second).toHaveCSS('line-height', '24px');
   await expect(second).toHaveCSS('font-weight', '400');
   await expect(second).toHaveCSS('background-color', 'rgb(254, 237, 235)');
   await second.hover();
   await expect(second).toHaveCSS('background-color', 'rgb(254, 237, 235)');
   await expect(second).toHaveCSS('color', 'rgb(0, 0, 0)');
+  // A wheel gesture in the strip above the numbers must scroll just the rail.
+  await page.mouse.move(bounds.x + 48, bounds.y + 5);
+  await page.mouse.wheel(220, 0);
+  await expect.poll(() => rail.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+  expect(await prev.boundingBox()).toMatchObject({ x: 104, width: 63 });
+  expect(await next.boundingBox()).toMatchObject({ x: 1153, width: 71 });
+  await page.mouse.wheel(-500, 0);
+  await expect.poll(() => rail.evaluate(node => node.scrollLeft)).toBe(0);
   await second.click();
   await expect(second).toHaveAttribute('aria-current', 'page');
   await expect(first).toHaveCSS('background-color', 'rgb(254, 237, 235)');
@@ -1054,6 +1880,7 @@ test('Results exposes partial-credit retries without hijacking a newer route aft
   await page.goto(`/results/${attempt.id}`);
   const retry = page.getByRole('button', { name: 'Retry Incorrect Questions' });
   await expect(page.getByText('0.2 / 1')).toBeVisible();
+  await expect(page.locator('.timing-chart span.partial')).toHaveCSS('background-color', 'rgb(255, 145, 2)');
   await expect(retry).toBeVisible();
   await page.goto(`/review/${attempt.id}/1`);
   await expect(page.getByText('Your answer was partially correct')).toBeVisible();
@@ -1076,6 +1903,7 @@ test('Results exposes partial-credit retries without hijacking a newer route aft
   await started;
   await expect(retry).toHaveAttribute('aria-busy', 'true');
   await page.getByRole('button', { name: 'KEEP PRACTICING' }).click();
+  await chooseDifferentQuestionType(page);
   await expect(page).toHaveURL(/\/ucat\/qbank\/practice\/subtest$/);
   releaseRetry();
   await completed;
@@ -1263,6 +2091,108 @@ test('rapid bookmark toggles stay deterministic while the first write is delayed
   await expect(page.getByRole('button', { name: 'Bookmark question' })).toHaveAttribute('aria-pressed', 'false');
 });
 
+test('Completed VR Review measures passage, drag handle and prompt through the 768px switch', async ({ page, request }) => {
+  const id = await longReview(page, request);
+  await page.goto(`/review/${id}/1`);
+  const content = page.locator('.review-content');
+  const separator = page.getByRole('separator', { name: 'Resize review columns' });
+  const paragraph = content.locator('.review-stimulus > p').first();
+  const prompt = content.locator('.review-answer > h2');
+  await expect(paragraph).toHaveCSS('color', 'rgb(32, 32, 32)');
+  await expect(prompt).toHaveCSS('color', 'rgb(0, 0, 0)');
+  for (const text of [paragraph, prompt]) {
+    await expect(text).toHaveCSS('font-size', '16px');
+    await expect(text).toHaveCSS('line-height', '20px');
+  }
+  for (const [width, height] of [[1440, 900], [1280, 720], [1024, 768], [769, 900], [768, 1024], [640, 900], [639, 900], [390, 844], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    const stacked = width <= 768;
+    await expect(separator).toBeVisible({ visible: !stacked });
+    await expect(page.locator('.review-controls')).toBeVisible({ visible: !stacked });
+    const pane = await content.evaluate((group) => {
+      const rect = (selector: string) => group.querySelector(selector)!.getBoundingClientRect().toJSON();
+      const track = group.querySelector('.review-divider-track')!;
+      return {
+        group: group.getBoundingClientRect().toJSON(),
+        passage: rect('.review-stimulus'),
+        paragraph: rect('.review-stimulus > p'),
+        next: rect('.review-stimulus > p + p'),
+        handle: rect('.review-divider'),
+        line: getComputedStyle(track, '::before').borderLeft,
+        answer: rect('.review-answer'),
+        prompt: rect('.review-answer > h2'),
+      };
+    });
+    expect(pane.paragraph.y - pane.passage.y).toBe(20);
+    expect(pane.next.y - pane.paragraph.bottom).toBe(16);
+    if (stacked) {
+      expect(pane.passage).toMatchObject({ x: 16, width: width - 44 });
+      expect(pane.paragraph).toMatchObject({ x: 40, width: width - 92 });
+      expect(pane.answer).toMatchObject({ x: 16, width: width - 44 });
+      expect(pane.prompt).toMatchObject({ x: 32, width: width - 76, y: pane.answer.y });
+      await expect(content.locator('.review-answer')).toHaveCSS('margin-top', width >= 640 ? '24px' : '0px');
+    } else {
+      expect(pane.group).toMatchObject({ x: 80, width: width - 124 });
+      expect(pane.passage.width / pane.group.width).toBeCloseTo(0.6, 4);
+      expect(pane.paragraph).toMatchObject({ x: 104, width: pane.passage.width - 60 });
+      expect(pane.line).toBe('2px solid rgb(229, 231, 235)');
+      expect(pane.handle).toMatchObject({ x: pane.passage.right - 2, y: pane.group.y + 208, width: 24, height: 24 });
+      expect(pane.answer.x - pane.passage.right).toBe(18);
+      expect(pane.prompt).toMatchObject({ x: pane.answer.x + 16, y: pane.group.y + 24, width: pane.answer.width - 32 });
+    }
+  }
+});
+
+test('Review divider keeps the grab offset and ignores other pointers until release or cancellation', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/review/${id}/1`);
+  const track = page.locator('.review-divider-track');
+  const handle = page.getByRole('separator', { name: 'Resize review columns' });
+  const passage = page.locator('.review-stimulus');
+  const width = async () => (await passage.boundingBox())!.width;
+  const capture = async () => {
+    const box = (await handle.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await track.evaluate((node) => {
+      node.addEventListener('pointerdown', event => {
+        node.setAttribute('data-test-pointer', String((event as PointerEvent).pointerId));
+      }, { once: true });
+    });
+    await page.mouse.down();
+    const owner = Number(await track.getAttribute('data-test-pointer'));
+    expect(await track.evaluate((node, pointerId) => node.hasPointerCapture(pointerId), owner)).toBe(true);
+    return { x, y, owner };
+  };
+  const initial = await width();
+  const { x, y, owner } = await capture();
+  await page.mouse.move(x, y + 40);
+  expect(await width()).toBe(initial);
+  const other = { pointerId: owner + 1, pointerType: 'touch', clientX: x - 120, clientY: y, button: 0 };
+  await track.dispatchEvent('pointerdown', other);
+  await track.dispatchEvent('pointermove', { ...other, clientX: x - 180 });
+  await track.dispatchEvent('pointerup', other);
+  await track.dispatchEvent('pointercancel', other);
+  expect(await width()).toBe(initial);
+  await page.mouse.move(x - 80, y);
+  await expect.poll(width).toBeCloseTo(initial - 80, 1);
+  await track.dispatchEvent('pointercancel', { pointerId: owner, pointerType: 'mouse' });
+  expect(await track.evaluate((node, pointerId) => node.hasPointerCapture(pointerId), owner)).toBe(false);
+  await page.mouse.move(x - 140, y);
+  await page.mouse.up();
+  expect(await width()).toBeCloseTo(initial - 80, 1);
+
+  const second = await capture();
+  await page.mouse.move(second.x + 20, second.y);
+  await expect.poll(width).toBeCloseTo(initial - 60, 1);
+  await track.evaluate((node, pointerId) => node.releasePointerCapture(pointerId), second.owner);
+  await page.mouse.move(second.x + 50, second.y);
+  await page.mouse.up();
+  expect(await width()).toBeCloseTo(initial - 60, 1);
+});
+
 test('Review matches retained shell and preserves filters, notes, bookmarks, answers and navigation', async ({ page, request }) => {
   const attemptId = await submittedPractice(request);
   await page.goto(`/review/${attemptId}/999`);
@@ -1316,18 +2246,23 @@ test('Review matches retained shell and preserves filters, notes, bookmarks, ans
   expect(geometry.headingHeight).toBe(108);
   expect(geometry.questionBarHeight).toBe(40);
   expect(geometry.paginationHeight).toBe(54);
-  expect(geometry.splitRatio).toBeGreaterThan(0.6);
-  expect(geometry.splitRatio).toBeLessThan(0.62);
+  expect(geometry.splitRatio).toBeCloseTo(0.6, 4);
   expect(geometry.prevX).toBeLessThan(130);
   expect(geometry.nextRight).toBeGreaterThan(1360);
 
   const reviewDivider = page.getByRole('separator', { name: 'Resize review columns' });
-  await expect(reviewDivider).toHaveAttribute('aria-valuenow', '61');
+  await expect(reviewDivider).toHaveAttribute('aria-valuenow', '60');
   await reviewDivider.focus();
   await page.keyboard.press('ArrowRight');
-  await expect(reviewDivider).toHaveAttribute('aria-valuenow', '63');
+  await expect(reviewDivider).toHaveAttribute('aria-valuenow', '62');
   await page.keyboard.press('ArrowLeft');
-  await expect(reviewDivider).toHaveAttribute('aria-valuenow', '61');
+  await expect(reviewDivider).toHaveAttribute('aria-valuenow', '60');
+  await page.keyboard.press('Home');
+  await expect(reviewDivider).toHaveAttribute('aria-valuenow', '32');
+  await page.keyboard.press('End');
+  await expect(reviewDivider).toHaveAttribute('aria-valuenow', '68');
+  for (let step = 0; step < 4; step++) await page.keyboard.press('ArrowLeft');
+  await expect(reviewDivider).toHaveAttribute('aria-valuenow', '60');
 
   const compactRail = page.locator('.review-icon-rail');
   const sessionMark = page.getByRole('img', { name: 'Review session status' });
@@ -1361,7 +2296,20 @@ test('Review matches retained shell and preserves filters, notes, bookmarks, ans
     'home', 'calendar', 'chat', 'live-teaching', 'learn', 'qbank',
     'analytics', 'skill-trainers', 'interviews', 'university-admissions', 'community',
   ]);
-  for (const name of ['Help unavailable in review', 'Saved items unavailable in review', 'Notifications unavailable in review', 'Account menu unavailable in review']) {
+  const help = page.getByRole('button', { name: 'Help', exact: true });
+  await expect(help).toBeEnabled();
+  await expect(help).toHaveAttribute('aria-expanded', 'false');
+  await help.click();
+  await expect(help).toHaveAttribute('aria-expanded', 'true');
+  const choices = page.locator('#platform-help');
+  await expect(choices.locator('button, a')).toHaveText(['Page Tour', 'Platform Tutorials', 'Contact MedEntry', 'Platform Updates']);
+  await expect(choices.getByRole('button', { name: 'Page Tour' })).toBeEnabled();
+  await expect(choices.getByRole('link')).toHaveCount(3);
+  await page.keyboard.press('Escape');
+  await expect(choices).toBeHidden();
+  await expect(help).toHaveAttribute('aria-expanded', 'false');
+  await expect(help).toBeFocused();
+  for (const name of ['Saved items unavailable in review', 'Notifications unavailable in review', 'Account menu unavailable in review']) {
     await expect(page.getByRole('button', { name })).toBeDisabled();
   }
 
@@ -1377,6 +2325,8 @@ test('Review matches retained shell and preserves filters, notes, bookmarks, ans
       handleWidth: Math.round(handleBox.width),
       handleHeight: Math.round(handleBox.height),
       handleBorderWidth: handleStyle.borderTopWidth,
+      handleBorderColor: handleStyle.borderTopColor,
+      handleBackground: handleStyle.backgroundColor,
       handleBorderRadius: handleStyle.borderRadius,
     };
   });
@@ -1386,6 +2336,8 @@ test('Review matches retained shell and preserves filters, notes, bookmarks, ans
     handleWidth: 16,
     handleHeight: 24,
     handleBorderWidth: '1px',
+    handleBorderColor: 'rgb(43, 108, 165)',
+    handleBackground: 'rgb(255, 255, 255)',
     handleBorderRadius: '4px',
   });
 
@@ -1420,9 +2372,9 @@ test('Review matches retained shell and preserves filters, notes, bookmarks, ans
 
   for (const width of [1440, 1024, 900, 769, 768, 600, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    if (width <= 600) await expect(page.locator('.review-divider')).toBeHidden();
+    if (width <= 768) await expect(page.locator('.review-divider')).toBeHidden();
     else await expect(page.locator('.review-divider')).toBeVisible();
-    if (width <= 600) await expect(compactRail).toBeHidden();
+    if (width <= 768) await expect(compactRail).toBeHidden();
     else {
       await expect(compactRail).toBeVisible();
       expect(Math.round((await compactRail.boundingBox())!.width)).toBe(48);
@@ -1479,8 +2431,9 @@ test('Review matches retained shell and preserves filters, notes, bookmarks, ans
   });
 
   await page.setViewportSize({ width: 768, height: 1024 });
-  await expect(page.locator('.review-icon-rail')).toHaveCSS('width', '48px');
-  await expect(page.locator('.review-divider')).toBeVisible();
+  await expect(page.locator('.review-icon-rail')).toBeHidden();
+  await expect(page.locator('.review-divider')).toBeHidden();
+  await expect(page.locator('.review-content')).toHaveCSS('overflow-y', 'auto');
   expect(await page.locator('.review-screen').evaluate((screen) => screen.scrollWidth <= screen.clientWidth)).toBe(true);
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -1587,11 +2540,65 @@ test('Review matches retained shell and preserves filters, notes, bookmarks, ans
   const divider = await page.locator('.review-divider').boundingBox();
   expect(before).not.toBeNull();
   expect(divider).not.toBeNull();
-  await page.mouse.move(divider!.x + divider!.width / 2, divider!.y + 100);
+  const startX = divider!.x + divider!.width / 2;
+  await page.mouse.move(startX, divider!.y + divider!.height / 2);
   await page.mouse.down();
-  await page.mouse.move(700, divider!.y + 100);
+  await page.mouse.move(startX - 170, divider!.y + divider!.height / 2);
   await page.mouse.up();
+  await expect.poll(async () => (await page.locator('.review-stimulus').boundingBox())!.width).toBeCloseTo(before!.width - 170, 1);
   await expect.poll(async () => Math.round((await page.locator('.review-stimulus').boundingBox())?.width ?? 0)).toBe(620);
+});
+
+test('Review ignores unverified legacy polls, including zero and missing entries, and hides the poll column with answers', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  const attempt = await (await request.get(`http://127.0.0.1:4173/api/attempts/${id}`)).json() as Attempt;
+  const review = attempt.review!.map((question, index) => ({
+    ...question, polls: index === 0 ? { A: 72, B: 0 } : undefined,
+  }));
+  await page.route(`**/api/attempts/${id}`, route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { ...attempt, review } }) : route.continue());
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const number of [1, 2]) {
+    await page.goto(`/review/${id}/${number}`);
+    const rows = page.locator('.review-option');
+    const polls = rows.locator('em');
+    const count = review[number - 1].options!.length;
+    expect(count).toBeGreaterThan(2);
+    await expect(rows).toHaveCount(count);
+    await expect(polls).toHaveText(Array(count).fill('Poll unavailable'));
+    await expect(polls.locator('small')).toHaveCount(0);
+    for (const poll of await polls.all()) {
+      await expect(poll).toBeVisible();
+      expect(await poll.evaluate(cell => !cell.closest('[aria-hidden="true"]') && getComputedStyle(cell, '::before').content === 'none')).toBe(true);
+    }
+    await expectCorrectBadgePlacement(page);
+    await page.getByRole('button', { name: 'Hide Answers' }).click();
+    await expect(polls).toHaveCount(0);
+    await expect(rows).toHaveCount(count);
+    await page.getByRole('button', { name: 'Show Answers' }).click();
+    await expect(polls).toHaveText(Array(count).fill('Poll unavailable'));
+    await page.reload();
+    await expect(polls).toHaveText(Array(count).fill('Poll unavailable'));
+  }
+});
+
+test('Results and Review use source-neutral unavailable timing for imported and unattributed attempts', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  const attempt = await (await request.get(`http://127.0.0.1:4173/api/attempts/${id}`)).json() as Attempt;
+  const snapshot = { ...attempt };
+  await page.route(`**/api/attempts/${id}`, route => route.request().method() === 'GET'
+    ? route.fulfill({ json: snapshot }) : route.continue());
+  for (const version of ['local-import-synthetic', 'legacy-unattributed']) {
+    snapshot.bankVersion = version;
+    await page.goto(`/results/${id}`);
+    await expect(page.locator('.timing-unavailable')).toHaveText('Per-question timing is unavailable for this attempt.');
+    await expect(page.getByRole('group', { name: 'Per-question outcomes' })).toHaveAccessibleDescription(/^Per-question timing is unavailable for this attempt\./);
+    await page.getByRole('link', { name: 'REVIEW QUESTIONS', exact: true }).click();
+    const timing = page.locator('.review-metadata');
+    await expect(timing).toContainText('Average Time');
+    await expect(timing).not.toContainText('Fixture');
+    await expect(timing.locator('strong')).toHaveText(['Unavailable', 'Unavailable']);
+  }
 });
 
 test('Review keeps single-choice and TFCT answer-state badges below option text and outside poll columns', async ({ page, request }) => {
@@ -1788,6 +2795,18 @@ test('Review renders only explicitly classified private question and explanation
   expect(requestedPaths).not.toContain('/api/imported-assets/vr/unscoped.png');
   expect(requestedPaths).not.toContain('/unsafe.png');
 });
+
+async function submittedQrPractice(request: APIRequestContext): Promise<Attempt> {
+  const base = 'http://127.0.0.1:4173/api/attempts';
+  const start = await request.post(base, { data: {
+    activityType: 'practice', section: 'QR', mode: 'untimed', questionCount: 4,
+  } });
+  expect(start.ok()).toBeTruthy();
+  const { id } = await start.json();
+  const saved = await request.post(`${base}/${id}/submit`);
+  expect(saved.ok()).toBeTruthy();
+  return saved.json();
+}
 
 async function submittedPractice(request: APIRequestContext) {
   const created = await request.post('http://127.0.0.1:4173/api/attempts', {

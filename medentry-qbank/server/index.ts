@@ -1,16 +1,16 @@
 import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ActivityType, Attempt, ResponseValue, Section } from '../src/types.js';
 import { assertValidQuestionResponse, practiceVisits, updatedFlags } from './response-validation.js';
 import { practiceClocks } from './practice-clock.js';
 import { historySummary } from './history.js';
 import { databaseIdentity, db, resetForTests } from './db.js';
-import { authorizeAttemptAsset, BANK_VERSION, definitions, isImportedSection, publicQuestion, QUESTION_SOURCE, questionById, questionIds, rehearsalQuestionIds, resolveImportedAsset, responseScore, scopeImportedAssets } from './question-source.js';
+import { authorizeAttemptAsset, BANK_VERSION, definitions, isImportedSection, publicQuestion, QUESTION_SOURCE, questionById, questionIds, rehearsalQuestionIds, readImportedAsset, responseScore, scopeImportedAssets } from './question-source.js';
 import { scoreAttempt } from './scoring.js';
-import { completePassageGroups, passageUnitQuestionCounts, reachablePassageQuestionCounts, selectExactPassageQuestions } from './practice-selection.js';
+import { activePracticeIds, completePassageGroups, hasRetryReview, readableReview, passageUnitQuestionCounts, practiceAvailability, reachablePassageQuestionCounts, retryInventory, selectExactPassageQuestions } from './practice-selection.js';
 
 type Row = Record<string, any>;
 const sections: Section[] = ['VR', 'DM', 'QR', 'SJT'];
@@ -37,6 +37,7 @@ type StartInput = {
   mode?: 'timed' | 'untimed';
   definitionId?: string;
   retryQuestionIds?: string[];
+  expectedBankVersion?: string;
 };
 
 function practiceDurationSeconds(section: Section, questionCount: number) {
@@ -44,17 +45,36 @@ function practiceDurationSeconds(section: Section, questionCount: number) {
   return Math.max(1, Math.round((questionCount * timing.seconds) / timing.questions));
 }
 
-function categoryCounts(section: Section) {
-  const sectionIds = questionIds(section);
+// The process binds a single immutable provider version at startup. Keep
+// only selection metadata here, so configuring Practice does not clone
+// every passage, option and explanation once per category and request.
+const selectionIndex = new Map(sections.flatMap(section => questionIds(section).map(id => {
+  const { category, groupId } = questionById(id)!;
+  return [id, { id, section, category, groupId }] as const;
+})));
+const selectionMetadata = (id: string) => selectionIndex.get(id);
+
+function remainingPracticeIds(section: Section) {
+  const rows = db.prepare("SELECT question_ids FROM attempts WHERE activity_type='practice' AND status='active' AND practice_reserved=1 AND section=? AND bank_version=?")
+    .all(section, BANK_VERSION) as Array<{ question_ids: string }>;
+  const ids = questionIds(section);
+  if (!rows.length) return ids;
+  const reserved = new Set(rows.flatMap(row => parse(row.question_ids, emptyQuestionMap())[section]));
+  const available = ids.filter(id => !reserved.has(id));
+  if (section !== 'VR' || !isImportedSection(section)) return available;
+  return completePassageGroups(ids, available, selectionMetadata).flat();
+}
+
+function categoryCounts(section: Section, sectionIds = questionIds(section)) {
   const raw = sectionIds.reduce<Record<string, number>>((counts, id) => {
-    const category = questionById(id)?.category;
+    const category = selectionMetadata(id)?.category;
     if (category) counts[category] = (counts[category] ?? 0) + 1;
     return counts;
-  }, {});
+  }, Object.create(null));
   if (section !== 'VR' || !isImportedSection(section)) return raw;
   return Object.fromEntries(Object.keys(raw).map((category) => {
-    const eligible = sectionIds.filter((id) => questionById(id)?.category === category);
-    const count = completePassageGroups(sectionIds, eligible, questionById).flat().length;
+    const eligible = sectionIds.filter((id) => selectionMetadata(id)?.category === category);
+    const count = completePassageGroups(sectionIds, eligible, selectionMetadata).flat().length;
     return [category, count];
   }));
 }
@@ -62,19 +82,19 @@ function categoryCounts(section: Section) {
 function privatePracticeSelection() {
   if (!isImportedSection('VR')) return undefined;
   const section: Section = 'VR';
-  const sectionIds = questionIds(section);
+  const sectionIds = remainingPracticeIds(section);
   const contract = (eligibleIds: string[]) => {
-    const groups = completePassageGroups(sectionIds, eligibleIds, questionById);
+    const groups = completePassageGroups(sectionIds, eligibleIds, selectionMetadata);
     return {
       counts: reachablePassageQuestionCounts(groups),
       unitQuestionCounts: passageUnitQuestionCounts(groups),
     };
   };
-  const categories = [...new Set(sectionIds.map((id) => questionById(id)?.category).filter((value): value is string => Boolean(value)))];
+  const categories = [...new Set(sectionIds.map((id) => selectionMetadata(id)?.category).filter((value): value is string => Boolean(value)))];
   return {
     VR: {
       all: contract(sectionIds),
-      categories: Object.fromEntries(categories.map((category) => [category, contract(sectionIds.filter((id) => questionById(id)?.category === category))])),
+      categories: Object.fromEntries(categories.map((category) => [category, contract(sectionIds.filter((id) => selectionMetadata(id)?.category === category))])),
     },
   };
 }
@@ -150,8 +170,13 @@ function assertTimedPracticeMutationBoundary(row: Row, input: Row, receivedAt: n
 function attemptFromRow(row: Row): Attempt {
   const ids = parse<Record<Section, string[]>>(row.question_ids, emptyQuestionMap());
   const flat = sections.flatMap((section) => ids[section] ?? []);
-  const review = parse<any[] | undefined>(row.review_json, undefined);
-  const clientReview = review?.map((question) => scopeImportedAssets(question, row.id, ['question', 'explanation']));
+  const review = parse<unknown>(row.review_json, undefined);
+  const clientReview = readableReview(review) ? review.map((question) => {
+    // This snapshot was just parsed from storage. Historical poll samples
+    // lack an approved data source and must not be returned as analytics.
+    delete question.polls;
+    return scopeImportedAssets(question, row.id, ['question', 'explanation']);
+  }) : undefined;
   return {
     id: row.id,
     activityType: row.activity_type,
@@ -262,6 +287,9 @@ function assertValidStartInput(input: StartInput) {
   if (input.mode !== undefined && input.mode !== 'timed' && input.mode !== 'untimed') throw new Error('Choose a valid timing mode');
   if (input.activityType === 'practice') {
     if (input.definitionId !== undefined) throw new Error('Practice attempts cannot use a mock definition');
+    if (input.expectedBankVersion !== undefined && input.expectedBankVersion !== BANK_VERSION) {
+      throw new Error('The question bank has changed. Reload QBank before starting Practice.');
+    }
     if (input.categories !== undefined && (!Array.isArray(input.categories) || input.categories.some((value) => typeof value !== 'string'))) {
       throw new Error('Choose valid Practice categories');
     }
@@ -303,12 +331,11 @@ function createAttempt(input: StartInput) {
 
   if (input.activityType === 'practice') {
     if (!section || !sections.includes(section)) throw new Error('Choose a valid subtest');
-    const sectionQuestions = Array.isArray(input.retryQuestionIds)
-      ? [...new Set(input.retryQuestionIds)].filter((id) => questionById(id)?.section === section)
-      : questionIds(section);
-    const filtered = input.categories?.length ? sectionQuestions.filter((id) => input.categories?.includes(questionById(id)?.category ?? '')) : sectionQuestions;
+    const sectionQuestions = input.retryQuestionIds === undefined ? remainingPracticeIds(section)
+      : activePracticeIds(questionIds(section), input.retryQuestionIds);
+    const filtered = input.categories?.length ? sectionQuestions.filter((id) => input.categories?.includes(selectionMetadata(id)?.category ?? '')) : sectionQuestions;
     const preserveVrPassages = section === 'VR' && isImportedSection(section) && !Array.isArray(input.retryQuestionIds);
-    const passageGroups = preserveVrPassages ? completePassageGroups(questionIds(section), filtered, questionById) : [];
+    const passageGroups = preserveVrPassages ? completePassageGroups(questionIds(section), filtered, selectionMetadata) : [];
     const available = preserveVrPassages ? passageGroups.flat() : filtered;
     if (!available.length) throw new Error('No eligible questions are available');
     if (input.questionCount !== undefined && (!Number.isInteger(input.questionCount) || input.questionCount < 1)) throw new Error('Choose a valid question count');
@@ -393,10 +420,12 @@ app.get('/api/attempts/:attemptId/imported-assets/:role/:section/:file', (req, r
       questionSet,
     );
     if (!authorized) return res.status(404).end();
-    const realCandidate = resolveImportedAsset(authorized.section, authorized.file);
-    if (!realCandidate) return res.status(404).end();
+    // Send the exact snapshot checked by the provider, including after a file replacement.
+    const bytes = readImportedAsset(authorized.section, authorized.file);
+    if (!bytes) return res.status(404).end();
     res.setHeader('Cache-Control', 'private, no-store');
-    res.sendFile(realCandidate);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.type(extname(authorized.file)).send(bytes);
   } catch (error) { next(error); }
 });
 if (process.env.NODE_ENV === 'test') {
@@ -454,8 +483,10 @@ if (process.env.NODE_ENV === 'test') {
 
 app.get('/api/bootstrap', (_req, res) => {
   const rows = db.prepare('SELECT * FROM attempts').all() as Row[];
+  const retry = retryInventory(sections, BANK_VERSION, selectionMetadata);
   const attempts = rows.map((raw) => {
-    return historySummary(attemptFromRow(expireIfNeeded(raw)), BANK_VERSION);
+    const attempt = attemptFromRow(expireIfNeeded(raw));
+    return historySummary(attempt, BANK_VERSION, retry.include(attempt));
   }).sort((left, right) => {
     const leftTime = left.status === 'submitted' ? left.submittedAt ?? left.createdAt ?? '' : left.updatedAt ?? '';
     const rightTime = right.status === 'submitted' ? right.submittedAt ?? right.createdAt ?? '' : right.updatedAt ?? '';
@@ -463,10 +494,13 @@ app.get('/api/bootstrap', (_req, res) => {
   });
   res.json({
     bankVersion: BANK_VERSION,
+    importedSections: sections.filter(section => isImportedSection(section)),
     fixtureCounts: Object.fromEntries(sections.map((section) => [section, questionIds(section).length])),
-    categories: Object.fromEntries(sections.map((section) => [section, [...new Set(questionIds(section).map((id) => questionById(id)?.category).filter((value): value is string => Boolean(value)))] ])),
+    categories: Object.fromEntries(sections.map((section) => [section, [...new Set(questionIds(section).map((id) => selectionMetadata(id)?.category).filter((value): value is string => Boolean(value)))] ])),
     categoryCounts: Object.fromEntries(sections.map((section) => [section, categoryCounts(section)])),
     practiceSelection: privatePracticeSelection(),
+    retryAvailability: retry.counts,
+    practiceAvailability: practiceAvailability(sections, questionIds, remainingPracticeIds, categoryCounts),
     definitions,
     attempts,
   });
@@ -500,6 +534,7 @@ app.patch('/api/attempts/:id', (req, res, next) => {
     const reachedTimedPracticeBoundary = assertTimedPracticeMutationBoundary(row, req.body, receivedAt);
     const attempt = attemptFromRow(row);
     if (reachedTimedPracticeBoundary
+      && req.body.reserveQuestions !== true
       && !req.body.response?.questionId
       && req.body.toggleFlag === undefined
       && req.body.flag === undefined
@@ -542,8 +577,9 @@ app.patch('/api/attempts/:id', (req, res, next) => {
     const visits = attempt.activityType === 'practice' && attempt.status === 'active'
       ? JSON.stringify(practiceVisits(attempt.visitedIndexes, activeQuestionIds.length, currentIndex))
       : row.visited_indexes;
-    db.prepare('UPDATE attempts SET responses=?, flags=?, current_index=?, visited_indexes=?, elapsed_seconds=?, review_meta=?, updated_at=? WHERE id=?')
-      .run(JSON.stringify(responses), JSON.stringify(flags), currentIndex, visits, elapsedSeconds, JSON.stringify(reviewMeta), updated, attempt.id);
+    const reserve = attempt.activityType === 'practice' && attempt.status === 'active' && req.body.reserveQuestions === true;
+    db.prepare('UPDATE attempts SET responses=?, flags=?, current_index=?, visited_indexes=?, elapsed_seconds=?, review_meta=?, updated_at=?, practice_reserved=? WHERE id=?')
+      .run(JSON.stringify(responses), JSON.stringify(flags), currentIndex, visits, elapsedSeconds, JSON.stringify(reviewMeta), updated, reserve ? 1 : row.practice_reserved, attempt.id);
     res.json(attemptFromRow(getRow(attempt.id)!));
   } catch (error) { next(error); }
 });
@@ -630,14 +666,11 @@ app.post('/api/attempts/:id/retry', (req, res, next) => {
     if (!row) return res.status(404).json({ error: 'Attempt not found' });
     const attempt = attemptFromRow(row);
     if (attempt.status !== 'submitted') throw new Error('Submit the original attempt before retrying');
-    const reviewed = new Map((attempt.review ?? []).map((question) => [question.id, question]));
-    const allIds = sections.flatMap((section) => attempt.questionIds[section] ?? []);
-    const incorrect = allIds.filter((id) => {
-      const question = reviewed.get(id);
-      return question && responseScore(question.correct, attempt.responses[id]).earned < 1;
-    });
-    const section = attempt.section ?? reviewed.get(incorrect[0] ?? '')?.section;
-    if (!section || !incorrect.length) throw new Error('There are no incorrect questions to retry');
+    if (attempt.bankVersion !== BANK_VERSION) throw new Error('The question bank has changed. Review is still available.');
+    if (!hasRetryReview(attempt, selectionMetadata)) throw new Error('Cannot retry an incomplete or inconsistent saved review.');
+    const section = attempt.section;
+    const incorrect = attempt.review.filter(q => responseScore(q.correct, attempt.responses[q.id]).earned < 1).map(q => q.id);
+    if (!incorrect.length) throw new Error('There are no incorrect questions to retry');
     res.status(201).json(createAttempt({ activityType: 'practice', section, mode: 'untimed', retryQuestionIds: incorrect }));
   } catch (error) { next(error); }
 });

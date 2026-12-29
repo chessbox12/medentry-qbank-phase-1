@@ -24,7 +24,6 @@ async function expectCatalogueNavigation(page: Page, selector: string, articleCo
 }
 
 const boundaryDestinations = [
-  ['/', 'Home'],
   ['/ucat/chatbot', 'Chat with Mai'],
 ] as const;
 
@@ -38,6 +37,197 @@ test('evidenced sidebar routes preserve the shell and expose an honest local bou
     await expect(page.getByRole('link', { name: title, exact: true })).toHaveClass(/active/);
     await expect(page.getByLabel('Collapse sidebar')).toBeVisible();
   }
+});
+
+test('Home opens working local routes without contacting the linked account', async ({ page }) => {
+  const external: string[] = [];
+  await page.route('https://masterucat.medentry.edu.au/**', route => {
+    external.push(route.request().method());
+    return route.abort();
+  });
+  await page.goto('/ucat/qbank/practice/subtest');
+  const home = page.getByRole('link', { name: 'Home', exact: true });
+  await home.click();
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+  await expect(home).toHaveClass(/active/);
+  await expect(page.getByLabel('Collapse sidebar')).toBeVisible();
+  const dashboard = page.locator('.home-dashboard');
+  await expect(dashboard).toHaveAttribute('data-reference-status', 'functional-partial');
+  await expect(dashboard).toContainText('Chat with Mai is unavailable');
+  for (const [name, path] of [
+    ['ASK MAI', '/ucat/chatbot'],
+    ['Open performance analytics', '/ucat/analytics/performance'],
+    ['Open Learn', '/ucat/learn'],
+    ['OPEN PRACTICE', '/ucat/qbank/practice/subtest'],
+    ['Diagnostic Exam', '/ucat/qbank/full-exam-mocks'],
+    ['Open Calendar', '/ucat/calendar'],
+  ]) {
+    const action = dashboard.getByRole('link', { name, exact: true });
+    await expect(action).toHaveAttribute('href', path);
+    await action.press('Enter');
+    await expect(page).toHaveURL(path);
+    await page.goBack();
+    await expect(home).toHaveClass(/active/);
+  }
+  const outside = dashboard.locator('a[target="_blank"]');
+  await expect(outside).toHaveCount(2);
+  await expect(outside.filter({ hasText: 'badges' })).toHaveAttribute('href', 'https://masterucat.medentry.edu.au/profile/badges');
+  await expect(outside.filter({ hasText: 'journey' })).toHaveAttribute('href', 'https://masterucat.medentry.edu.au/home/my-journey');
+  for (const link of await outside.all()) await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  expect(external).toEqual([]);
+});
+
+test('Home Progress keeps manual keyboard activation and maps SJ to the correct local history filter', async ({ page }) => {
+  await page.route('**/api/bootstrap', async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    await route.fulfill({ response, json: { ...data, attempts: [
+      { activityType: 'practice', section: 'VR', status: 'submitted' },
+      { activityType: 'practice', section: 'VR', status: 'active' },
+      { activityType: 'subtest', section: 'SJT', status: 'submitted' },
+      { activityType: 'full', section: null, status: 'submitted' },
+      { activityType: 'full', section: null, status: 'transition' },
+    ] } });
+  });
+  await page.goto('/');
+  const tabs = page.getByRole('tablist', { name: 'Progress by subtest' });
+  const overall = tabs.getByRole('tab', { name: 'Overall' });
+  const panel = page.getByRole('tabpanel');
+  await expect(tabs.getByRole('tab')).toHaveText(['Overall', 'VR', 'DM', 'QR', 'SJ']);
+  await expect(panel).toContainText('3 attempts completed');
+  await overall.press('ArrowRight');
+  await expect(tabs.getByRole('tab', { name: 'VR' })).toBeFocused();
+  await expect(overall).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Enter');
+  await expect(panel).toHaveAccessibleName('VR');
+  await expect(panel).toContainText('2 attempts completed');
+  await expect(panel.getByRole('link').first()).toHaveAttribute('href', '/ucat/qbank/history?subtest=1&attemptState=complete');
+  await page.keyboard.press('End');
+  const sj = tabs.getByRole('tab', { name: 'SJ' });
+  await expect(sj).toBeFocused();
+  await expect(panel).toHaveAccessibleName('VR');
+  await page.keyboard.press('Space');
+  await expect(panel).toHaveAccessibleName('SJ');
+  await expect(panel).toContainText('Situational Judgement');
+  await expect(panel.getByRole('link').nth(1)).toHaveAttribute('href', '/ucat/qbank/history/subtest?subtest=5&attemptState=complete');
+  await expect(panel.getByRole('link').last()).toHaveAttribute('href', '/ucat/qbank/history/full-exam?subtest=5&attemptState=complete');
+  await page.keyboard.press('ArrowRight');
+  await expect(overall).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(sj).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(overall).toBeFocused();
+  await tabs.getByRole('tab', { name: 'DM' }).click();
+  await expect(panel).toContainText('1 attempt completed');
+  await expect(tabs.locator('[tabindex="0"]')).toHaveText('DM');
+  await expect(panel.getByRole('link').first()).toHaveAttribute('href', '/ucat/qbank/history?subtest=2&attemptState=complete');
+  await tabs.getByRole('tab', { name: 'QR' }).click();
+  await expect(panel.getByRole('link').first()).toHaveAttribute('href', '/ucat/qbank/history?subtest=3&attemptState=complete');
+});
+
+test('Home distinguishes a failed revisit from an empty history and retries the current snapshot', async ({ page }) => {
+  let unavailable = false;
+  await page.route('**/api/bootstrap', async route => {
+    if (unavailable) return route.fulfill({ status: 503, json: { error: 'Synthetic outage' } });
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), attempts: [] } });
+  });
+  await page.goto('/');
+  const panel = page.getByRole('tabpanel');
+  await expect(panel).toContainText('0 attempts completed');
+  await panel.getByRole('link').first().click();
+  await expect(page).toHaveURL('/ucat/qbank/history?attemptState=complete');
+  await expect(page.getByText('No matching attempts')).toBeVisible();
+  unavailable = true;
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await expect(panel.getByRole('alert')).toContainText('Local activity could not be loaded.');
+  await expect(panel).not.toContainText('0 attempts');
+  await expect(panel.getByRole('link')).toHaveCount(0);
+  await expect(page.locator('.home-work')).toContainText('Local activity is unavailable.');
+  unavailable = false;
+  await panel.getByRole('button', { name: 'TRY AGAIN' }).click();
+  await expect(panel).toContainText('0 attempts completed');
+  await expect(panel.getByRole('link')).toHaveCount(3);
+});
+
+test('Home Work follows local submission days, Monday-first calendar rows and year changes', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-29T10:00:00.000Z'));
+  const submittedAt = '2026-12-07T23:35:00.000Z';
+  await page.route('**/api/bootstrap', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), attempts: [
+      { activityType: 'practice', status: 'submitted', submittedAt },
+      { activityType: 'practice', status: 'submitted', submittedAt: 'invalid', updatedAt: '2026-12-12T10:00:00.000Z' },
+      { activityType: 'practice', status: 'active', submittedAt: '2026-12-13T10:00:00.000Z' },
+    ] } });
+  });
+  await page.goto('/');
+  const work = page.getByRole('region', { name: 'Work' });
+  const rows = work.locator('tbody tr');
+  const marked = work.locator('td.has-work');
+  await expect(work.locator('thead th')).toHaveText(['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']);
+  await expect(rows).toHaveCount(5);
+  await expect(rows.first().locator('td').nth(1)).toHaveText('1');
+  await expect(marked).toHaveCount(1);
+  const day = await page.evaluate(stamp => new Date(stamp).getDate(), submittedAt);
+  await expect(marked).toHaveText(day + ', 1 attempt submitted');
+  const previous = work.getByRole('button', { name: 'Previous month' });
+  const next = work.getByRole('button', { name: 'Next month' });
+  await previous.press('Enter');
+  await expect(work.getByRole('heading', { name: 'Nov 2026' })).toBeVisible();
+  await expect(rows).toHaveCount(6);
+  await expect(marked).toHaveCount(0);
+  await next.click();
+  await expect(marked).toHaveCount(1);
+  await next.press('Space');
+  await expect(work.getByRole('heading', { name: 'Jan 2027' })).toBeVisible();
+  await expect(marked).toHaveCount(0);
+  await page.reload();
+  await expect(work.getByRole('heading', { name: 'Dec 2026' })).toBeVisible();
+  await expect(marked).toHaveCount(1);
+});
+
+test('Home preserves both dashboard layouts and keeps selected progress across resizing', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-29T10:00:00.000Z'));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/');
+  const box = (selector: string) => page.locator(selector).first().evaluate(node => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    return [x + window.scrollX, y + window.scrollY, width, height].map(Math.round);
+  });
+  await expect.poll(() => box('.home-ask')).toEqual([288, 88, 960, 90]);
+  await expect.poll(() => box('.home-ask > a')).toEqual([1118, 108, 105, 50]);
+  await expect.poll(() => box('.home-journey')).toEqual([780, 712, 468, 276]);
+  await expect.poll(() => box('.home-progress')).toEqual([288, 194, 468, 506]);
+  await expect.poll(() => box('.home-progress h2 a')).toEqual([712, 224, 20, 20]);
+  await expect.poll(() => box('.home-progress [role="tablist"]')).toEqual([312, 266, 420, 33]);
+  await expect.poll(() => box('.home-work')).toEqual([780, 194, 468, 494]);
+  await expect.poll(() => box('.home-work-month button')).toEqual([854, 269, 22, 22]);
+  await expect.poll(() => box('.home-work thead th')).toEqual([854, 310, 42, 32]);
+  await expect.poll(() => box('.home-work tbody td')).toEqual([854, 346, 42, 42]);
+  await expect.poll(() => box('.home-continue a')).toEqual([312, 804, 179, 100]);
+  const tab = page.getByRole('tab', { name: 'QR' });
+  await tab.click();
+  await expect(tab).toHaveCSS('border-bottom-color', 'rgb(242, 71, 58)');
+  for (const width of [1024, 769, 768, 390, 320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tabpanel')).toHaveAccessibleName('QR');
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  }
+  await expect.poll(() => box('.home-ask')).toEqual([16, 72, 358, 172]);
+  await expect.poll(() => box('.home-ask > a')).toEqual([97, 193, 89, 34]);
+  await expect.poll(() => box('.home-journey')).toEqual([16, 1536, 358, 276]);
+  await expect.poll(() => box('.home-progress')).toEqual([16, 260, 358, 506]);
+  await expect.poll(() => box('.home-work')).toEqual([16, 790, 358, 494]);
+  await expect.poll(() => box('.home-work thead th')).toEqual([35, 906, 42, 32]);
+  await expect.poll(() => box('.home-work tbody td')).toEqual([35, 942, 42, 42]);
+  await expect.poll(() => box('.home-continue a')).toEqual([40, 1388, 124, 100]);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect.poll(() => box('.home-work')).toEqual([780, 194, 468, 494]);
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
 });
 
 test('Community preserves the observed shell without copying or enabling connected content', async ({ page }) => {

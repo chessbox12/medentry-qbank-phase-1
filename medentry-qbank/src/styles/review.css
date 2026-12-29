@@ -19,7 +19,7 @@
   padding-bottom: 0;
   border-right: 1px solid #e5e5e5;
   border-bottom: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .attempt-summary h2 {
   margin: 0 0 16px;
@@ -27,21 +27,21 @@
   line-height: 24px;
   font-weight: 600;
 }
-.attempt-summary > div,
-.attempt-summary .retry-link {
+.attempt-summary > div {
   margin: 0;
   padding: 12px 0;
   gap: 12px;
   align-items: flex-start;
 }
-.attempt-summary > div > svg,
-.attempt-summary .retry-link svg {
+.attempt-summary > div > svg {
   width: 20px;
   height: 20px;
   margin-top: 2px;
   flex-shrink: 0;
 }
-.attempt-summary > div > span { min-width: 0; color: #494949; }
+/* At 769px there are only 43px after the icon. Allow the longest word
+   into the gutter, but keep it clear of the graph in the next column. */
+.attempt-summary > div > span { max-width: calc(100% + 14px); color: #494949; }
 .attempt-summary strong,
 .attempt-summary .retry-link {
   font-size: 16px;
@@ -49,28 +49,122 @@
   font-weight: 400;
 }
 .attempt-summary strong { color: #202020; }
-.attempt-summary .retry-link { width: 100%; text-align: left; }
+.attempt-summary .result-retry { color: var(--red); }
+.attempt-summary .retry-link {
+  display: block;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: normal;
+  transition: none;
+}
 
 .result-detail { grid-area: details; min-width: 0; padding-top: 64px; }
-.results-page .result-segment { top: 2px; }
+.results-page .result-grouping {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 251px;
+  height: 38px;
+  padding: 2px;
+  border-radius: 6px;
+  scroll-margin-top: 64px;
+}
+.results-page .result-segment { position: static; }
+.results-page .result-segment button { scroll-margin-top: 64px; }
 .result-actions {
   grid-area: actions;
   min-width: 0;
+  container-type: inline-size;
   padding-right: 24px;
   border-right: 1px solid #e5e5e5;
 }
-.result-actions > .button.wide {
+.result-actions .button.wide {
   display: flex;
   margin-top: 24px;
   padding: 16px 0;
   line-height: 16px;
   letter-spacing: 1.2px;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
   text-align: center;
   text-decoration: none;
 }
 .result-actions > a.button { border: 0; }
-.result-actions > .button + .button.outline { margin-top: 16px; }
+.result-actions > .button + .button.outline,
+.result-actions > .button + .practice-continuation { margin-top: 16px; }
+.practice-continuation { position: relative; margin-top: 24px; }
+.result-actions .practice-continuation .button.wide {
+  margin-top: 0;
+  background: transparent;
+  color: #202020;
+  transition: none;
+}
+.result-actions .practice-continuation .button.wide:hover:not(:disabled) {
+  background: #da4034;
+  border-color: #da4034;
+  color: white;
+  transform: none;
+  box-shadow: none;
+}
+.practice-continuation-menu {
+  position: absolute;
+  left: calc(100% + 14px);
+  top: -48px;
+  z-index: 50;
+  width: min(256px, calc(100vw - 40px));
+  padding: 24px 24px 16px;
+  margin: 0;
+  scroll-margin-top: 64px;
+  background: #fff;
+  color: #202020;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  box-shadow: 0 10px 15px -3px #0001, 0 4px 6px -2px #0001;
+}
+.practice-continuation-menu label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 20px;
+  cursor: pointer;
+}
+.practice-continuation-menu label + label { margin-top: 8px; }
+.practice-continuation-menu input {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  accent-color: var(--red);
+  margin: 0;
+  cursor: pointer;
+}
+.practice-continuation-menu button {
+  display: block;
+  width: 55.3125px;
+  transition: none;
+  height: 34px;
+  margin-top: 16px;
+  padding: 8px 16px;
+  border: 1px solid var(--red);
+  border-radius: 6px;
+  background: var(--red);
+  color: white;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 1.2px;
+  cursor: pointer;
+}
+.practice-continuation-menu p { margin: 12px 0 0; }
+
+/* The two labels wrap between words in the narrow summary. Keep the
+   desktop letter spacing as soon as the corresponding word fits. */
+@container (max-width: 96px) {
+  .result-actions .button.wide { letter-spacing: min(1.2px, calc((100cqi - 77px) / 9)); }
+  .result-actions .button.wide.outline { letter-spacing: min(1.2px, calc((100cqi - 85px) / 10)); }
+}
 
 @media (max-width: 639px) {
   .page-card.results-page { padding: 16px; }
@@ -81,8 +175,10 @@
   }
   .attempt-summary, .result-actions { padding-right: 0; border-right: 0; }
   .result-actions { margin-top: 40px; padding-bottom: 16px; }
-  .result-actions > .button.wide { margin-top: 0; }
-  .result-actions > .button + .button.outline { margin-top: 25px; }
+  .result-actions > .button.wide, .practice-continuation { margin-top: 0; }
+  .result-actions > .button + .button.outline,
+  .result-actions > .button + .practice-continuation { margin-top: 25px; }
+  .practice-continuation-menu { left: 0; top: auto; bottom: calc(100% + 4px); }
 }
 
 .review-heading h1 {
@@ -215,43 +311,6 @@
   box-sizing: border-box;
 }
 
-/* Unconnected reference-header actions remain visibly identical but are
-   explicit unavailable controls rather than dead decorative glyphs. */
-.review-top-actions > button {
-  min-width: 17px;
-  min-height: 24px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  display: grid;
-  place-items: center;
-  background: transparent;
-  color: inherit;
-  opacity: 1;
-  cursor: not-allowed;
-}
-
-.review-top-actions > .review-account-control {
-  display: flex;
-  align-items: center;
-  gap: 22px;
-  text-align: left;
-}
-
-.review-account-control > span {
-  display: flex;
-  flex-direction: column;
-  line-height: 18px;
-}
-
-.review-account-control b {
-  font-weight: 400;
-}
-
-.review-account-control small {
-  color: #999;
-}
-
 /* Completed Review measurements: answer-state badges are 12/16 white with
    4px padding and a 6px radius. */
 .review-option-copy b,
@@ -273,6 +332,16 @@
 .review-option-copy > .your-answer-badge {
   background: rgb(242, 71, 58);
 }
+
+.review-option > .review-poll-unavailable {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: right;
+}
+
+.review-option > .review-poll-unavailable::before { content: none; }
 
 /* An unanswered five-statement DM review repeats the observed feedback for
    each statement, inset 24px from the answer edge. */
@@ -312,9 +381,28 @@
 .result-detail > .timing-chart span.correct,
 .result-detail > .timing-chart span.partial,
 .result-detail > .timing-chart span.incorrect,
+.result-detail > .timing-chart span.unavailable,
 .result-detail > .timing-chart span.unanswered {
   height: 10px;
 }
+
+.result-detail > .timing-chart span.unavailable,
+.chart-legend .unavailable-dot {
+  background: repeating-linear-gradient(135deg, #666 0 2px, #fff 2px 4px);
+  border: 1px solid #666;
+}
+
+.explanation-block .unavailable-feedback,
+.review-statements .unavailable-feedback {
+  color: #575757;
+  background: #f5f5f5;
+}
+
+.result-detail > .timing-chart span.correct,
+.chart-legend .correct-dot { background: #8ac34a; }
+
+.result-detail > .timing-chart span.partial,
+.chart-legend .partial-dot { background: #ff9102; }
 
 .result-detail > .timing-chart span.incorrect,
 .chart-legend .incorrect-dot { background: var(--red); }
@@ -341,6 +429,63 @@
   text-align: center;
   border-radius: 4px;
   text-decoration: none;
+}
+
+/* Fit a whole subtest while leaving a continuous hit area around every
+   bar. The separate unit links remain full-size targets on touchscreens. */
+.result-detail > .timing-chart[data-fit] {
+  gap: 0;
+  padding-inline: 12px;
+}
+
+.timing-chart[data-fit] > a {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  min-width: 4px;
+  min-height: 54px;
+  padding-top: 0;
+}
+
+.timing-chart[data-fit] > a > span {
+  width: calc(100% - 2px);
+  margin: 0;
+}
+
+.timing-chart[data-fit] > a > small {
+  position: absolute;
+  bottom: 0;
+  width: max-content;
+  min-width: 20px;
+  color: #202020;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* Reveal intermediate numbers above the bar instead of covering nearby
+   clickable axis labels. Keep them visible after browser Back as well. */
+.timing-chart[data-fit] > a:not([data-tick]) > small {
+  visibility: hidden;
+  bottom: 35px;
+  background: white;
+  z-index: 1;
+}
+
+.timing-chart[data-fit] > a:not([data-tick]):is(:hover, :focus) > small {
+  visibility: visible;
+}
+
+@media (max-width: 639px) {
+  .result-detail > .timing-chart[data-fit] {
+    padding-inline: clamp(12px, calc(100% - 212px), 55px) 14px;
+  }
+}
+
+/* Keep the entire link, including the number, above the native scrollbar. */
+.timing-chart[data-scrollable] > a {
+  margin-bottom: 20px;
 }
 
 .timing-chart > a:is(:hover, :focus-visible),
@@ -435,6 +580,29 @@
   margin-top: 35px;
 }
 
+/* The score alone sets the fill width. A short fill leaves its text in
+   the remaining track, including a genuine zero-width result. */
+.performance-row > i { background: #f2f2f2; border-radius: 6px; }
+.performance-row .performance-fill {
+  position: relative;
+  container: performance-fill / inline-size;
+  min-width: 0;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+}
+.performance-fill > span {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  white-space: nowrap;
+  color: #fff;
+}
+@container performance-fill (width < 44px) {
+  .performance-fill > span { left: calc(100% + 8px); right: auto; color: #202020; }
+}
+
 /* The retained 1440px review keeps both the prompt and ASK MAI on one line. */
 .mai-card strong {
   min-width: 0;
@@ -465,8 +633,18 @@
 }
 
 .review-answer {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 24px 16px 100px;
   overflow-x: hidden;
   overflow-y: auto;
+}
+
+.review-answer > h2 {
+  margin-bottom: 16px;
+  color: #000;
+  font-size: 16px;
+  line-height: 20px;
 }
 
 .review-assets {
@@ -504,13 +682,54 @@
   text-align: center;
 }
 
-/* The retained review uses 16/20 passage copy and a bordered 16x24 drag affordance. */
+/* The measured divider sits outside the passage's share of the content width. */
 .review-stimulus {
+  min-width: 0;
+  padding: 20px 24px 0;
+  color: #202020;
   font-size: 16px;
   line-height: 20px;
 }
 
+.review-stimulus > p {
+  margin: 0 0 16px;
+}
+
+.review-stimulus::-webkit-scrollbar,
+.review-content::-webkit-scrollbar {
+  width: 12px;
+}
+
+.review-stimulus::-webkit-scrollbar-thumb,
+.review-content::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border: 3px solid white;
+  border-radius: 6px;
+}
+
+.review-divider-track {
+  position: relative;
+  flex: 0 0 18px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.review-divider-track::before {
+  content: "";
+  position: absolute;
+  inset: 0 8px;
+  border-left: 2px solid #e5e7eb;
+}
+
 .review-divider {
+  position: absolute;
+  left: -2px;
+  top: clamp(0px, 100% - 24px, 208px);
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  border: 0;
+  touch-action: none;
   display: grid;
   place-items: center;
 }
@@ -522,10 +741,10 @@
   display: grid;
   place-items: center;
   flex: 0 0 auto;
-  border: 1px solid #4b5563;
+  border: 1px solid #2b6ca5;
   border-radius: 4px;
   background: #fff;
-  color: #4b5563;
+  color: #2b6ca5;
   font-size: 9px;
   line-height: 1;
 }
@@ -540,6 +759,18 @@
 
 .review-pagination.scrollable {
   padding-block: 16px;
+}
+
+@media (min-width: 769px) {
+  /* The entire 68px strip receives horizontal trackpad and touch input.
+     Keep the 36px targets centred inside it, including on non-overlay scrollbars. */
+  .review-pagination.scrollable {
+    padding-block: 0;
+  }
+
+  .review-pagination.scrollable > div {
+    padding-block: 16px;
+  }
 }
 
 .review-pagination > button {
@@ -578,6 +809,7 @@
   width: 36px;
   padding: 0;
   font-size: 16px;
+  line-height: 24px;
   font-weight: 400;
 }
 
@@ -650,11 +882,11 @@
 }
 
 /*
- * At 1280, 1024 and 768 the reference retains the 48px compact rail and both
+ * At 1280, 1024 and 769 the reference retains the 48px compact rail and both
  * review panes. The content surface is flush below/right of that chrome; its
  * heading keeps a 56px inset (x=104 at a 1280px viewport).
  */
-@media (min-width: 601px) and (max-width: 1280px) {
+@media (min-width: 769px) and (max-width: 1280px) {
   .review-screen {
     padding: 56px 0 0 48px;
   }
@@ -876,11 +1108,11 @@
 }
 
 /*
- * The retained mobile shell begins at 600px. The rail is removed and the
+ * At 768px the completed VR review hides its rail and the
  * passage/question panes become one scroll region while the
  * navigator remains pinned to the bottom of the review card.
  */
-@media (max-width: 600px) {
+@media (max-width: 768px) {
   .review-screen {
     padding: 56px 16px 0;
   }
@@ -927,7 +1159,9 @@
   .review-screen:not(.review-expanded) .review-questionbar {
     margin-right: 12px;
   }
+}
 
+@media (max-width: 600px) {
   .review-questionbar {
     min-width: 0;
     min-height: 84px;
@@ -963,7 +1197,9 @@
   .review-questionbar > div:last-child > button:last-child {
     display: grid;
   }
+}
 
+@media (max-width: 768px) {
   .review-content {
     display: block;
     overflow: auto;
@@ -975,12 +1211,23 @@
     overflow: visible;
   }
 
-  .review-divider {
+  .review-divider-track {
     display: none;
+  }
+
+  .review-answer {
+    padding-block: 0 8px;
   }
 
   .review-pagination {
     --launcher-clearance: 24px;
+    --pagination-inset: 40px;
+  }
+}
+
+@media (640px <= width <= 768px) {
+  .review-answer {
+    margin-top: 24px;
   }
 }
 
@@ -1009,19 +1256,6 @@
     grid-template-rows: auto auto minmax(78px, 1fr) auto;
   }
 
-  .review-screen:not(.review-expanded) :is(.review-icon-rail, .review-divider) {
-    display: none;
-  }
-
-  .review-screen:not(.review-expanded) .review-content {
-    display: block;
-    overflow: auto;
-  }
-
-  .review-screen:not(.review-expanded) :is(.review-stimulus, .review-answer) {
-    width: 100% !important;
-    overflow: visible;
-  }
 }
 
 @media (min-width: 601px) and (max-height: 432px) {
@@ -1038,7 +1272,8 @@
     overflow-wrap: anywhere;
   }
 
-  .review-screen:not(.review-expanded) :is(.review-questionbar, .review-content) {
+  /* The landscape shell measures the entire scroller, gutter included. */
+  .review-screen:not(.review-expanded) .review-content {
     margin-right: 12px;
   }
 
@@ -1076,10 +1311,22 @@
     flex-shrink: 0;
   }
 
-  /* The normal 122px of vertical padding can exceed the entire pane. */
+  /* The normal vertical padding can exceed the entire pane. */
   .review-screen:not(.review-expanded) :is(.review-stimulus, .review-answer) {
     padding-block: 0;
   }
+}
+
+/* With the expanded sidebar the summary first uses a quarter of the
+   content width, holds at 146px, then grows with the wider grid. */
+@media (min-width: 769px) and (max-width: 1110px) {
+  .results-layout {
+    grid-template-columns: clamp(calc(25% - 5.375px), 146px, 25%) minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1110px) {
+  .result-detail { container: results / inline-size; }
 }
 
 /* From 769px the sidebar takes another 256px. Keep short sets fully
@@ -1093,11 +1340,47 @@
   .chart-axis-label { margin-inline: 0; }
 
   .result-detail > .performance-row {
-    grid-template-columns: minmax(118px, 35%) minmax(0, 1fr);
-    margin: 20px 0;
+    display: flex;
+    margin: 0;
+    padding: 14px 0;
+  }
+
+  .result-detail > .performance-row > span {
+    flex: 0 1 auto;
+    max-width: 25%;
+  }
+
+  .result-detail > .performance-row > i {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-left: 64px;
   }
 
   .result-detail > h2 + .performance-row {
-    margin-top: 20px;
+    margin-top: 24px;
   }
+}
+
+/* Narrow SVG references keep a fixed plot-plus-legend footprint. For a
+   single column, two extra legend rows take 70px out of the marker area. */
+@container results (width < 538px) {
+  .result-detail > .timing-chart { height: 196px; }
+  .result-detail > .chart-axis-label { margin-inline: 0; line-height: 19px; }
+  .result-detail > .chart-legend {
+    display: grid;
+    grid-template-columns: 113px 161px;
+    gap: 16px 0;
+    margin: 20px 0 64px;
+    line-height: 19px;
+  }
+  .chart-legend > div { gap: 6px; }
+}
+
+@container results (width < 324px) {
+  .result-detail > .timing-chart { height: 126px; }
+  .result-detail > .chart-legend { grid-template-columns: minmax(0, 159px); }
+}
+
+@container results (425px <= width < 538px) {
+  .result-detail > .chart-legend { grid-template-columns: 146px 164px 109px; }
 }

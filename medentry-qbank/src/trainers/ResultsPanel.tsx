@@ -1,23 +1,106 @@
-import { Check, Play, Smile, Star, Trophy } from 'lucide-react';
-import { clockText, type Result } from './progress';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { Award, Check, Crown, Flame, Gem, Ghost, Info, Leaf, Play, Smile, SmilePlus, Star, Trophy } from 'lucide-react';
+import { clockText, type Result, type TrainerStore } from './progress';
+import type { TrainerId } from './model';
+import { displayLevel, stages } from './levels';
+import '../styles/trainer-levels.css';
 
-export function Evolution({ history }: { history: Result[] }) {
-  const points = history.slice(0, 20).reverse();
-  if (!points.length) return <p>Complete a round to see your score history.</p>;
-  const x = (index: number) => 84 + index * 367 / Math.max(1, points.length - 1);
-  const y = (value: number) => 264 - value * 0.92;
+const badges = [Ghost, SmilePlus, Award, Flame, Leaf, Crown, Gem];
+
+function LevelCard({ value, settings }: { value: number | string; settings: () => void }) {
+  const [show, setShow] = useState(false);
+  return <button className="tr-level-card" aria-label="Level and timing"
+    aria-describedby={show ? 'tr-level-guide' : undefined}
+    onPointerEnter={e => { if (e.pointerType !== 'touch') setShow(true); }}
+    onPointerLeave={e => { if (!e.currentTarget.matches(':focus-visible')) setShow(false); }}
+    onFocus={e => setShow(e.currentTarget.matches(':focus-visible'))} onBlur={() => setShow(false)}
+    onKeyDown={e => { if (e.key === 'Escape') setShow(false); }}
+    onClick={() => { setShow(false); settings(); }}>
+    <b>{value} <Info size={16} /></b>Level
+    {show && <span role="tooltip" id="tr-level-guide" onClick={event => event.stopPropagation()}>
+      <strong>Level Progression</strong>
+      {stages.map((stage, index) => {
+        const Badge = badges[index];
+        return <span key={stage.name}><Badge aria-hidden size={24} />
+          <span>{stage.name}<small>Level {index + 1}</small></span>
+        </span>;
+      })}
+    </span>}
+  </button>;
+}
+
+type StatsProps = { id: TrainerId; store: TrainerStore };
+
+export function TrainerStats({ id, store, settings }: StatsProps & { settings?: () => void }) {
+  const { history, level, automatic } = store;
+  const attempts = id === 'keyword-scanning' || id === 'numeric-keypad';
+  const shownLevel = history.length || !automatic || level !== 1 ? displayLevel(level) : 'N/A';
+  return <div className="tr-stats">
+    {settings
+      ? <LevelCard value={shownLevel} settings={settings} />
+      : <div><b>{shownLevel}</b>Level</div>}
+    <div><b>{attempts ? history.length : history.reduce((sum, h) => sum + h.total, 0)}</b>{attempts ? 'No. Attempts' : 'Total Questions'}</div>
+    <div><b>{clockText(history.reduce((sum, h) => sum + h.elapsedMs, 0))}</b>Total Practice Time</div>
+  </div>;
+}
+
+function Evolution({ history, windowSize }: { history: Result[]; windowSize?: number }) {
+  const points = history.slice(0, windowSize ?? 20).reverse();
+  const graph = useRef<SVGSVGElement>(null);
+  const [width, setWidth] = useState(634);
+  useLayoutEffect(() => {
+    if (!windowSize || !graph.current) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) setWidth(Math.round(entry.contentRect.width));
+    });
+    observer.observe(graph.current);
+    return () => observer.disconnect();
+  }, [windowSize]);
+  const full = !!windowSize;
+  const w = full ? width : 480;
+  const left = full ? (w < 280 ? 57 : 83) : 64;
+  const right = full ? w - (w < 280 ? 12 : 30) : 465;
+  const top = full ? 37 : 34;
+  const bottom = full ? 361 : 264;
+  const x = (index: number) => points.length === 1 ? (left + right) / 2
+    : left + 6 + index * (right - left - 12) / (points.length - 1);
+  const y = (value: number) => bottom - value * (bottom - top) / 250;
+  const objective = 160;
   return <div className="tr-evolution">
-    <h3>Score Evolution Graph</h3>
-    <svg viewBox="0 0 480 290" role="img" aria-label={'Points in chronological order, ' + points.map(p => p.points).join(', ')}>
-      <path d="M64 34V264H465" fill="none" stroke="#ddd" />
-      {[0, 50, 100, 150, 200, 250].map(n => <text key={n} textAnchor="end" x="56" y={y(n) + 5}>{n}</text>)}
-      <text x="-149" y="18" transform="rotate(-90)" textAnchor="middle" fontWeight="bold">Points</text>
-      <path d="M64 126H465" strokeDasharray="6 4" stroke="#555" />
-      <text x="462" y="114" textAnchor="end">Objective</text>
-      <polyline points={points.map((p, i) => x(i) + ',' + y(p.points)).join(' ')} stroke="#ed766b" strokeWidth="2" fill="none" />
-      {points.map((p, i) => <circle key={i} cx={x(i)} cy={y(p.points)} r="5" fill="#ed766b"><title>{p.points} points</title></circle>)}
+    {!full && <h3>Score Evolution Graph</h3>}
+    <svg ref={graph} viewBox={`0 0 ${w} ${full ? 393 : 290}`} role="img"
+      aria-label={points.length ? 'Points in chronological order, ' + points.map(p => p.points).join(', ') : 'No completed attempts'}>
+      <path d={`M${left} ${top}V${bottom}H${right}`} fill="none" stroke="#ddd" />
+      {[0, 50, 100, 150, 200, 250].map(n => <text key={n} textAnchor="end" x={left - 9} y={y(n) + 5}>{n}</text>)}
+      <text x={-(top + bottom) / 2} y={w < 280 ? 13 : 26} transform="rotate(-90)" textAnchor="middle" fontWeight="bold">Points</text>
+      <path d={`M${left} ${y(objective)}H${right}`} strokeDasharray="6 4" stroke="#555" />
+      <text x={left + 10} y={y(objective) - 14}>Objective</text>
+      {points.length > 1 && <polyline points={points.map((p, i) => x(i) + ',' + y(p.points)).join(' ')} stroke="#ed766b" strokeWidth="2" fill="none" />}
+      {points.map((p, i) => <circle key={i} cx={x(i)} cy={y(p.points)} r={full && w < 360 && points.length > 10 ? 3 : 5} fill="#ed766b">
+        <title>{p.points + ' points'}</title>
+      </circle>)}
     </svg>
   </div>;
+}
+
+export function Performance({ id, store, title, open }: StatsProps & { title: string; open: (result: Result) => void }) {
+  const [windowSize, setWindowSize] = useState(10);
+  return <>
+    <p className="tr-performance-name">{title}</p>
+    <TrainerStats id={id} store={store} />
+    <select aria-label="Attempts on graph" value={windowSize} onChange={e => setWindowSize(Number(e.currentTarget.value))}>
+      <option value="10">Last 10 attempts</option>
+      <option value="20">Last 20 attempts</option>
+    </select>
+    <Evolution history={store.history} windowSize={windowSize} />
+    {store.history.length ? <section className="tr-history" aria-label="Saved attempts">
+      <h3>Review attempts</h3>
+      {store.history.map(r => <button key={r.started + '-' + r.seed} onClick={() => open(r)}>
+        <span>{new Date(r.completed).toLocaleString()} · Level {displayLevel(r.level)}</span>
+        <span>{r.correct}/{r.total} · {r.points} points</span>
+      </button>)}
+    </section> : <p className="tr-muted">Complete a round to see your score history.</p>}
+  </>;
 }
 
 export function Rank({ history }: { history: Result[] }) {
@@ -29,7 +112,7 @@ export function Rank({ history }: { history: Result[] }) {
   const best = history.reduce((n, r) => Math.max(n, r.level), 0);
   return <div className="tr-rank">
     <h3>Rank</h3>
-    <div><Trophy size={26} /><strong>{goals.every(([ok]) => ok) ? best > 7 ? 'Advanced' : 'Intermediate' : 'Beginner'}</strong></div>
+    <div><Trophy size={26} /><strong>{stages[displayLevel(best) - 1].name}</strong></div>
     {goals.map(([ok, label]) => <p key={label}>{ok ? '✓' : '○'} {label}</p>)}
   </div>;
 }

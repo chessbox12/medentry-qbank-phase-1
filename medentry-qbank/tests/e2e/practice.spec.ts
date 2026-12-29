@@ -15,6 +15,8 @@ test.afterEach(async ({ request }) => {
 });
 
 test('Practice matches the retained unfinished banner, setup steps and switches as the rail changes', async ({ page, request }) => {
+  // Retrying a four-question timed set requires four distinct prior misses.
+  await submitUnanswered(request, 'VR', 4);
   const response = await request.post('http://127.0.0.1:4173/api/attempts', {
     data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' },
   });
@@ -930,6 +932,280 @@ test('all four subtests preserve setup navigation and route timed and untimed se
   }
 });
 
+test('Quit keeps VR questions out of new Practice sets until unfinished attempts are cleared', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api';
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  const selectVR = async () => {
+    const vr = page.getByRole('button', { name: /^Verbal Reasoning/ });
+    await expect(vr.locator('.progress-line')).toHaveText('0%');
+    await vr.click();
+    await page.getByRole('button', { name: 'All Verbal Reasoning Question Types' }).click();
+  };
+  const four = page.getByRole('button', { name: /— 4 Questions/ });
+  const eight = page.getByRole('button', { name: /— 8 Questions/ });
+  const untimed = page.getByRole('tab', { name: 'UNTIMED', exact: true });
+  const units = page.getByRole('spinbutton', { name: 'Number of units' });
+  const start = page.getByRole('button', { name: 'START PRACTICE' });
+  const reserved = new Set<string>();
+  for (const availableUnits of [2, 1]) {
+    await selectVR();
+    await expect(four).toBeEnabled();
+    if (availableUnits === 2) await expect(eight).toBeEnabled();
+    else await expect(eight).toBeDisabled();
+    await untimed.click();
+    await expect(units).toHaveAttribute('max', String(availableUnits));
+    await expect(units).toHaveValue('1');
+    await expect(page.locator('.untimed-question-count')).toHaveText('4 Questions');
+    const { id, attempt } = await startAndReadAttempt(page);
+    expect(attempt.mode).toBe('untimed');
+    expect(attempt.questionIds.VR).toHaveLength(4);
+    for (const question of attempt.questionIds.VR) {
+      expect(reserved.has(question)).toBe(false);
+      reserved.add(question);
+    }
+    await page.getByRole('button', { name: 'Quit Question Bank' }).click();
+    await page.getByRole('dialog', { name: 'Quit QBank Attempt' }).getByRole('button', { name: 'Quit', exact: true }).click();
+    await expect(page).toHaveURL('/ucat/qbank/history');
+    await expect(page.getByRole('button', { name: 'CONTINUE', exact: true })).toHaveCount(3 - availableUnits);
+    expect(await (await request.get(`${root}/attempts/${id}`)).json()).toMatchObject({ status: 'active', submittedAt: null });
+    await page.getByRole('link', { name: 'Practice', exact: true }).click();
+  }
+  await selectVR();
+  await page.reload();
+  const notice = page.getByRole('status').filter({ hasText: 'No questions remain for this selection' });
+  await expect(notice).toBeVisible();
+  await expect(four).toBeDisabled();
+  await expect(eight).toBeDisabled();
+  await expect(start).toBeDisabled();
+  await untimed.click();
+  await expect(notice).toBeVisible();
+  await expect(units).toBeDisabled();
+  await expect(start).toBeDisabled();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoHorizontalOverflow(page);
+  await page.locator('.incomplete-banner').getByRole('button', { name: 'CLEAR', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Clear unfinished attempts?' }).getByRole('button', { name: 'CLEAR' }).click();
+  await expect(page.locator('.incomplete-banner')).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+  await expect(units).toHaveAttribute('max', '2');
+  await expect(start).toBeEnabled();
+  await page.getByRole('tab', { name: 'TIMED', exact: true }).click();
+  await expect(eight).toBeEnabled();
+  const cleared = await (await request.get(`${root}/bootstrap`)).json() as Bootstrap;
+  expect(cleared.attempts).toHaveLength(0);
+});
+
+test('remaining counts respect categories without hiding prior mistakes or changing subtests', async ({ page, request }) => {
+  await submitUnanswered(request, 'VR', 8);
+  await page.route('**/api/bootstrap', async route => {
+    const response = await route.fetch();
+    const data = await response.json() as Bootstrap;
+    data.practiceAvailability = { VR: { count: 4, categoryCounts: { 'T/F/CT': 4 } } };
+    data.practiceSelection = { VR: {
+      all: { counts: [4], unitQuestionCounts: [4] },
+      categories: { 'Reading Comprehension': { counts: [], unitQuestionCounts: [] } },
+    } };
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: /^Verbal Reasoning/ }).click();
+  await page.getByRole('button', { name: 'Reading Comprehension', exact: true }).click();
+  const start = page.getByRole('button', { name: 'START PRACTICE' });
+  const retry = page.getByRole('checkbox', { name: 'Retry incorrect' });
+  await expect(start).toBeDisabled();
+  await page.getByRole('tab', { name: 'UNTIMED', exact: true }).click();
+  await expect(start).toBeDisabled();
+  await retry.check();
+  await expect(page.locator('.untimed-question-count')).toHaveText('4 Questions');
+  await retry.uncheck();
+  await expect(start).toBeDisabled();
+  await page.locator('.setup-step').nth(1).click();
+  await page.getByRole('button', { name: 'T/F/CT', exact: true }).click();
+  await expect(page.locator('.untimed-question-count')).toHaveText('4 Questions');
+  await page.locator('.setup-step').first().click();
+  await page.getByRole('button', { name: /^Decision Making/ }).click();
+  await page.getByRole('button', { name: 'All Decision Making Question Types' }).click();
+  await expect(page.getByRole('button', { name: /— 5 Questions/ })).toBeEnabled();
+  await expect(start).toBeEnabled();
+});
+
+test('Retry incorrect starts only the single missed question in each subtest', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const subtests = [
+    ['VR', 'Verbal Reasoning'], ['DM', 'Decision Making'],
+    ['QR', 'Quantitative Reasoning'], ['SJT', 'Situational Judgement'],
+  ] as const;
+  for (const [section, name] of subtests) {
+    const missed = await submitUnanswered(request, section, 1);
+    expect(missed).toHaveLength(1);
+    expect(await submitUnanswered(request, section, 1)).toEqual(missed);
+    await page.goto('/ucat/qbank/practice/subtest');
+    await page.getByRole('checkbox', { name: 'Retry incorrect' }).check();
+    await page.getByRole('button', { name: new RegExp('^' + name) }).click();
+    await page.getByRole('button', { name: `All ${name} Question Types` }).click();
+    await expect(page.getByRole('status')).toHaveText('Choose Untimed to retry 1 incorrect question.');
+    await expect(page.locator('.size-grid button:enabled')).toHaveCount(0);
+    const start = page.getByRole('button', { name: 'START PRACTICE' });
+    await expect(start).toBeDisabled();
+    await page.getByRole('tab', { name: 'UNTIMED', exact: true }).click();
+    await expect(page.getByLabel('Number of units')).toHaveAttribute('max', '1');
+    await expect(page.locator('.untimed-question-count')).toHaveText('1 Question');
+    await expect(start).toBeEnabled();
+    const result = await startAndReadAttempt(page);
+    expect(result.request).toMatchObject({ activityType: 'practice', section, mode: 'untimed', questionCount: 1, retryQuestionIds: missed });
+    expect(result.attempt.questionIds[section]).toEqual(missed);
+    await removeAttempt(request, result.id);
+  }
+});
+
+test('Retry incorrect counts a final partial unit and excludes mistakes from other categories', async ({ page, request }) => {
+  const missed = await submitUnanswered(request, 'VR', 5);
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByRole('checkbox', { name: 'Retry incorrect' }).check();
+  await page.getByRole('button', { name: /^Verbal Reasoning/ }).click();
+  await page.getByRole('button', { name: 'All Verbal Reasoning Question Types' }).click();
+  await expect(page.locator('.size-grid button:enabled')).toHaveCount(1);
+  await page.getByRole('tab', { name: 'UNTIMED', exact: true }).click();
+  const units = page.getByLabel('Number of units');
+  await expect(units).toHaveAttribute('max', '2');
+  await units.fill('3');
+  await expect(page.getByRole('status')).toHaveText('Max questions limit is 5.');
+  await expect(page.getByRole('button', { name: 'START PRACTICE' })).toBeDisabled();
+  await units.fill('2');
+  await expect(page.locator('.untimed-question-count')).toHaveText('5 Questions');
+  const full = await startAndReadAttempt(page);
+  expect(full.request).toMatchObject({ questionCount: 5, retryQuestionIds: missed });
+  expect(full.attempt.questionIds.VR).toEqual(missed);
+  await removeAttempt(request, full.id);
+
+  await page.goto('/ucat/qbank/practice/category');
+  await page.getByRole('checkbox', { name: 'Retry incorrect' }).check();
+  await page.getByRole('button', { name: 'T/F/CT', exact: true }).click();
+  await page.getByRole('tab', { name: 'UNTIMED', exact: true }).click();
+  await expect(page.locator('.untimed-question-count')).toHaveText('2 Questions');
+  const filtered = await startAndReadAttempt(page);
+  createdAttemptId = filtered.id;
+  expect(filtered.request).toMatchObject({ questionCount: 2, retryQuestionIds: [missed[1], missed[3]] });
+  expect(filtered.attempt.questionIds.VR).toEqual([missed[1], missed[3]]);
+});
+
+test('Retry incorrect distinguishes empty, unavailable and stale counts without starting a session', async ({ page }) => {
+  const starts: string[] = [];
+  page.on('request', req => {
+    if (req.method() === 'POST' && req.url().endsWith('/api/attempts')) starts.push(req.url());
+  });
+  for (const state of ['empty', 'unavailable', 'stale']) {
+    await page.route('**/api/bootstrap', async route => {
+      const response = await route.fetch();
+      const data = await response.json() as Bootstrap;
+      if (state === 'unavailable') delete data.retryAvailability;
+      if (state === 'stale') data.retryAvailability = { VR: { count: 4, categoryCounts: { 'T/F/CT': 4 } } };
+      await route.fulfill({ response, json: data });
+    }, { times: 1 });
+    await page.goto('/ucat/qbank/practice/subtest');
+    const retry = page.getByRole('checkbox', { name: 'Retry incorrect' });
+    await retry.check();
+    await page.getByRole('button', { name: /^Verbal Reasoning/ }).click();
+    await page.getByRole('button', { name: 'All Verbal Reasoning Question Types' }).click();
+    const start = page.getByRole('button', { name: 'START PRACTICE' });
+    if (state === 'stale') {
+      await start.click();
+      await expect(page.getByRole('alert')).toContainText('practice history has changed');
+    } else {
+      const message = state === 'empty' ? 'No incorrect questions are available' : 'Retry counts are unavailable';
+      await expect(page.getByRole('status')).toContainText(message);
+      await expect(start).toBeDisabled();
+      await page.getByRole('tab', { name: 'UNTIMED', exact: true }).click();
+      await expect(page.getByRole('status')).toContainText(message);
+      await expect(start).toBeDisabled();
+      await expect(page.getByLabel('Number of units')).toBeDisabled();
+    }
+    await retry.uncheck();
+    await expect(start).toBeEnabled();
+  }
+  expect(starts).toEqual([]);
+});
+
+test('Practice progress and Retry incorrect use only submitted Practice in the current bank', async ({ page, request }) => {
+  const created = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' },
+  });
+  expect(created.status()).toBe(201);
+  const current = await created.json() as { id: string; questionIds: { VR: string[] } };
+  expect((await request.post(`http://127.0.0.1:4173/api/attempts/${current.id}/submit`)).ok()).toBeTruthy();
+  const bootstrap = await (await request.get('http://127.0.0.1:4173/api/bootstrap')).json() as Bootstrap;
+  const summary = bootstrap.attempts.find((attempt) => attempt.id === current.id)!;
+  expect(summary.status).toBe('submitted');
+  const stale = {
+    ...summary, id: 'synthetic-older-practice', bankVersion: `${bootstrap.bankVersion}-older`,
+    questionIds: { ...summary.questionIds, VR: ['synthetic-old-question', current.questionIds.VR[0]] },
+  };
+  await page.route('**/api/bootstrap', async (route) => {
+    const response = await route.fetch();
+    const data = await response.json() as Bootstrap;
+    await route.fulfill({ response, json: { ...data, attempts: [stale, ...data.attempts] } });
+  });
+  const details: string[] = [];
+  const starts: string[][] = [];
+  page.on('request', (req) => {
+    const path = new URL(req.url()).pathname;
+    if (req.method() === 'GET' && path.startsWith('/api/attempts/')) details.push(path);
+    if (req.method() === 'POST' && path === '/api/attempts') starts.push(req.postDataJSON().retryQuestionIds);
+  });
+  await page.goto('/ucat/qbank/practice/subtest');
+  const vr = page.getByRole('button', { name: /Verbal Reasoning/ });
+  await expect(vr.locator('.progress-line')).toHaveText(`${Math.round(400 / bootstrap.fixtureCounts.VR)}%`);
+  await page.getByRole('checkbox', { name: 'Retry incorrect' }).check();
+  await vr.click();
+  await page.getByRole('button', { name: 'All Verbal Reasoning Question Types' }).click();
+  const start = page.getByRole('button', { name: 'START PRACTICE' });
+  await page.route(`**/api/attempts/${current.id}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), bankVersion: stale.bankVersion } });
+  }, { times: 1 });
+  await start.click();
+  await expect(page.getByRole('alert')).toContainText('practice history has changed');
+  expect(starts).toEqual([]);
+  expect(details).toEqual([`/api/attempts/${current.id}`]);
+
+  const launched = page.waitForResponse((response) => response.url().endsWith('/api/attempts') && response.request().method() === 'POST');
+  await start.click();
+  const response = await launched;
+  expect(response.status()).toBe(201);
+  const retry = await response.json() as { id: string; questionIds: { VR: string[] } };
+  createdAttemptId = retry.id;
+  await expect(page).toHaveURL(new RegExp(`/attempt/${retry.id}$`));
+  expect(details).not.toContain(`/api/attempts/${stale.id}`);
+  expect(starts).toEqual([current.questionIds.VR]);
+  expect([...retry.questionIds.VR].sort()).toEqual([...current.questionIds.VR].sort());
+});
+
+test('Practice hides cached progress and prevents retries after failed refresh until recovery', async ({ page, request }) => {
+  const created = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' },
+  });
+  expect(created.status()).toBe(201);
+  await page.goto('/ucat/qbank/practice/subtest');
+  const retry = page.getByRole('checkbox', { name: 'Retry incorrect' });
+  await retry.check();
+  await expect(page.locator('.progress-line')).toHaveCount(4);
+  await page.locator('.incomplete-banner').getByRole('button', { name: 'CLEAR' }).click();
+  await page.route('**/api/bootstrap', (route) => route.fulfill({
+    status: 503, json: { error: 'Synthetic refresh unavailable' },
+  }), { times: 1 });
+  await page.getByRole('dialog').getByRole('button', { name: 'CLEAR' }).click();
+  await expect(page.getByRole('alert')).toContainText('Synthetic refresh unavailable');
+  await expect(page.locator('.progress-line')).toHaveCount(0);
+  await expect(retry).toBeDisabled();
+  await page.getByRole('button', { name: 'TRY AGAIN' }).click();
+  await expect(page.locator('.progress-line')).toHaveCount(4);
+  await expect(retry).toBeEnabled();
+  await expect(retry).toBeChecked();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('.incomplete-banner')).toHaveCount(0);
+});
+
 test('category and retry pools reject question counts they cannot honor', async ({ request }) => {
   const bootstrapResponse = await request.get('http://127.0.0.1:4173/api/bootstrap');
   expect(bootstrapResponse.ok()).toBeTruthy();
@@ -1454,6 +1730,15 @@ type StartedPractice = {
     questionIds: Record<string, string[]>;
   };
 };
+
+async function submitUnanswered(request: APIRequestContext, section: 'VR' | 'DM' | 'QR' | 'SJT', questionCount: number) {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const response = await request.post(root, { data: { activityType: 'practice', section, mode: 'untimed', questionCount } });
+  expect(response.status()).toBe(201);
+  const { id, questionIds } = await response.json() as { id: string; questionIds: Record<string, string[]> };
+  expect((await request.post(`${root}/${id}/submit`)).ok()).toBeTruthy();
+  return questionIds[section];
+}
 
 async function startAndReadAttempt(page: Page): Promise<StartedPractice> {
   const requestPromise = page.waitForRequest((candidate) => candidate.url().endsWith('/api/attempts') && candidate.method() === 'POST');

@@ -151,6 +151,43 @@ test('Practice rejects malformed or cross-subtest persisted setup instead of cra
   await expect(page.getByRole('heading', { name: 'Category' })).toBeVisible();
 });
 
+test('Review tour reveals the actual question rail above the fold on short landscape screens', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  await page.setViewportSize({ width: 667, height: 320 });
+  await page.goto(`/review/${id}/4`);
+  const help = page.getByRole('button', { name: 'Help', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Page Tour' });
+  await help.click();
+  await page.getByRole('button', { name: 'Page Tour' }).click();
+  const finish = dialog.getByRole('button', { name: 'GOT IT' });
+  const next = dialog.getByRole('button', { name: 'NEXT' });
+  await expect(next).toBeVisible();
+  for (let step = 0; step < 9 && !await finish.isVisible(); step++) await next.click();
+  await expect(finish).toBeVisible();
+  for (const [width, height] of [[667, 320], [390, 844], [568, 320], [769, 320], [667, 320]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => dialog.evaluate((tour) => {
+      const footer = document.querySelector('.review-pagination')!.getBoundingClientRect();
+      const header = document.querySelector('.review-topbar')!.getBoundingClientRect();
+      const mask = tour.querySelector('.tour-window')!.getBoundingClientRect();
+      const card = tour.querySelector('.tour-card')!.getBoundingClientRect();
+      return {
+        reachable: footer.top >= header.bottom - 1 && footer.bottom <= innerHeight + 1,
+        highlighted: mask.top <= footer.top + 1 && mask.bottom >= footer.bottom - 1
+          && mask.left <= footer.left + 1 && mask.right >= footer.right - 1,
+        uncovered: card.bottom <= footer.top || card.top >= footer.bottom,
+        inside: card.top >= 0 && card.left >= 0 && card.bottom <= innerHeight + 1 && card.right <= innerWidth + 1,
+      };
+    })).toEqual({ reachable: true, highlighted: true, uncovered: true, inside: true });
+    await expect(finish).toBeInViewport();
+  }
+  await finish.click();
+  await expect(dialog).toBeHidden();
+  await expect(help).toBeFocused();
+  await expect(page.locator('.review-questionbar strong')).toHaveText('Question 4');
+  await expect(page).toHaveURL(`/review/${id}/4`);
+});
+
 test('Review help card remains horizontally contained through the desktop-to-mobile boundary', async ({ page, request }) => {
   const attemptId = await submittedPractice(request);
   await page.goto(`/review/${attemptId}/1`);

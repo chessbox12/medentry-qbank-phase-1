@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
+import { captureStateErrors } from './visual-state.ts';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const manifestPath = resolve(projectRoot, process.env.MEDENTRY_VISUAL_MANIFEST ?? 'evaluation/visual-manifest.json');
@@ -16,20 +17,23 @@ let failed = false;
 for (const comparison of manifest.comparisons) {
   const referencePath = resolve(projectRoot, comparison.reference);
   const actualPath = resolve(projectRoot, comparison.actual);
-  const sourcePaths = (comparison.sources ?? []).map((path) => resolve(projectRoot, path));
+  const sourcePaths = [...(manifest.sharedSources ?? []), ...(comparison.sources ?? [])]
+    .map((path) => resolve(projectRoot, path));
   if (!existsSync(referencePath) || !existsSync(actualPath) || sourcePaths.some((path) => !existsSync(path))) {
     const missing = [referencePath, actualPath, ...sourcePaths].filter((path) => !existsSync(path));
-    results.push({ id: comparison.id, status: 'failed', error: `Missing image: ${missing.join(', ')}` });
+    results.push({ id: comparison.id, status: 'failed', error: `Missing image or rendering source: ${missing.join(', ')}` });
     failed = true;
     continue;
   }
 
-  const newestSource = sourcePaths.reduce((newest, path) => Math.max(newest, statSync(path).mtimeMs), 0);
-  if (newestSource > statSync(actualPath).mtimeMs) {
+  const captureTime = statSync(actualPath).mtimeMs;
+  const staleSources = sourcePaths.filter(path => statSync(path).mtimeMs > captureTime);
+  if (staleSources.length) {
     results.push({
       id: comparison.id,
       status: 'failed',
       error: `Stale local image: ${comparison.actual} predates one or more rendering sources`,
+      newerSources: staleSources.map(path => path.slice(projectRoot.length + 1)),
     });
     failed = true;
     continue;
@@ -47,6 +51,12 @@ for (const comparison of manifest.comparisons) {
     continue;
   }
 
+  const stateErrors = captureStateErrors(reference, actual, comparison.stateProbes, comparison.expectedDimensions);
+  if (stateErrors.length > 0) {
+    results.push({ id: comparison.id, status: 'failed', error: `Capture state mismatch: ${stateErrors.join(', ')}` });
+    failed = true;
+    continue;
+  }
   const masks = [...(manifest.identityMasks ?? []), ...(comparison.masks ?? [])];
   const differenceImage = new PNG({ width: reference.width, height: reference.height });
   let absoluteDifference = 0;

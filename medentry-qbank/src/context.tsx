@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api } from './api';
 import type { Bootstrap } from './types';
 
-type AppState = { data: Bootstrap | null; loading: boolean; error: string; refresh: () => Promise<void> };
+type AppState = { data: Bootstrap | null; loading: boolean; error: string; refresh: () => Promise<Bootstrap | null> };
 const Context = createContext<AppState | null>(null);
 
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
@@ -20,7 +20,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         dataRef.current = next;
         setError('');
         setData(next);
+        return next;
       }
+      return null;
     }
     catch (cause) {
       const failure = cause instanceof Error ? cause : new Error('Could not load QBank');

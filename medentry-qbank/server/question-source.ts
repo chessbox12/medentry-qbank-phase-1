@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { QuestionAsset, ReviewQuestion, Section } from '../src/types.js';
+import { parseImportJson } from '../scripts/question-import/contract.js';
 import {
   BANK_VERSION as FIXTURE_BANK_VERSION,
   definitions,
@@ -211,7 +212,7 @@ function question(value: unknown, section: ImportSection, importedRoot: string, 
   return imported;
 }
 
-function validateBundleProvenance(bundle: ImportedBundle): string {
+function validateBundleProvenance(bundle: ImportedBundle) {
   if (!object(bundle.summary) || !object(bundle.provenance) || !Array.isArray(bundle.exclusions)) throw new Error('Imported question bundle provenance is incomplete');
   const provenance = bundle.provenance;
   const approvedSources = provenance.approvedSources;
@@ -228,7 +229,8 @@ function validateBundleProvenance(bundle: ImportedBundle): string {
     throw new Error('Imported question bundle summary is inconsistent');
   }
   if (!object(bundle.summary.exclusionReasons)) throw new Error('Imported question bundle summary is inconsistent');
-  const exclusionReasonCounts: Record<string, number> = {};
+  const exclusionReasonCounts: Record<string, number> = Object.create(null);
+  const excludedRefs = new Set<string>();
   for (const exclusion of bundle.exclusions) {
     if (!object(exclusion) || !text(exclusion.sourceRef) || !/^[a-f0-9]{64}$/.test(text(exclusion.sourceDigest)) || !Array.isArray(exclusion.reasons)) {
       throw new Error('Imported question exclusion is invalid');
@@ -237,11 +239,19 @@ function validateBundleProvenance(bundle: ImportedBundle): string {
     if (!reasons.length || reasons.some((reason) => !reason) || new Set(reasons).size !== reasons.length) {
       throw new Error('Imported question exclusion is invalid');
     }
+    // The importer keeps one exact DM/QR duplicate and accounts for the
+    // extra copy. Any other exclusion must remain unavailable, even when a
+    // second trusted file still contains an earlier approval.
+    const ref = text(exclusion.sourceRef);
+    const redundantCopy = bundle.section !== 'VR' && reasons.length === 1 && reasons[0] === 'duplicate-source-ref'
+      && Object.hasOwn(approvedSources, ref) && approvedSources[ref] === text(exclusion.sourceDigest);
+    if (!redundantCopy) excludedRefs.add(ref);
     reasons.forEach((reason) => { exclusionReasonCounts[reason] = (exclusionReasonCounts[reason] ?? 0) + 1; });
   }
   if (canonical(bundle.summary.exclusionReasons) !== canonical(exclusionReasonCounts)) {
     throw new Error('Imported question bundle exclusion summary is inconsistent');
   }
+  const approvedRefs = new Set<string>();
   for (const item of bundle.questions) {
     if (!object(item) || !object(item.source)) throw new Error('Imported question provenance is incomplete');
     const id = text(item.id);
@@ -250,6 +260,8 @@ function validateBundleProvenance(bundle: ImportedBundle): string {
     if (!id || !sourceRef || !/^[a-f0-9]{64}$/.test(sourceDigest) || approvedSources[sourceRef] !== sourceDigest || questionDigests[id] !== objectDigest(item)) {
       throw new Error('Imported question provenance does not match the validated bundle');
     }
+    if (approvedRefs.has(sourceRef)) throw new Error('Conflicting source decisions in imported question bundle');
+    approvedRefs.add(sourceRef);
   }
   if (Object.keys(approvedSources).length !== bundle.questions.length || Object.keys(questionDigests).length !== bundle.questions.length) {
     throw new Error('Imported question bundle provenance is inconsistent');
@@ -259,15 +271,26 @@ function validateBundleProvenance(bundle: ImportedBundle): string {
   if (objectDigest({ ...bundle, provenance: sealedProvenance }) !== trustedBundleDigest) {
     throw new Error('Imported question bundle content does not match its trusted digest');
   }
-  return trustedBundleDigest;
+  return { trustedBundleDigest, approvedRefs, excludedRefs };
 }
 
 const privateAssetPath = /^\/api\/imported-assets\/(vr|dm|qr)\/([a-z0-9-]+-([a-f0-9]{64})\.(?:png|jpe?g|gif|webp))$/;
 const privateAssetFile = /^[a-z0-9-]+-([a-f0-9]{64})\.(?:png|jpe?g|gif|webp)$/;
 
-export function scopeImportedAssets<T extends { assets?: QuestionAsset[] }>(question: T, attemptId: string, roles: RenderAssetRole[]): T {
+function reviewedMedia(row: { section?: string; assets?: QuestionAsset[] }): QuestionAsset[] {
+  const list = row?.assets;
+  if (!Array.isArray(list) || !list.every(asset => {
+    if (!asset || typeof asset.path !== 'string' || !['question', 'explanation', 'source-capture'].includes(asset.role)) return false;
+    const match = asset.path.match(privateAssetPath);
+    return match !== null && match[1].toUpperCase() === row.section
+      && (asset.view === undefined || typeof asset.view === 'string');
+  })) return [];
+  return list;
+}
+
+export function scopeImportedAssets<T extends { section?: string; assets?: QuestionAsset[] }>(question: T, attemptId: string, roles: RenderAssetRole[]): T {
   const allowed = new Set<RenderAssetRole>(roles);
-  const assets = (question.assets ?? []).flatMap((asset) => {
+  const assets = reviewedMedia(question).flatMap((asset) => {
     if (!allowed.has(asset.role as RenderAssetRole)) return [];
     const match = asset.path.match(privateAssetPath);
     if (!match) return [];
@@ -295,7 +318,7 @@ export function authorizeAttemptAsset(
   if (!submitted && !current) return null;
   if (!submitted && request.role !== 'question') return null;
   const basePath = `/api/imported-assets/${section.toLowerCase()}/${request.file}`;
-  const belongsToAttempt = questions.some((question) => question.section === section && (question.assets ?? []).some((asset) => (
+  const belongsToAttempt = Array.isArray(questions) && questions.some((question) => question?.section === section && reviewedMedia(question).some((asset) => (
     asset.role === request.role && asset.path === basePath
   )));
   return belongsToAttempt ? { section: section as ImportSection, file: request.file } : null;
@@ -316,31 +339,50 @@ export function createQuestionSource(
       bankVersion: FIXTURE_BANK_VERSION,
       source: 'synthetic-fixtures' as const,
       isImportedSection: () => false,
-      questionById: (id: string) => fixtureMap.get(id),
+      questionById: (id: string) => structuredClone(fixtureMap.get(id)),
       questionIds: (section: Section) => fixtureQuestions.filter((item) => item.section === section).map((item) => item.id),
     };
   }
 
   const imported: ReviewQuestion[] = [];
   const semanticQuestions: Array<ReturnType<typeof semanticQuestion>> = [];
+  const approvals = new Set<string>();
+  const exclusions = new Set<string>();
+  const vrGroupOwner = new Map<string, number>();
   for (const [index, file] of bundleFiles.entries()) {
     const path = assertInside(importedRoot, file, trustedRoot);
     const raw = readFileSync(path, 'utf8');
-    const parsedBundle = JSON.parse(raw) as { schemaVersion?: unknown };
+    const parsedBundle = parseImportJson(raw);
+    if (!object(parsedBundle)) throw new Error('Invalid imported question bundle');
     if (parsedBundle.schemaVersion === 2) {
-      throw new Error(`Legacy schema-2 imported question bundle must be regenerated as schema 3: ${path}`);
+      throw new Error('Legacy schema-2 imported question bundle must be regenerated as schema 3');
     }
     const bundle = parsedBundle as ImportedBundle;
     if (bundle.schemaVersion !== 3 || !['VR', 'DM', 'QR'].includes(bundle.section) || !Array.isArray(bundle.questions) || !text(bundle.generatedAt) || Number.isNaN(Date.parse(bundle.generatedAt))) {
-      throw new Error(`Invalid imported question bundle: ${path}`);
+      throw new Error('Invalid imported question bundle');
     }
-    const sealedBundleDigest = validateBundleProvenance(bundle);
-    if (sealedBundleDigest !== trustedBundleDigests[index]) {
+    const { trustedBundleDigest, approvedRefs, excludedRefs } = validateBundleProvenance(bundle);
+    if (trustedBundleDigest !== trustedBundleDigests[index]) {
       throw new Error('Imported question bundle does not match its trusted bundle digest');
     }
     if (!bundle.questions.length) throw new Error('Configured question bundle contains no approved questions');
+    for (const ref of excludedRefs) {
+      const key = bundle.section + ':' + ref;
+      if (approvals.has(key)) throw new Error('Conflicting source decisions in imported question bundles');
+      exclusions.add(key);
+    }
+    for (const ref of approvedRefs) {
+      const key = bundle.section + ':' + ref;
+      if (approvals.has(key) || exclusions.has(key)) throw new Error('Conflicting source decisions in imported question bundles');
+      approvals.add(key);
+    }
     for (const item of bundle.questions) {
       const parsed = question(item, bundle.section, importedRoot, trustedRoot);
+      if (parsed.section === 'VR' && parsed.groupId) {
+        const owner = vrGroupOwner.get(parsed.groupId);
+        if (owner !== undefined && owner !== index) throw new Error('Imported VR passage spans independently validated bundles');
+        vrGroupOwner.set(parsed.groupId, index);
+      }
       imported.push(parsed);
       semanticQuestions.push(semanticQuestion(parsed, item, bundle.section));
     }
@@ -349,7 +391,7 @@ export function createQuestionSource(
   const ids = new Set<string>();
   const vrStimuliByGroup = new Map<string, string>();
   for (const item of imported) {
-    if (ids.has(item.id) || fixtureQuestions.some((fixture) => fixture.id === item.id)) throw new Error(`Duplicate imported question id: ${item.id}`);
+    if (ids.has(item.id) || fixtureQuestions.some((fixture) => fixture.id === item.id)) throw new Error('Duplicate imported question id');
     ids.add(item.id);
     if (item.section === 'VR' && item.groupId) {
       const existingStimulus = vrStimuliByGroup.get(item.groupId);
@@ -371,7 +413,8 @@ export function createQuestionSource(
     bankVersion: `local-import-${versionDigest}`,
     source: 'private-local-import' as const,
     isImportedSection: (section: Section) => importedSections.has(section),
-    questionById: (id: string) => lookupMap.get(id),
+    // A view or snapshot consumer must never mutate the approved bank behind its version.
+    questionById: (id: string) => structuredClone(lookupMap.get(id)),
     questionIds: (section: Section) => activeQuestions.filter((item) => item.section === section).map((item) => item.id),
   };
 }
@@ -398,18 +441,28 @@ export const isImportedSection = activeSource.isImportedSection;
 export const questionById = activeSource.questionById;
 export const questionIds = activeSource.questionIds;
 export const rehearsalQuestionIds = (section: Section) => fixtureQuestions.filter((item) => item.section === section).map((item) => item.id);
-export function resolveImportedAsset(
+function verifiedAsset(
   section: string,
   file: string,
   assetRoot = resolve(process.cwd(), 'data/imported/assets'),
   trustedRoot = defaultTrustRoot(assetRoot),
-): string | null {
+) {
   const normalizedSection = section.toLowerCase();
   const filenameMatch = file.match(privateAssetFile);
   if (!['vr', 'dm', 'qr'].includes(normalizedSection) || !filenameMatch || !existsSync(assetRoot)) return null;
   try {
     const path = assertInside(assetRoot, resolve(assetRoot, normalizedSection, file), trustedRoot);
-    return fileDigest(path) === filenameMatch[1] ? path : null;
+    const bytes = readFileSync(path);
+    return createHash('sha256').update(bytes).digest('hex') === filenameMatch[1] ? { path, bytes } : null;
   } catch { return null; }
+}
+
+// Path inspection for import checks. Do not reopen the path to serve it.
+export function resolveImportedAsset(...args: Parameters<typeof verifiedAsset>): string | null {
+  return verifiedAsset(...args)?.path ?? null;
+}
+
+export function readImportedAsset(...args: Parameters<typeof verifiedAsset>): Buffer | null {
+  return verifiedAsset(...args)?.bytes ?? null;
 }
 export { definitions, publicQuestion, responseScore };

@@ -1,9 +1,7 @@
-import { lazy, Suspense } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Component, lazy, Suspense, useLayoutEffect, type ReactNode } from 'react';
+import { Navigate, Route, Routes, useMatch, useNavigationType } from 'react-router-dom';
 import { AppStateProvider } from './context';
 import { Practice } from './pages/Practice';
-import { Mocks } from './pages/Mocks';
-import { History } from './pages/History';
 import { Exam } from './pages/Exam';
 import { Results, ResultsAndReview } from './pages/Results';
 import { Review } from './pages/Review';
@@ -11,20 +9,47 @@ import { SidebarPage } from './pages/SidebarPages';
 import { PracticeGuide, PreparationModule } from './pages/PracticeGuide';
 import { introductionPath, writtenPath } from './admissions';
 const Trainer = lazy(() => import('./pages/Trainer'));
+const Mocks = lazy(() => import('./pages/Mocks').then(page => ({ default: page.Mocks })));
+const History = lazy(() => import('./pages/History').then(page => ({ default: page.History })));
+
+// Keep the timed player in the initial bundle. A slow or interrupted page
+// download must never run down an exam clock or leave a blank route.
+class DeferredPage extends Component<{ children: ReactNode; name: string }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    const { name, children } = this.props;
+    if (this.state.failed) return <main className="page-card" role="alert">
+      <h1>Could not open {name}</h1>
+      <p>Check your connection and reload this page.</p>
+      <button className="button primary" onClick={() => window.location.reload()}>Reload</button>
+    </main>;
+    return <Suspense fallback={<p role="status">Opening {name}…</p>}>{children}</Suspense>;
+  }
+}
 
 const SavedReview = import.meta.env.DEV && import.meta.env.VITE_SAVED_REVIEW === 'true'
   ? lazy(() => import('./pages/SavedReview')) : null;
 
 export default function App() {
+  const resultsId = useMatch('/results/:id')?.params.id;
+  const practiceStep = useMatch('/ucat/qbank/practice/:step')?.params.step;
+  const navigation = useNavigationType();
+  useLayoutEffect(() => {
+    // History rows can be far down the page. A new Results visit starts at
+    // the summary. Preserve native Back/Forward restoration from Review.
+    if ((resultsId || practiceStep) && navigation !== 'POP') window.scrollTo(0, 0);
+  }, [resultsId, practiceStep, navigation]);
+
   return (
     <AppStateProvider>
       <Routes>
         <Route path="/" element={<SidebarPage page="home" />} />
         <Route path="/ucat/qbank/practice/*" element={<Practice />} />
-        {SavedReview && <Route path="/ucat/qbank/saved" element={<Suspense fallback="Opening saved questions…"><SavedReview /></Suspense>} />}
-        <Route path="/ucat/qbank/subtest-mocks/:sectionId?" element={<Mocks kind="subtest" />} />
-        <Route path="/ucat/qbank/full-exam-mocks" element={<Mocks kind="full" />} />
-        <Route path="/ucat/qbank/history/*" element={<History />} />
+        {SavedReview && <Route path="/ucat/qbank/saved" element={<DeferredPage key="saved" name="saved questions"><SavedReview /></DeferredPage>} />}
+        <Route path="/ucat/qbank/subtest-mocks/:sectionId?" element={<DeferredPage key="subtest" name="Subtest Mocks"><Mocks kind="subtest" /></DeferredPage>} />
+        <Route path="/ucat/qbank/full-exam-mocks" element={<DeferredPage key="full" name="Full Mocks"><Mocks kind="full" /></DeferredPage>} />
+        <Route path="/ucat/qbank/history/*" element={<DeferredPage key="history" name="History"><History /></DeferredPage>} />
         <Route path="/attempt/:id" element={<Exam />} />
         <Route element={<ResultsAndReview />}>
           <Route path="/results/:id" element={<Results />} />
@@ -44,7 +69,7 @@ export default function App() {
         <Route path="/ucat/analytics/performance" element={<SidebarPage page="analytics" />} />
         <Route path="/ucat/analytics/error-log" element={<SidebarPage page="analytics-errors" />} />
         <Route path="/ucat/skill-trainers" element={<SidebarPage page="skill-trainers" />} />
-        <Route path="/ucat/skill-trainers/:trainer" element={<Suspense fallback="Opening trainer…"><Trainer /></Suspense>} />
+        <Route path="/ucat/skill-trainers/:trainer" element={<DeferredPage key="trainer" name="trainer"><Trainer /></DeferredPage>} />
         <Route path="/interviews" element={<SidebarPage page="interviews" />} />
         <Route path="/community" element={<SidebarPage page="community" />} />
         <Route path="*" element={<Navigate to="/ucat/qbank/practice/subtest" replace />} />

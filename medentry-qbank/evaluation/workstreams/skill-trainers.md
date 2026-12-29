@@ -1,5 +1,25 @@
 # Skill Trainers checkpoint
 
+## Level progression and recovery, 30 December 2026
+
+The progression guide has seven named levels from Beginner to Legend. The visible controls use levels 1–7. Legacy drafts keep their original generator difficulty and seed so previously saved answers remain meaningful. The independent practice rubric still uses 80% within the target for automatic promotion.
+
+Tested the real React setup, paused state and storage failure notice on all eight routes. Rendered active exercises, feedback and restored results for each of the 168 combinations of trainer, level and time allowance. Independent checks covered three seeds per combination. A malformed record now leaves work in memory while preserving the original bytes. The trainer exit flow provides recovery if the last save fails.
+
+New browser checks cover reloading a chosen level, recovering from a full store and leaving without overwriting an unreadable save. They require a host with a working local server. No new official attempt was used in this pass.
+
+## Performance Graph and saved attempts, 30 December 2026
+
+Read-only checks covered the eight setup screens, the empty Arithmetic graph and an existing Syllogisms graph. No new reference exercise or mock was started. After the Start button becomes available, Keyword Scanning and Numeric Keypad use attempts. The other six use total questions. Earlier loading labels can be misleading.
+
+At 1280 × 720 the graph heading begins at (323, 64). The 634px content area has three cards in a four-column grid. The 182 × 46 range selector begins at (775, 274). The vertical scale spans 0–250, with the dashed objective near 160 and a single point centred. At 390 × 844 the 310px content area begins at x40 and the three cards stack. The range defaults to the last 10 attempts, offers 20 and resets to 10 after closing. The ANZ leaderboard needs an account service.
+
+The local progress dialog uses these controls and retains access to all previous reviews below the graph. Reopening a result uses its position in saved history, even with tied or non-monotonic clock readings. Loading excludes repeat round identities, completed drafts and point totals inconsistent with recorded accuracy and elapsed time. A tab rechecks stored progress before writing a checkpoint. This guards against delayed storage events, though simultaneous writes across processes are not transactional. Seven visible stages map to ten original generator difficulties to keep previously saved exercises reproducible.
+
+TypeScript, lint, the production static build and the offline build passed. All 74 trainer and calculator checks passed. A separate in-memory simulation graded, saved, attempted a stale overwrite and reopened 240 synthetic rounds across all eight trainers, ten saved difficulties and three time allowances. The full unit and import run passed 296 of 304 checks. Seven supervisor checks and one local bind failed on this host. Browser discovery listed 25 trainer tests. The host denied localhost binding and the browser did not permit local file navigation. Verify interactive graph switching, narrow layout, keyboard focus, history replay and cross-tab recovery in a browser before claiming visual parity.
+
+## Earlier local checks
+
 29 December 2026 · Local implementation verified in the browser · Reference parity partial
 
 ## Reference observations
@@ -21,7 +41,7 @@ At 1280 × 720 the reference catalogue starts at x312 with two 448px columns and
 
 ## Local behaviour and evidence
 
-Each exercise supports level and time settings, keyboard or pointer input, pause, save on exit, resume, restart confirmation, new rounds, review and reopening a previous result. The browser stores each trainer separately. The local rubric awards up to 250 points. Automatic progression requires at least 80% accuracy within the target and stops at level 10. Rank reflects local milestones. These rules are original practice decisions pending comparison with later reference levels.
+Each exercise supports level and time settings, keyboard or pointer input, pause, save on exit, resume, restart confirmation, new rounds, review and reopening a previous result. The browser stores each trainer separately. The local rubric awards up to 250 points. Automatic progression requires at least 80% accuracy within the target. The original ten levels have since been mapped to seven visible stages. The thresholds are local practice decisions pending comparison with later reference levels.
 
 In the local static preview all eight exercises reached results. Saved results reopened after reload. A second round in each verified pause, reload, resume, restart, discard and return to setup without losing the earlier result. Each setup and its progress dialog fit a 390 × 844 viewport without horizontal page overflow. Checked navigation back through Practice, Subtest Mocks, Full Mocks, History and Skill Trainers.
 

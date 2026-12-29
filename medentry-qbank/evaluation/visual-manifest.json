@@ -1,44 +1,75 @@
 {
   "schemaVersion": 1,
   "sampleDifferenceThreshold": 20,
+  "sharedSources": [
+    "index.html",
+    "src/main.tsx",
+    "src/App.tsx",
+    "src/api.ts",
+    "src/context.tsx",
+    "src/components/ShellIcons.tsx",
+    "src/styles.css",
+    "src/styles/practice.css",
+    "src/styles/questions.css",
+    "src/styles/review.css",
+    "src/styles/mocks.css",
+    "src/styles/sidebar-pages.css",
+    "src/styles/guide.css",
+    "src/styles/help.css",
+    "src/styles/work-heat-map.css",
+    "server/fixtures.ts",
+    "tests/e2e/qbank.spec.ts",
+    "playwright.config.ts"
+  ],
   "identityMasks": [
     { "x": 1120, "y": 0, "width": 320, "height": 56 }
   ],
   "comparisons": [
     {
       "id": "attempt-details",
+      "expectedDimensions": [1440, 900],
       "reference": "evaluation/reference/attempt-details-live.png",
       "actual": "evaluation/local/practice-results.png",
       "sources": [
         "src/pages/Results.tsx",
         "src/components/Shell.tsx",
-        "src/styles.css",
-        "src/styles/review.css"
+        "src/components/Brand.tsx",
+        "src/components/HelpMenu.tsx",
+        "src/pages/Review.tsx",
+        "src/scoreIntegrity.ts"
       ],
       "maxMeanAbsoluteDifference": 8,
       "maxChangedPixelPercent": 13
     },
     {
       "id": "answer-review",
+      "expectedDimensions": [1440, 900],
       "reference": "evaluation/reference/answer-review-live.png",
       "actual": "evaluation/local/answer-review.png",
       "sources": [
         "src/pages/Review.tsx",
-        "src/styles.css",
-        "src/styles/review.css"
+        "src/pages/Results.tsx",
+        "src/components/CalculatorPanel.tsx",
+        "src/scoreIntegrity.ts"
       ],
       "maxMeanAbsoluteDifference": 17,
       "maxChangedPixelPercent": 14
     },
     {
       "id": "practice-category",
+      "expectedDimensions": [1440, 1130],
+      "stateProbes": [
+        { "name": "resting All card top", "x": 986, "y": 214, "rgb": [224, 224, 224] },
+        { "name": "hovered second card top", "x": 986, "y": 302, "rgb": [220, 38, 38] }
+      ],
       "reference": "evaluation/reference/practice-category-live.png",
       "actual": "evaluation/local/practice-category.png",
       "sources": [
         "src/pages/Practice.tsx",
         "src/components/Shell.tsx",
-        "src/styles.css",
-        "src/styles/practice.css"
+        "src/components/Brand.tsx",
+        "src/components/HelpMenu.tsx",
+        "src/components/ClearAttemptDialog.tsx"
       ],
       "maxMeanAbsoluteDifference": 5,
       "maxChangedPixelPercent": 10

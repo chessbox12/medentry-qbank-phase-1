@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import type { Attempt } from '../../src/types.js';
 
 test.describe.configure({ mode: 'serial' });
@@ -173,6 +173,202 @@ test('DM response correction remains functional and narrow resizing contains con
     expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).ok()).toBeTruthy();
   }
 });
+
+for (const section of ['VR', 'DM'] as const) {
+  test(`active ${section} rejects damaged response maps and supports a clean answer correction`, async ({ page, request }) => {
+    const root = 'http://127.0.0.1:4173/api/attempts';
+    const started = await request.post(root, {
+      data: { activityType: 'practice', section, questionCount: section === 'VR' ? 4 : 5, mode: 'untimed' },
+    });
+    expect(started.ok()).toBeTruthy();
+    const attempt = await started.json() as Attempt;
+    const url = root + '/' + attempt.id;
+    const question = attempt.questions.find(item => item.id === attempt.questionIds[section][0])!;
+    const ids = (question.statements ?? []).map(item => item.id);
+    const retained = Object.fromEntries(ids.map(id => [id, 'Yes']));
+    const invalid = section === 'VR' ? 'missing-option' : { ...retained, [ids[0]]: 'broken', obsolete: 'No' };
+    let responses: unknown = null;
+    try {
+      await page.route(url, route => route.request().method() === 'GET'
+        ? route.fulfill({ json: { ...attempt, responses } }) : route.continue());
+      await page.goto('/attempt/' + attempt.id);
+      await expect(page.getByRole('alert')).toContainText('saved answers could not be read');
+      responses = { [question.id]: null };
+      await page.getByRole('button', { name: 'TRY AGAIN' }).click();
+      await expect(page.locator('.answer-pane [role="alert"]')).toContainText('saved answer is invalid');
+      await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+      responses = { [question.id]: invalid };
+      await page.reload();
+      await expect(page.getByRole('radio', { checked: true })).toHaveCount(section === 'VR' ? 0 : ids.length - 1);
+      await page.getByRole('button', { name: 'Navigator', exact: true }).click();
+      const status = page.locator('.question-status-table tbody tr').first().locator('td').nth(1);
+      await expect(status).toHaveText('Incomplete');
+      await page.getByRole('button', { name: 'Question 1', exact: true }).click();
+      await page.unroute(url);
+      const saved = page.waitForResponse(r => r.url() === url && r.request().method() === 'PATCH'
+        && Boolean(r.request().postDataJSON().response));
+      if (section === 'VR') await page.locator('.option-row').last().click();
+      else await page.locator('.statement-row').first().getByText('No', { exact: true }).click();
+      expect((await saved).ok()).toBeTruthy();
+      const expected = section === 'VR' ? question.options!.at(-1)!.id : { ...retained, [ids[0]]: 'No' };
+      expect((await (await request.get(url)).json()).responses[question.id]).toEqual(expected);
+      await page.reload();
+      await expect(page.getByRole('radio', { checked: true })).toHaveCount(section === 'VR' ? 1 : ids.length);
+      await expect(page.getByRole('alert')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Navigator', exact: true }).click();
+      await expect(status).toHaveText('Complete');
+    } finally {
+      await page.unroute(url);
+      await request.delete(url);
+    }
+  });
+}
+
+// Visibility alone does not catch the launcher sitting in front of the
+// final answers. Check the real hit target before letting Playwright scroll.
+async function expectAnswerReachable(control: Locator) {
+  await expect(control).toBeFocused();
+  await expect.poll(() => control.evaluate(input => {
+    const label = input.closest('label')!;
+    const rect = label.getBoundingClientRect();
+    const native = input.getBoundingClientRect();
+    const container = document.querySelector('.exam-body')!;
+    const body = container.getBoundingClientRect();
+    const y = rect.top + rect.height / 2;
+    return rect.left >= body.left && rect.right <= body.right
+      && y > body.top && y < body.bottom
+      && native.top >= rect.top && native.bottom <= rect.bottom
+      && native.left >= rect.left && native.right <= rect.right
+      && (innerWidth <= 768 || container.scrollTop === 0)
+      && document.elementFromPoint(native.x + native.width / 2, native.y + native.height / 2) === input
+      && [rect.left + 2, rect.left + rect.width / 2, rect.right - 2]
+        .every(x => label.contains(document.elementFromPoint(x, y)));
+  })).toBe(true);
+}
+
+test('compact DM corrections keep every keyboard choice and toolbar control reachable', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const created = await request.post(root, {
+    data: { activityType: 'practice', section: 'DM', questionCount: 5, mode: 'untimed' },
+  });
+  expect(created.ok()).toBeTruthy();
+  const { id } = await created.json() as Attempt;
+  try {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(`/attempt/${id}`);
+    const yes = page.getByRole('radio', { name: 'Yes', exact: true });
+    const no = page.getByRole('radio', { name: 'No', exact: true });
+    await expect(no).toHaveCount(5);
+    for (const row of await page.locator('.yesno-options').all()) await row.getByText('No', { exact: true }).click();
+    await expect(page.locator('.yesno-options input:checked')).toHaveCount(5);
+    const mai = page.getByRole('button', { name: 'Chat with Mai' });
+    await expect(mai).toHaveCSS('width', '50px');
+    await page.setViewportSize({ width: 568, height: 320 });
+    await page.locator('.yesno-options').first().getByText('No', { exact: true }).click();
+    for (let i = 0; i < 5; i++) {
+      if (i) await page.keyboard.press('Tab');
+      await expectAnswerReachable(no.nth(i));
+      await page.keyboard.press('ArrowUp');
+      await expect(yes.nth(i)).toBeChecked();
+      await expectAnswerReachable(yes.nth(i));
+      await page.keyboard.press('ArrowDown');
+      await expect(no.nth(i)).toBeChecked();
+      await expectAnswerReachable(no.nth(i));
+    }
+    for (const [width, height] of [[390, 844], [320, 320], [568, 320], [768, 320], [769, 320], [1280, 720], [1024, 320], [568, 320]]) {
+      await page.setViewportSize({ width, height });
+      await expectAnswerReachable(no.last());
+      await expect(page.locator('.yesno-options input:checked')).toHaveCount(5);
+      await expect.poll(() => page.locator('.yesno-options input').evaluateAll(controls =>
+        controls.length === 10 && controls.every(control => {
+          const label = control.closest('label')!;
+          const a = label.getBoundingClientRect();
+          const b = control.getBoundingClientRect();
+          return getComputedStyle(label).position === 'relative'
+            && (['x', 'y', 'width', 'height'] as const).every(key => Math.abs(a[key] - b[key]) < 0.1);
+        }))).toBe(true);
+      if (width > 768 && height === 320) {
+        await expect(page.locator('.exam-body')).toHaveCSS('overflow-y', 'clip');
+        await no.first().click();
+        for (let i = 0; i < 5; i++) {
+          if (i) await page.keyboard.press('Tab');
+          await expectAnswerReachable(no.nth(i));
+          await expect(no.nth(i)).toBeChecked();
+        }
+        await expect.poll(() => page.locator('.answer-pane').evaluate(e => e.scrollTop)).toBeGreaterThan(0);
+      }
+      for (const name of ['Open calculator', 'Flag for review', 'Chat with Mai']) {
+        const button = page.getByRole('button', { name, exact: true });
+        await expect(button).toBeEnabled();
+        await expect.poll(() => button.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          return [r.left + 2, r.left + r.width / 2, r.right - 2]
+            .every(x => el.contains(document.elementFromPoint(x, r.top + r.height / 2)));
+        })).toBe(true);
+      }
+    }
+    await page.locator('.yesno-options').last().getByText('Yes', { exact: true }).click();
+    await expect(yes.last()).toBeChecked();
+    await mai.click();
+    const dialog = page.getByRole('dialog', { name: 'Chat with Mai' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'CLOSE' }).click();
+    await expect(mai).toBeFocused();
+    await page.getByRole('button', { name: 'Navigator', exact: true }).click();
+    const navigator = page.getByRole('dialog', { name: 'Navigator' });
+    await expect(navigator.locator('tbody tr').first()).toContainText('Complete');
+    await navigator.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(page.locator('.option-row')).toHaveCount(4);
+    await expect.poll(() => page.locator('.exam-body').evaluate(e => e.scrollTop)).toBe(0);
+    await page.getByRole('button', { name: 'Previous', exact: true }).click();
+    await expect(yes.last()).toBeChecked();
+    await expect(no.first()).toBeChecked();
+    await expect.poll(async () => {
+      const saved = await (await request.get(`${root}/${id}`)).json() as Attempt;
+      return { index: saved.currentIndex, values: saved.questions[0].statements!.map(s =>
+        (saved.responses[saved.questionIds.DM[0]] as Record<string, string>)?.[s.id]) };
+    }).toEqual({ index: 0, values: ['No', 'No', 'No', 'No', 'Yes'] });
+    await page.reload();
+    await expect(yes.last()).toBeChecked();
+    for (let i = 0; i < 4; i++) await expect(no.nth(i)).toBeChecked();
+  } finally {
+    expect((await request.delete(`${root}/${id}`)).ok()).toBeTruthy();
+  }
+});
+
+for (const section of ['VR', 'DM', 'QR', 'SJT']) {
+  test(`compact ${section} single-choice keyboard and pointer targets survive live reflow`, async ({ page, request }) => {
+    const root = 'http://127.0.0.1:4173/api/attempts';
+    const created = await request.post(root, {
+      data: { activityType: 'practice', section, questionCount: section === 'DM' || section === 'SJT' ? 5 : 4, mode: 'untimed' },
+    });
+    expect(created.ok()).toBeTruthy();
+    const { id } = await created.json() as Attempt;
+    try {
+      await page.setViewportSize({ width: 568, height: 320 });
+      await page.goto(`/attempt/${id}`);
+      if (section === 'DM') await page.getByRole('button', { name: 'Next', exact: true }).click();
+      const answers = page.locator('.option-row input');
+      await answers.first().click();
+      await page.keyboard.press('ArrowUp');
+      await expect(answers.last()).toBeChecked();
+      for (const [width, height] of [[568, 320], [769, 320], [320, 568], [768, 320], [1280, 720], [1024, 320]]) {
+        await page.setViewportSize({ width, height });
+        await expect(answers.last()).toBeChecked();
+        await expectAnswerReachable(answers.last());
+        await page.keyboard.press('ArrowDown');
+        await expect(answers.first()).toBeChecked();
+        await expectAnswerReachable(answers.first());
+        await page.keyboard.press('ArrowUp');
+        await expect(answers.last()).toBeChecked();
+        await expectAnswerReachable(answers.last());
+      }
+    } finally {
+      expect((await request.delete(`${root}/${id}`)).ok()).toBeTruthy();
+    }
+  });
+}
 
 test('ordinary Practice quit confirmation preserves the in-progress attempt', async ({ page, request }) => {
   const started = await request.post('http://127.0.0.1:4173/api/attempts', {
@@ -550,9 +746,32 @@ test('VR split divider is centred on the retained 60 percent boundary and tracks
     }).toBe(880);
 
     const beforeCancel = await page.locator('.question-divider').boundingBox();
-    await page.mouse.move(beforeCancel!.x + beforeCancel!.width / 2, beforeCancel!.y + 120);
+    const nearEdge = beforeCancel!.x + 1;
+    await page.mouse.move(nearEdge, beforeCancel!.y + 120);
+    await divider.evaluate(node => node.addEventListener('pointerdown', e => {
+      node.setAttribute('data-pointer', String((e as PointerEvent).pointerId));
+    }, { once: true }));
     await page.mouse.down();
-    await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel')));
+    const owner = Number(await divider.getAttribute('data-pointer'));
+    expect(await divider.evaluate((el, id) => el.hasPointerCapture(id), owner)).toBe(true);
+    const centre = () => divider.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return r.x + r.width / 2;
+    });
+    await page.mouse.move(nearEdge, beforeCancel!.y + 170);
+    expect(await centre()).toBe(880);
+    const other = { pointerId: owner + 1, pointerType: 'touch', clientX: 700, button: 0 };
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
+      await divider.dispatchEvent(type, other);
+    }
+    expect(await centre()).toBe(880);
+    expect(await divider.evaluate((el, id) => el.hasPointerCapture(id), owner)).toBe(true);
+    await page.mouse.move(nearEdge + 64, beforeCancel!.y + 170);
+    await expect.poll(centre).toBe(944);
+    await page.mouse.move(nearEdge, beforeCancel!.y + 170);
+    await expect.poll(centre).toBe(880);
+    await page.evaluate(id => window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: id })), owner);
+    expect(await divider.evaluate((el, id) => el.hasPointerCapture(id), owner)).toBe(false);
     await page.mouse.move(720, beforeCancel!.y + 120);
     await expect.poll(async () => {
       const cancelled = await page.locator('.question-divider').boundingBox();
@@ -676,6 +895,18 @@ test('calculator supports native keyboard activation and restores focus without 
     for (const value of ['÷', '0', '=']) await calculator.getByRole('button', { name: value, exact: true }).click();
     await expect(page.locator('.calculator-display')).toHaveText('Error');
     await calculator.getByRole('button', { name: '7', exact: true }).click();
+    await expect(page.locator('.calculator-display')).toHaveText('Error');
+    await expect(calculator.locator('.calculator-error')).toBeVisible();
+    await expect(calculator.locator('.calculator-error')).toHaveText('E');
+    for (const key of ['7', 'c']) {
+      await page.keyboard.press(key);
+      await expect(page.locator('.calculator-display')).toHaveText('Error');
+      await expect(calculator.locator('.calculator-error')).toHaveText('E');
+    }
+    await calculator.getByRole('button', { name: 'CLEAR', exact: true }).click();
+    await expect(page.locator('.calculator-display')).toHaveText('0');
+    await expect(calculator.locator('.calculator-error')).toHaveCount(0);
+    await calculator.getByRole('button', { name: '7', exact: true }).click();
     await expect(page.locator('.calculator-display')).toHaveText('7');
     const close = page.getByRole('button', { name: 'Close calculator' });
     await close.focus();
@@ -756,13 +987,38 @@ test('QR calculator supports six rows, memory, percentages and bounded dragging 
       await expect(display).toHaveText('0');
       expect(await display.evaluate((node) => getComputedStyle(node, '::after').content)).toBe('"."');
       expect(await panel.boundingBox()).toEqual({ x: 600, y: 212, width: 288, height: 500 });
-      expect(await panel.locator('.calculator-screen').boundingBox()).toMatchObject({ y: 278, width: 246, height: 52 });
+      // The reference header, bezel, white inset and live digits are
+      // measured within the 288 by 500 case, separately from screen clamping.
+      expect(await panel.locator('header').boundingBox()).toEqual({ x: 602, y: 214, width: 284, height: 42 });
+      expect(await panel.locator('header > svg').boundingBox()).toMatchObject({ width: 14, height: 18 });
+      expect(await key('Close calculator').locator('svg').boundingBox()).toMatchObject({ width: 18, height: 18 });
+      expect(await panel.locator('.calculator-screen').boundingBox()).toEqual({ x: 623, y: 279, width: 247, height: 53 });
+      await expect(panel.locator('.calculator-screen')).toHaveCSS('border-top-color', 'rgb(73, 73, 73)');
+      await expect(panel.locator('.calculator-screen')).toHaveCSS('background-color', 'rgb(195, 209, 186)');
+      expect(await display.boundingBox()).toEqual({ x: 642, y: 282, width: 224, height: 46 });
+      const digits = display.locator('svg[aria-hidden="true"]');
+      await expect(digits.locator('path')).toHaveCount(1);
+      expect(await digits.boundingBox()).toMatchObject({ width: 15, height: 26 });
       await expect(panel.locator('.calculator-grid button')).toHaveText([
         '+/-', '√', '%', '÷', 'MRC', 'M —', 'M+', 'x',
         '7', '8', '9', '-', '4', '5', '6', '+', '1', '2', '3', '=', 'ON/C', '0', '.',
       ]);
-      expect(await key('√').boundingBox()).toMatchObject({ y: 432, width: 46, height: 31 });
-      expect(await key('=').boundingBox()).toMatchObject({ y: 596, width: 46, height: 72 });
+      const keys = panel.locator('.calculator-grid button');
+      const bounds = await keys.evaluateAll(buttons => buttons.map(button => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+        return { x, y, width, height, hit: button.contains(hit) };
+      }));
+      expect(bounds).toEqual([225, 265, 306, 347, 387, 431].flatMap((row, index) =>
+        [35, 91, 147, 216].slice(0, index === 5 ? 3 : 4).map(column => ({
+          x: column + 600, y: row + 212, width: 46,
+          height: index === 4 && column === 216 ? 76 : 31, hit: true,
+        }))));
+      await expect(key('√')).toHaveCSS('font-size', '14.4px');
+      await expect(key('+')).toHaveCSS('border-top-color', 'rgb(74, 74, 74)');
+      await expect(key('7')).toHaveCSS('color', 'rgb(15, 15, 15)');
+      await expect(key('7')).toHaveCSS('font-size', '17px');
+      await expect(key('7')).toHaveCSS('text-align', 'left');
       await expect(panel).toHaveCSS('background-color', 'rgb(80, 122, 189)');
       await expect(panel.locator('header')).toHaveCSS('background-color', 'rgb(13, 109, 170)');
       await expect(key('+')).toHaveCSS('background-color', 'rgb(222, 31, 42)');
@@ -784,6 +1040,8 @@ test('QR calculator supports six rows, memory, percentages and bounded dragging 
       await enter(['='], '8.4');
       await enter(['CLEAR', '8', '÷', '4', '%'], '200');
       await enter(['CLEAR', '5', '+/-'], '-5');
+      await expect(display.locator('.calculator-sign')).toBeVisible();
+      await expect(digits.locator('path')).toHaveCount(1);
       await enter(['6'], '6');
       await enter(['+/-', '×', '4', '='], '-24');
       await enter(['CLEAR', '5', '÷', '0', '='], 'Error');
@@ -793,6 +1051,8 @@ test('QR calculator supports six rows, memory, percentages and bounded dragging 
       for (const input of ['7', '+', '2', 'Enter']) await page.keyboard.press(input);
       await expect(display).toHaveText('9');
       await enter(['CLEAR', '9', '-', '5', '%'], '8.55');
+      await expect(digits.locator('path')).toHaveCount(3);
+      await expect(digits.locator('rect')).toHaveCount(1);
 
       await page.mouse.move(660, 230);
       await page.mouse.down();
@@ -804,6 +1064,22 @@ test('QR calculator supports six rows, memory, percentages and bounded dragging 
       await expect.poll(() => panel.boundingBox()).toEqual({ x: 24, y: 8, width: 288, height: 464 });
       await expect(display).toHaveText('8.55');
       await expect(key('CLEAR')).toBeInViewport();
+      for (const height of [320, 375, 390, 410, 411]) {
+        await page.setViewportSize({ width: 769, height });
+        await expect.poll(() => panel.evaluate(element => {
+          const panelRect = element.getBoundingClientRect();
+          const controls = element.querySelectorAll('.calculator-grid button, output, header button');
+          return [...controls].filter(control => {
+            const rect = control.getBoundingClientRect();
+            return rect.top >= panelRect.top && rect.bottom <= panelRect.bottom &&
+              control.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+          }).length;
+        })).toBe(25);
+        await expect(display).toHaveText('8.55');
+      }
+      await page.setViewportSize({ width: 769, height: 320 });
+      await enter(['CLEAR', '1', '.', '5', '+', '0', '='], '1.5');
+      expect(await panel.evaluate(element => element.scrollTop)).toBe(0);
       await page.keyboard.press('Escape');
       await expect(panel).toBeHidden();
       await expect(trigger).toBeFocused();
@@ -814,6 +1090,67 @@ test('QR calculator supports six rows, memory, percentages and bounded dragging 
       await expect(display).toHaveText('0');
       await key('Close calculator').click();
       await expect(trigger).toBeFocused();
+    }
+  } finally {
+    expect((await request.post(`${api}/test/reset`)).ok()).toBeTruthy();
+  }
+});
+
+test('QR calculator ignores a second pointer and releases ownership on cancel, resize and blur', async ({ page, request }) => {
+  const api = 'http://127.0.0.1:4173/api';
+  const started = await request.post(`${api}/attempts`, {
+    data: { activityType: 'practice', section: 'QR', questionCount: 4, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const { id } = await started.json() as Attempt;
+  const panel = page.getByRole('dialog', { name: 'Calculator' });
+  const header = panel.locator('header');
+  const capture = (pointer: number) => header.evaluate((el, id) => el.hasPointerCapture(id), pointer);
+  try {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    for (const screen of ['Exam', 'Review']) {
+      if (screen === 'Review') expect((await request.post(`${api}/attempts/${id}/submit`)).ok()).toBeTruthy();
+      await page.setViewportSize({ width: 1280, height: 1250 });
+      await page.goto(screen === 'Exam' ? `/attempt/${id}` : `/review/${id}/1`);
+      await page.getByRole('button', { name: 'Open calculator' }).click();
+      await expect(panel).toBeVisible();
+      await page.keyboard.press('7');
+      expect(await panel.boundingBox()).toEqual({ x: 600, y: 635, width: 288, height: 500 });
+      for (const cancel of ['pointercancel', 'blur', 'resize']) {
+        const initial = (await panel.boundingBox())!;
+        await header.evaluate(el => el.addEventListener('pointerdown', event => {
+          el.setAttribute('data-pointer', String((event as PointerEvent).pointerId));
+        }, { once: true }));
+        await page.mouse.move(initial.x + 60, initial.y + 14);
+        await page.mouse.down();
+        const owner = Number(await header.getAttribute('data-pointer'));
+        expect(await capture(owner)).toBe(true);
+        for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture']) {
+          await header.dispatchEvent(type, { pointerId: owner + 1, pointerType: 'touch', isPrimary: true, clientX: 90, clientY: 150, button: 0 });
+        }
+        expect(await capture(owner)).toBe(true);
+        expect(await panel.boundingBox()).toEqual(initial);
+        await page.mouse.move(initial.x + 28, initial.y - 17);
+        expect(await panel.boundingBox()).toMatchObject({ x: initial.x - 32, y: initial.y - 31 });
+        if (cancel === 'resize') await page.setViewportSize({ width: 568, height: 320 });
+        else if (cancel === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+        else await header.dispatchEvent('pointercancel', { pointerId: owner });
+        await expect.poll(() => capture(owner)).toBe(false);
+        const atRest = await panel.boundingBox();
+        await page.mouse.move(105, 105);
+        await page.mouse.up();
+        expect(await panel.boundingBox()).toEqual(atRest);
+        if (cancel === 'resize') {
+          expect(atRest).toEqual({ x: 272, y: 8, width: 288, height: 304 });
+          const clear = panel.getByRole('button', { name: 'CLEAR' });
+          await clear.scrollIntoViewIfNeeded();
+          await expect(clear).toBeInViewport();
+          await expect(panel.getByRole('button', { name: 'Close calculator' })).toBeInViewport();
+        }
+        await expect(panel.locator('.calculator-display')).toHaveText('7');
+      }
+      await panel.getByRole('button', { name: 'Close calculator' }).click();
+      await expect(panel).toBeHidden();
     }
   } finally {
     expect((await request.post(`${api}/test/reset`)).ok()).toBeTruthy();
@@ -1632,6 +1969,334 @@ test('VR scrolling and responsive reflow remain contained through no-refresh res
   }
 });
 
+// A missing action used to pass the containment checks because they only
+// examined buttons that were already visible. Verify every enabled target.
+async function expectExamFooter(page: Page, firstQuestion: boolean) {
+  const footer = page.locator('.exam-footer');
+  const labels = ['Quit Question Bank', ...(firstQuestion ? [] : ['Previous']), 'Navigator', 'Next'];
+  await expect(footer.getByRole('button')).toHaveCount(labels.length);
+  for (const name of labels) await expect(footer.getByRole('button', { name, exact: true })).toBeEnabled();
+  const targets = await footer.evaluate(element => {
+    const box = element.getBoundingClientRect();
+    let edge = 0;
+    return Array.from(element.querySelectorAll<HTMLButtonElement>('button:enabled')).map(button => {
+      const b = button.getBoundingClientRect();
+      const inside = b.left >= edge && b.right <= innerWidth && b.top >= box.top && b.bottom <= innerHeight
+        && b.height >= 35 && b.width >= 32 && button.scrollWidth <= button.clientWidth + 1;
+      const hit = [b.left + 2, b.left + b.width / 2, b.right - 2]
+        .every(x => button.contains(document.elementFromPoint(x, b.top + b.height / 2)));
+      edge = b.right;
+      return { name: button.innerText.trim(), inside, hit };
+    });
+  });
+  expect(targets).toEqual(labels.map(name => ({ name, inside: true, hit: true })));
+}
+
+test('compact Practice keeps Quit, keyboard return and History resume through live resizing', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const created = await request.post(root, {
+    data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' },
+  });
+  expect(created.ok()).toBeTruthy();
+  const { id, label, questionIds } = await created.json() as Attempt;
+  try {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto(`/attempt/${id}`);
+    await expectExamFooter(page, true);
+    const next = page.getByRole('button', { name: 'Next', exact: true });
+    await next.click();
+    await expect(page.locator('.exam-status')).toContainText('2 of 4');
+    const choice = page.getByRole('radio').first();
+    await choice.check();
+    const flag = page.getByRole('button', { name: 'Flag for review' });
+    await flag.click();
+    const quit = page.getByRole('button', { name: 'Quit Question Bank', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Quit QBank Attempt' });
+    const confirm = dialog.getByRole('button', { name: 'Quit', exact: true });
+    const resume = dialog.getByRole('button', { name: 'Continue attempt' });
+    for (const width of [320, 321, 390, 449, 450, 480, 510, 530, 539, 540, 541, 560, 561, 568, 768]) {
+      await page.setViewportSize({ width, height: width === 568 ? 320 : 700 });
+      await expectExamFooter(page, false);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await quit.press('Enter');
+    await expect(confirm).toBeFocused();
+    await page.setViewportSize({ width: 568, height: 320 });
+    await page.keyboard.press('Shift+Tab');
+    await expect(resume).toBeFocused();
+    await expect(resume).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(quit).toBeFocused();
+    await page.setViewportSize({ width: 320, height: 568 });
+    await quit.click();
+    await resume.click();
+    await expect(quit).toBeFocused();
+    await expect(choice).toBeChecked();
+    await expect(flag).toHaveAttribute('aria-pressed', 'true');
+    await next.click();
+    await next.click();
+    await expect(page.locator('.exam-status')).toContainText('4 of 4');
+    await expectExamFooter(page, false);
+    const previous = page.getByRole('button', { name: 'Previous', exact: true });
+    await previous.click();
+    await previous.click();
+    await expect(page.locator('.exam-status')).toContainText('2 of 4');
+    await quit.click();
+    await confirm.click();
+    await expect(page).toHaveURL('/ucat/qbank/history');
+    const saved = await (await request.get(`${root}/${id}`)).json() as Attempt;
+    expect(saved).toMatchObject({ status: 'active', currentIndex: 1, submittedAt: null, flags: [questionIds.VR[1]] });
+    expect(Object.keys(saved.responses)).toEqual([questionIds.VR[1]]);
+    await page.getByRole('article').filter({ has: page.getByText(label, { exact: true }) })
+      .getByRole('button', { name: 'CONTINUE' }).click();
+    await expect(page).toHaveURL(`/attempt/${id}`);
+    await page.reload();
+    await expect(page.locator('.exam-status')).toContainText('2 of 4');
+    await expect(choice).toBeChecked();
+    await expect(flag).toHaveAttribute('aria-pressed', 'true');
+    await expectExamFooter(page, false);
+  } finally {
+    expect((await request.delete(`${root}/${id}`)).ok()).toBeTruthy();
+  }
+});
+
+for (const [activityType, definitionId] of [['subtest', 'phase1-vr-mock'], ['full', 'phase1-full-rehearsal']]) {
+  test(`compact ${activityType} rehearsal retains all footer targets and closes its navigator safely`, async ({ page, request }) => {
+    const root = 'http://127.0.0.1:4173/api/attempts';
+    const created = await request.post(root, { data: { activityType, definitionId } });
+    expect(created.ok()).toBeTruthy();
+    const { id, questionIds, deadline, label } = await created.json() as Attempt;
+    const history = '/ucat/qbank/history/' + (activityType === 'full' ? 'full-exam' : 'subtest');
+    const submissions: string[] = [];
+    page.on('request', req => {
+      if (req.method() === 'POST' && req.url().includes('/api/attempts')) submissions.push(req.url());
+    });
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    try {
+      await page.goto(`/attempt/${id}`);
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+      const quit = page.getByRole('button', { name: 'Quit Question Bank' });
+      const openNavigator = page.getByRole('button', { name: 'Navigator', exact: true });
+      const navigator = page.getByRole('dialog', { name: 'Question Navigator' });
+      const panel = navigator.locator('.navigator-panel');
+      for (const [width, height] of [[320, 568], [390, 844], [560, 700], [568, 320], [768, 700]]) {
+        await page.setViewportSize({ width, height });
+        await expectExamFooter(page, false);
+        await openNavigator.click();
+        await expect(navigator).toBeVisible();
+        await expect(panel.locator('.navigator-legend span')).toHaveText(['Answered', 'Incomplete', 'Flagged']);
+        await expect(panel.locator('.navigator-tabs button')).toHaveCount(3);
+        await expect(panel.locator('.navigator-grid button')).toHaveCount(questionIds.VR.length);
+        await expect(panel.locator('footer button')).toHaveCount(2);
+        await expect.poll(() => panel.evaluate(element => {
+          const bounds = element.getBoundingClientRect();
+          const grid = element.querySelector('.navigator-grid')!.getBoundingClientRect();
+          return Array.from(element.querySelectorAll('.navigator-legend span, button')).filter(control => {
+            const rect = control.getBoundingClientRect();
+            const region = control.closest('.navigator-grid') ? grid : bounds;
+            return !rect.width || !rect.height || rect.left < region.left - 0.5 || rect.right > region.right + 0.5
+              || rect.top < region.top - 0.5 || rect.bottom > region.bottom + 0.5
+              || !control.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+          }).map(control => control.getAttribute('aria-label') ?? control.textContent);
+        })).toEqual([]);
+        await navigator.getByRole('button', { name: 'CANCEL' }).click();
+        await expect(openNavigator).toBeFocused();
+        await expect(page.locator('.exam-status')).toContainText('2 of');
+      }
+      expect(await (await request.get(`${root}/${id}`)).json()).toMatchObject({ status: 'active', submittedAt: null });
+      await page.setViewportSize({ width: 320, height: 568 });
+      const dialog = page.getByRole('dialog', { name: 'Quit rehearsal?' });
+      const confirm = dialog.getByRole('button', { name: 'Quit', exact: true });
+      const resume = dialog.getByRole('button', { name: 'Continue attempt' });
+      await quit.press('Enter');
+      await expect(navigator).toHaveCount(0);
+      await expect(dialog).toContainText('The timer continues');
+      await expect(confirm).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(quit).toBeFocused();
+      await quit.click();
+      await resume.click();
+      await expect(quit).toBeFocused();
+      const choice = page.getByRole('radio').first();
+      const flag = page.getByRole('button', { name: 'Flag for review' });
+      let writes = 0;
+      await page.route(`**/api/attempts/${id}`, async route => {
+        const req = route.request();
+        if (req.method() === 'PATCH') {
+          writes++;
+          if (req.postDataJSON().response) await pending;
+        }
+        await route.continue();
+      });
+      await choice.check();
+      await flag.click();
+      await quit.click();
+      await confirm.click();
+      await expect(confirm).toBeDisabled();
+      await expect(resume).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeVisible();
+      await expect.poll(() => writes).toBe(1);
+      await expect(page).toHaveURL(`/attempt/${id}`);
+      release();
+      await expect(page).toHaveURL(history);
+      expect(writes).toBe(3);
+      const saved = await (await request.get(`${root}/${id}`)).json() as Attempt;
+      expect(saved).toMatchObject({
+        status: 'active', submittedAt: null, currentSection: 0, currentIndex: 1,
+        deadline, lockedSections: [], flags: [questionIds.VR[1]],
+      });
+      expect(Object.keys(saved.responses)).toEqual([questionIds.VR[1]]);
+      expect(saved.score).toBeUndefined();
+      const row = page.getByRole('article').filter({ has: page.getByText(label, { exact: true }) });
+      await row.getByRole('button', { name: 'CONTINUE' }).click();
+      await expect(page).toHaveURL(`/attempt/${id}`);
+      await page.reload();
+      await expect(page.locator('.exam-status')).toContainText('2 of');
+      await expect(choice).toBeChecked();
+      await expect(flag).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByRole('timer')).toContainText('Time remaining');
+      expect(await (await request.get(`${root}/${id}`)).json()).toMatchObject({ status: 'active', deadline });
+      expect(submissions).toEqual([]);
+    } finally {
+      release();
+      expect((await request.delete(`${root}/${id}`)).ok()).toBeTruthy();
+    }
+  });
+}
+
+test('a delayed rehearsal exit cannot navigate away from a newer route', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const created = await request.post(root, { data: { activityType: 'subtest', definitionId: 'phase1-vr-mock' } });
+  expect(created.ok()).toBeTruthy();
+  const { id, deadline } = await created.json() as Attempt;
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await page.goto(`/attempt/${id}`);
+    await page.getByRole('button', { name: 'Quit Question Bank' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Quit rehearsal?' });
+    await expect(dialog).toBeVisible();
+    await page.route(`**/api/attempts/${id}`, async route => {
+      if (route.request().method() === 'PATCH') await pending;
+      await route.continue();
+    });
+    const write = page.waitForRequest(req => req.method() === 'PATCH' && req.url().endsWith('/api/attempts/' + id));
+    await dialog.getByRole('button', { name: 'Quit', exact: true }).click();
+    await write;
+    await page.evaluate(() => {
+      history.pushState({}, '', '/ucat/qbank/practice/subtest');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await expect(page.getByRole('heading', { name: 'Subtest', exact: true })).toBeVisible();
+    const finished = page.waitForResponse(res => res.url().endsWith('/api/attempts/' + id) && res.request().method() === 'PATCH');
+    release();
+    expect((await finished).ok()).toBeTruthy();
+    expect(await (await request.get(`${root}/${id}`)).json()).toMatchObject({ status: 'active', deadline });
+    await expect(page).toHaveURL('/ucat/qbank/practice/subtest');
+  } finally {
+    release();
+    expect((await request.delete(`${root}/${id}`)).ok()).toBeTruthy();
+  }
+});
+
+test('an expired full rehearsal cannot carry an open Quit confirmation into the next section', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api';
+  const created = await request.post(root + '/attempts', { data: { activityType: 'full', definitionId: 'phase1-full-rehearsal' } });
+  expect(created.ok()).toBeTruthy();
+  const { id, deadline } = await created.json() as Attempt;
+  try {
+    await page.goto(`/attempt/${id}`);
+    await page.getByRole('button', { name: 'Quit Question Bank' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Quit rehearsal?' });
+    await expect(dialog).toBeVisible();
+    expect((await request.post(`${root}/test/expire/${id}`)).ok()).toBeTruthy();
+    await dialog.getByRole('button', { name: 'Quit', exact: true }).evaluate((button: HTMLButtonElement, end) => {
+      const previous = Date.now;
+      try {
+        Date.now = () => end;
+        button.click();
+        window.dispatchEvent(new Event('pageshow'));
+      } finally { Date.now = previous; }
+    }, deadline!);
+    await expect(page.getByRole('button', { name: 'START NEXT SECTION' })).toBeFocused();
+    await page.getByRole('button', { name: 'START NEXT SECTION' }).click();
+    await expect(page.locator('.question-layout.question-dm')).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    expect(await (await request.get(`${root}/attempts/${id}`)).json()).toMatchObject({
+      status: 'active', currentSection: 1, lockedSections: ['VR'], submittedAt: null,
+    });
+  } finally {
+    expect((await request.delete(`${root}/attempts/${id}`)).ok()).toBeTruthy();
+  }
+});
+
+for (const mode of ['subtest', 'full', 'advanced'] as const) {
+  test(`expired rehearsal recovers a lost acknowledgement without replaying writes — ${mode}`, async ({ page, request }) => {
+    const root = 'http://127.0.0.1:4173/api';
+    const data = mode === 'subtest' ? { activityType: 'subtest', definitionId: 'phase1-vr-mock' }
+      : { activityType: 'full', definitionId: 'phase1-full-rehearsal' };
+    const created = await request.post(root + '/attempts', { data });
+    expect(created.ok()).toBeTruthy();
+    const { id, deadline } = await created.json() as Attempt;
+    const url = root + '/attempts/' + id;
+    let reads = 0;
+    let writes = 0;
+    try {
+      await page.goto('/attempt/' + id);
+      await page.getByRole('button', { name: 'Navigator', exact: true }).click();
+      await expect(page.getByRole('dialog', { name: 'Question Navigator' })).toBeVisible();
+      expect((await request.post(root + '/test/expire/' + id)).ok()).toBeTruthy();
+      await page.route(url + '**', async route => {
+        const req = route.request();
+        if (req.method() !== 'GET') writes++;
+        else if (req.url() === url && ++reads === 1) {
+          expect((await route.fetch()).ok()).toBeTruthy();
+          return route.fulfill({ status: 503, json: { error: 'Confirmation was interrupted' } });
+        }
+        return route.continue();
+      });
+      await page.evaluate(end => {
+        const previous = Date.now;
+        try {
+          Date.now = () => end;
+          window.dispatchEvent(new Event('pageshow'));
+        } finally { Date.now = previous; }
+      }, deadline!);
+      await expect(page.getByRole('dialog')).toHaveCount(1);
+      const expired = page.getByRole('dialog', { name: 'Time Expired' });
+      await expect(expired.getByRole('alert')).toHaveText('Confirmation was interrupted');
+      const retry = expired.getByRole('button', { name: 'Try again' });
+      await expect(retry).toBeFocused();
+      await page.setViewportSize({ width: 390, height: 844 });
+      for (const key of ['Escape', 'Tab', 'Shift+Tab']) {
+        await page.keyboard.press(key);
+        await expect(retry).toBeFocused();
+      }
+      expect(reads).toBe(1);
+      if (mode === 'advanced') {
+        expect((await request.post(url + '/section/begin')).ok()).toBeTruthy();
+        expect((await request.patch(url, { data: { currentIndex: 1 } })).ok()).toBeTruthy();
+      }
+      await page.keyboard.press('Enter');
+      if (mode === 'subtest') await expect(page).toHaveURL('/results/' + id);
+      else if (mode === 'full') await expect(page.getByRole('button', { name: 'START NEXT SECTION' })).toBeFocused();
+      else {
+        await expect(page.locator('.question-layout.question-dm')).toBeVisible();
+        await expect(page.locator('.exam-status')).toContainText('2 of');
+        expect(await (await request.get(url)).json()).toMatchObject({ currentSection: 1, currentIndex: 1, status: 'active' });
+      }
+      await expect(expired).toHaveCount(0);
+      expect(writes).toBe(0);
+    } finally {
+      await page.unroute(url + '**');
+      await request.delete(url);
+    }
+  });
+}
+
 test('active question chrome and overlays stay usable through canonical no-refresh resizing', async ({ page, request }) => {
   const started = await request.post('http://127.0.0.1:4173/api/attempts', {
     data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'untimed' },
@@ -1695,7 +2360,8 @@ test('active question chrome and overlays stay usable through canonical no-refre
       expect(Math.round(geometry.body.bottom)).toBe(viewport.height - 35);
       expect(Math.round(geometry.footer.top)).toBe(viewport.height - 35);
       expect(Math.round(geometry.footer.bottom)).toBe(viewport.height);
-      expect(geometry.visibleFooterControls.length).toBeGreaterThanOrEqual(2);
+      expect(geometry.visibleFooterControls.length).toBe(3);
+      await expectExamFooter(page, true);
       for (const control of geometry.visibleFooterControls) {
         expect(control.left).toBeGreaterThanOrEqual(-0.5);
         expect(control.right).toBeLessThanOrEqual(viewport.width + 0.5);

@@ -36,14 +36,15 @@ h2 { font-size: 20px; line-height: 1.3; font-weight: 600; }
 .brand-lockup.is-compact .brand-mark { opacity: 1; transform: translateX(0); }
 
 .app-shell { --side: 256px; display: grid; grid-template: 56px 1fr / var(--side) 1fr; min-height: 100vh; background: #e5e5e5; transition: grid-template-columns .2s cubic-bezier(.4,0,.2,1); }
-.app-shell.sidebar-collapsed { --side: 48px; }
+/* Opening a phone drawer shows all labels without changing the desktop grid. */
+.app-shell[data-desktop-compact="true"] { --side: 48px; }
 .topbar { grid-column: 1 / -1; grid-row: 1; background: #fff; height: 56px; display: flex; align-items: center; border-bottom: 1px solid #e5e7eb; position: sticky; top: 0; z-index: 50; }
 .topbar-brand { width: var(--side); height: 56px; display: flex; align-items: center; padding: 0 12px; transition: width .2s cubic-bezier(.4,0,.2,1); overflow: hidden; }
 .sidebar-collapsed .topbar-brand { padding-inline: 11px; }
 .collapse-button { position: absolute; left: calc(var(--side) - 8px); top: 20px; width: 16px; height: 16px; border: 1px solid #202020; background: #fff; border-radius: 50%; padding: 0; display: grid; place-items: center; z-index: 4; cursor: pointer; transition: left .2s cubic-bezier(.4,0,.2,1); }
 .collapse-button svg { transition: transform .2s cubic-bezier(.4,0,.2,1); }
 .sidebar-collapsed .collapse-button svg { transform: rotate(180deg); }
-.topbar-actions { margin-left: auto; padding-right: 24px; display: flex; align-items: center; gap: 22px; }
+.topbar-actions { margin-left: auto; padding-right: 24px; display: flex; align-items: center; gap: 16px; }
 .red-icon { color: var(--red); }
 .local-avatar { width: 32px; height: 32px; flex: 0 0 32px; border: 3px solid #f2f2f2; border-radius: 50%; background: #f8f8f8; color: #252525; display: grid; place-items: center; overflow: hidden; }
 .local-avatar svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; }
@@ -483,13 +484,16 @@ a.nav-static.active { color: var(--red); }
 /* Review */
 .review-screen { min-height: 100vh; background: #e5e5e5; padding: 88px 32px 32px 80px; }
 .review-topbar { height: 56px; position: fixed; z-index: 60; top: 0; left: 0; right: 0; background: #fff; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; }
+.review-topbar.topbar { position: fixed; padding: 0; }
+.review-topbar .topbar-brand { display: none; }
+.review-topbar .review-session-mark { margin-left: 11px; }
+.review-topbar .review-session-chevron { transform: rotate(180deg); }
+.topbar-actions > button[disabled]:last-child { gap: 8px; margin-left: 12px; min-height: 36px; }
+.topbar-actions > button[disabled]:last-child .local-user { margin-left: 0; text-align: left; }
 .review-session-mark { display: flex; align-items: center; gap: 5px; }
 .review-session-mark > span { width: 24px; height: 24px; border: 1.5px solid #111; border-radius: 50%; display: grid; place-items: center; position: relative; }
 .review-session-mark > span i { position: absolute; left: -2px; bottom: -2px; width: 5px; height: 5px; border-radius: 50%; background: var(--red); }
 .review-session-mark > svg { width: 16px; height: 16px; border: 1px solid #111; border-radius: 50%; padding: 2px; }
-.review-top-actions { display: flex; align-items: center; gap: 22px; }
-.review-top-actions > div { display: flex; flex-direction: column; line-height: 18px; }
-.review-top-actions small { color: #999; }
 .review-icon-rail { width: 48px; position: fixed; left: 0; top: 56px; bottom: 0; background: #fff; display: flex; flex-direction: column; align-items: center; }
 .review-icon-rail svg { width: 17px; }
 .review-icon-rail .active { color: var(--red); }
@@ -591,7 +595,9 @@ a.nav-static.active { color: var(--red); }
 .review-prompt-only { min-height: 300px; display: grid; place-content: center; color: #777; text-align: center; }
 
 @media (max-width: 768px) {
-  .app-shell { --side: 64px; display: block; padding-top: 56px; }
+  /* Preserve the desktop grid value while the phone uses block layout.
+     Animating from a fictitious rail moves links under an incoming click. */
+  .app-shell { display: block; padding-top: 56px; }
   .topbar { position: fixed; left: 0; right: 0; }
   .topbar .topbar-brand { width: 26px; padding: 0; margin-left: 4px; transition: none; }
   .topbar-brand .brand-lockup { flex: 0 0 26px; width: 26px; }
@@ -599,7 +605,14 @@ a.nav-static.active { color: var(--red); }
   .topbar-brand .brand-mark { opacity: 1; transform: none; }
   .collapse-button, .sidebar { display: none; }
   .local-user { display: none; }
-  .topbar-actions { gap: 14px; padding-right: 12px; }
+  .topbar-actions { gap: 16px; padding-right: 16px; }
+  .topbar-actions > button[disabled]:last-child { margin: 0; gap: 0; min-height: 32px; }
+  .topbar-actions > button[disabled]:last-child > svg { width: 8px; }
+  .review-topbar .topbar-brand { display: flex; height: 24px; }
+  .review-topbar .review-session-mark { display: none; }
+  .review-screen > .mobile-qbank-menu { z-index: 79; }
+  .review-screen > .review-topbar { z-index: 80; }
+  .review-screen > .mobile-menu-backdrop { z-index: 78; }
   .mobile-menu-button { order: -1; display: grid; place-items: center; width: 32px; height: 44px; padding: 0; border: 0; background: #fff; margin-left: 9px; cursor: pointer; }
   .mobile-menu-backdrop { position: fixed; inset: 56px 0 0 min(256px, 100vw); z-index: 48; background: rgb(32 32 32 / 40%); }
   .mobile-qbank-menu {

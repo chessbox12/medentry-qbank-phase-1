@@ -286,6 +286,22 @@ test('API records a lazily observed timed expiry at its deadline', async ({ requ
   expect(expired.updatedAt).toBe(expired.submittedAt);
 });
 
+test('Practice holds a quit set across a deadline and still denies late answers', async ({ request }) => {
+  const data = { activityType: 'practice', section: 'VR', mode: 'timed', questionCount: 1 };
+  const a = await (await request.post(`${api}/attempts`, { data })).json();
+  expect((await request.post(`${api}/test/expire/${a.id}`)).ok()).toBeTruthy();
+  const quit = { reserveQuestions: true, currentIndex: 0 };
+  const questionId = a.questionIds.VR[0];
+  const saveUrl = `${api}/attempts/${a.id}`;
+  expect((await request.patch(saveUrl, { data: { ...quit, response: { questionId, value: 'A' } } })).status()).toBe(400);
+  const held = await request.patch(saveUrl, { data: quit });
+  expect(held.ok()).toBeTruthy();
+  expect(await held.json()).toMatchObject({ status: 'active', responses: {}, flags: [], mode: 'timed' });
+  const next = await (await request.post(`${api}/attempts`, { data })).json();
+  expect(next.questionIds.VR).toHaveLength(1);
+  expect(next.questionIds.VR).not.toContain(questionId);
+});
+
 test('expired timed Practice waits for an explicit switch or grading decision', async ({ request }) => {
   const created = await request.post(`${api}/attempts`, {
     data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'timed' },
@@ -386,6 +402,67 @@ test('expired timed Practice accepts an in-flight mutation but rejects mutations
   const submitted = await request.post(`${api}/attempts/${active.id}/submit`);
   expect(submitted.ok()).toBeTruthy();
   expect(await submitted.json()).toMatchObject({ status: 'submitted' });
+});
+
+test('API holds the exact unfinished Practice IDs on explicit Quit only and releases on clear', async ({ request }) => {
+  const data = { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' };
+  const start = () => request.post(`${api}/attempts`, { data });
+  const state = async () => (await request.get(`${api}/bootstrap`)).json();
+  const first = await (await start()).json();
+  const save = (reserveQuestions: boolean, currentIndex: number) =>
+    request.patch(`${api}/attempts/${first.id}`, { data: { currentIndex, reserveQuestions } });
+  expect((await save(true, 99)).status()).toBe(400);
+  expect((await state()).practiceAvailability?.VR).toBeUndefined();
+  expect((await save(true, 1)).ok()).toBeTruthy();
+  const current = await state();
+  expect(current.practiceAvailability.VR.count).toBe(4);
+  expect(current.fixtureCounts.VR).toBe(8);
+  const second = await (await start()).json();
+  expect(new Set([...first.questionIds.VR, ...second.questionIds.VR]).size).toBe(8);
+  expect((await request.patch(`${api}/attempts/${second.id}`, { data: { currentIndex: 0, reserveQuestions: true } })).ok()).toBeTruthy();
+  expect((await state()).practiceAvailability.VR.count).toBe(0);
+  expect((await start()).status()).toBe(400);
+  expect((await request.delete(`${api}/attempts/${first.id}`)).ok()).toBeTruthy();
+  expect((await (await start()).json()).questionIds.VR).toEqual(first.questionIds.VR);
+});
+
+test('Practice retry counts deduplicate missed questions from the current bank without exposing review data', async ({ request }) => {
+  const data = { activityType: 'practice', mode: 'untimed', section: 'DM', questionCount: 1 };
+  for (let i = 0; i < 2; i++) {
+    const attempt = await (await request.post(`${api}/attempts`, { data })).json();
+    expect((await request.post(`${api}/attempts/${attempt.id}/submit`)).ok()).toBeTruthy();
+  }
+  const state = await (await request.get(`${api}/bootstrap`)).json();
+  expect(state.retryAvailability.DM.count).toBe(1);
+  expect(Object.values(state.retryAvailability.DM.categoryCounts)).toEqual([1]);
+  expect(state.retryAvailability.VR.count).toBe(0);
+  for (const a of state.attempts) {
+    expect(a).not.toHaveProperty('review');
+    expect(a).not.toHaveProperty('questions');
+  }
+});
+
+test('API rechecks the selected bank before starting with reused IDs', async ({ request }) => {
+  const input = { activityType: 'practice', section: 'VR', retryQuestionIds: ['fx-vr-01'] };
+  const refused = await request.post(`${api}/attempts`, { data: { ...input, expectedBankVersion: 'retired' } });
+  expect(refused.status()).toBe(400);
+  expect((await refused.json()).error).toMatch(/bank has changed/i);
+  const data = await (await request.get(`${api}/bootstrap`)).json();
+  expect(data.attempts).toHaveLength(0);
+  const started = await request.post(`${api}/attempts`, { data: { ...input, expectedBankVersion: data.bankVersion } });
+  expect(started.status()).toBe(201);
+  expect((await started.json()).questionIds.VR).toEqual(input.retryQuestionIds);
+});
+
+test('API rejects mixed-bank retry IDs before creating an attempt', async ({ request }) => {
+  for (const foreign of ['fx-qr-01', 'retired-synthetic']) {
+    const response = await request.post(`${api}/attempts`, {
+      data: { activityType: 'practice', section: 'DM', retryQuestionIds: ['fx-dm-01', foreign] },
+    });
+    expect(response.status()).toBe(400);
+    expect((await response.json()).error).toMatch(/no longer available/i);
+  }
+  expect((await (await request.get(`${api}/bootstrap`)).json()).attempts).toHaveLength(0);
 });
 
 test('API deduplicates retry question IDs without changing their order', async ({ request }) => {

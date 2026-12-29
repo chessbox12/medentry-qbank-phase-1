@@ -5,6 +5,7 @@ import { api } from '../api';
 import { ClearAttemptDialog } from '../components/ClearAttemptDialog';
 import { EmptyState, SectionIcon, Shell, activityNames, sectionNames } from '../components/Shell';
 import { useAppState } from '../context';
+import { canPracticeAgain } from '../practiceContinuation';
 import { hasValidScore } from '../scoreIntegrity';
 import { historyCategoryId, historySearch, sectionForHistory } from '../../server/history';
 import type { ActivityType, Attempt, Bootstrap, Section } from '../types';
@@ -252,6 +253,14 @@ export function History() {
   if (!data) return <Shell><div className="page-card history-page"><h1>History</h1><HistoryBootstrapBoundary loading={loading} error={error} onRetry={() => { void refresh().catch(() => undefined); }} /></div></Shell>;
 
   return <Shell><div className="page-card history-page"><h1>History</h1>{!removeId && actionError && <p className="error-text" role="alert">{actionError}</p>}
+    {data.pendingExpiry && <p role="alert" className="error-text">
+      This browser could not save a mock that ran out of time. You can still review your results.
+      {' '}Free up storage, then <button className="text-button" onClick={() => { void refresh().catch(() => undefined); }}>try saving again</button>.
+    </p>}
+    {!!data.unreadableAttempts && <p role="status" className="error-text">
+      {data.unreadableAttempts === 1 ? 'One saved entry could' : data.unreadableAttempts + ' saved entries could'} not be read.
+      {' '}The original entries are still stored in this browser.
+    </p>}
     {view === 'questions' && failedAttempts > 0 && <div role="alert" className="error-text">
       Could not load questions from {failedAttempts} {failedAttempts === 1 ? 'attempt' : 'attempts'}.{' '}
       <button className="text-button" onClick={() => setQuestionReload((value) => value + 1)}>TRY AGAIN</button>
@@ -264,8 +273,11 @@ export function History() {
         const restartRequired = attempt.status !== 'submitted' && Boolean(data && attempt.bankVersion !== data.bankVersion);
         const score = attempt.score;
         const validScore = hasValidScore(score, attempt);
-        const practiceRetryable = attempt.activityType !== 'practice' || Boolean(validScore && score.incorrect + score.partial + score.unanswered > 0);
-        return <article className="history-row" key={attempt.id}><span className="section-bubble pink"><SectionIcon section={displaySection} size={22} /></span><div className="history-copy"><strong>{attempt.label}</strong><span>{count} Questions{attempt.submittedAt ? ` / ${formatHistoryTimestamp(attempt.submittedAt)}` : attempt.status === 'submitted' ? ' / Submission date unavailable' : ''}</span>{restartRequired && <span className="stale-attempt-note" role="status">Question bank updated · restart required</span>}</div><div className="history-actions">{attempt.status !== 'submitted' ? restartRequired ? <><button className="text-button" disabled={busy} onClick={() => restart(attempt)}>CLEAR &amp; RESTART</button><button className="icon-button" disabled={busy} aria-label={`Delete ${attempt.label}`} onClick={(event) => openRemove(event.currentTarget, attempt.id)}><Trash2 size={16} /></button></> : <><button className="text-button" disabled={busy} onClick={() => navigate(`/attempt/${attempt.id}`)}>CONTINUE</button><button className="icon-button" disabled={busy} aria-label={`Delete ${attempt.label}`} onClick={(event) => openRemove(event.currentTarget, attempt.id)}><Trash2 size={16} /></button></> : <><span className="history-score">{validScore ? `${score.earned}/${score.possible}` : 'Score unavailable'}</span><button className="text-button green" disabled={busy} onClick={() => navigate(`/results/${attempt.id}`)}>REVIEW</button>{attempt.activityType !== 'full' && practiceRetryable && <button className="text-button" disabled={busy} onClick={() => retry(attempt)}>RETRY</button>}</>}</div></article>;
+        const retryCandidate = attempt.activityType === 'practice' && attempt.status === 'submitted'
+          && validScore && score.incorrect + score.partial + score.unanswered > 0;
+        const retryUnavailable = retryCandidate && !canPracticeAgain(attempt, error ? null : data);
+        const canRetry = attempt.activityType === 'subtest' || (retryCandidate && !retryUnavailable);
+        return <article className="history-row" key={attempt.id}><span className="section-bubble pink"><SectionIcon section={displaySection} size={22} /></span><div className="history-copy"><strong>{attempt.label}</strong><span>{count} Questions{attempt.submittedAt ? ` / ${formatHistoryTimestamp(attempt.submittedAt)}` : attempt.status === 'submitted' ? ' / Submission date unavailable' : ''}</span>{restartRequired && <span className="stale-attempt-note" role="status">Question bank updated · restart required</span>}{retryUnavailable && <span className="stale-attempt-note" role="status">Retry is unavailable for this saved attempt.</span>}</div><div className="history-actions">{attempt.status !== 'submitted' ? restartRequired ? <><button className="text-button" disabled={busy} onClick={() => restart(attempt)}>CLEAR &amp; RESTART</button><button className="icon-button" disabled={busy} aria-label={`Delete ${attempt.label}`} onClick={(event) => openRemove(event.currentTarget, attempt.id)}><Trash2 size={16} /></button></> : <><button className="text-button" disabled={busy} onClick={() => navigate(`/attempt/${attempt.id}`)}>CONTINUE</button><button className="icon-button" disabled={busy} aria-label={`Delete ${attempt.label}`} onClick={(event) => openRemove(event.currentTarget, attempt.id)}><Trash2 size={16} /></button></> : <><span className="history-score">{validScore ? `${score.earned}/${score.possible}` : 'Score unavailable'}</span><button className="text-button green" disabled={busy} onClick={() => navigate(`/results/${attempt.id}`)}>REVIEW</button>{canRetry && <button className="text-button" disabled={busy} onClick={() => retry(attempt)}>RETRY</button>}</>}</div></article>;
       })}</div> : <EmptyState title="No matching attempts" detail="No attempts match the selected filters." />}
     </section><aside className="history-filter"><h3>Filter</h3><label>Subtest<select value={section} onChange={(event) => { updateFilters(event.target.value as Section | '', '', status); }}><option value="">Select</option>{(['VR', 'DM', 'QR', 'SJT'] as Section[]).map((value) => <option key={value} value={value}>{sectionNames[value]}</option>)}</select></label>
       {categories.size > 0 && <label>Category<select value={category} onChange={(event) => updateFilters(section, event.target.value, status)}>

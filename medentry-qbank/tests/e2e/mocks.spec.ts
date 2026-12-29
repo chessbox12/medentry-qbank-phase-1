@@ -1621,6 +1621,31 @@ test('Launch next mock never silently deletes an unfinished stale rehearsal', as
   await request.delete(`${apiRoot}/attempts/${replacement}`);
 });
 
+for (const change of ['new bank version', 'empty section'] as const) {
+  test(`History keeps Practice review but withdraws Retry (${change})`, async ({ page, request }) => {
+    const saved = await submitAttempt(request, { activityType: 'practice', section: 'VR', questionCount: 1, mode: 'untimed' });
+    await page.goto('/ucat/qbank/history');
+    const row = page.locator('.history-row', { hasText: saved.label });
+    const retry = row.getByRole('button', { name: 'RETRY', exact: true });
+    await expect(retry).toBeEnabled();
+    const score = await row.locator('.history-score').innerText();
+
+    await page.route('**/api/bootstrap', async route => {
+      const response = await route.fetch();
+      const data = await response.json() as Bootstrap;
+      if (change === 'new bank version') data.bankVersion += '-future-test';
+      else data.fixtureCounts.VR = 0;
+      await route.fulfill({ response, json: data });
+    });
+    await page.reload();
+    await expect(row.getByRole('status')).toHaveText('Retry is unavailable for this saved attempt.');
+    await expect(retry).toHaveCount(0);
+    await expect(row.locator('.history-score')).toHaveText(score);
+    await row.getByRole('button', { name: 'REVIEW', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/results/${saved.id}$`));
+  });
+}
+
 test('stale rehearsal attempts restart safely while completed results remain reviewable and retryable', async ({ page, request }) => {
   const submitted = await submitAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
   const stale = await startAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });

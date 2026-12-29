@@ -3,6 +3,77 @@ import { expect, test, type Page } from '@playwright/test';
 const basePath = '/medentry-qbank-phase-1';
 const attemptsKey = 'medentry-qbank-phase1-attempts';
 
+test('an interrupted History download leaves a working reload action', async ({ page }) => {
+  const asset = '**/assets/History-*.js';
+  await page.route(asset, route => route.abort('failed'));
+  await page.goto(basePath + '/ucat/qbank/history');
+  await expect(page.getByRole('alert')).toContainText('Could not open History');
+  await page.unroute(asset);
+  await page.getByRole('button', { name: 'Reload', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'History', exact: true })).toBeVisible();
+});
+
+test('a full store leaves rehearsal results readable and retries at the original deadline', async ({ page }) => {
+  await page.addInitScript(key => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key && sessionStorage.getItem('full')) throw new DOMException('Full', 'QuotaExceededError');
+      original.call(this, name, value);
+    };
+  }, attemptsKey);
+  const mocks = basePath + '/ucat/qbank/subtest-mocks/1';
+  await page.goto(mocks);
+  const row = page.locator('.mock-row.rehearsal');
+  await row.getByRole('button', { name: 'ATTEMPT', exact: true }).click();
+  await expect(page).toHaveURL(/\/attempt\//);
+  const deadline = await page.evaluate(key => {
+    const attempts = JSON.parse(localStorage.getItem(key)!);
+    const end = Date.now() - 1000;
+    attempts[0].deadline = end;
+    attempts[0].activeStartedAt = end - 30000;
+    localStorage.setItem(key, JSON.stringify(attempts));
+    sessionStorage.setItem('full', '1');
+    return end;
+  }, attemptsKey);
+  await page.goto(mocks);
+  await expect(page.getByRole('alert')).toContainText('could not save a mock');
+  await row.getByRole('button', { name: 'REVIEW', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Attempt Details' })).toBeVisible();
+  await page.goto(basePath + '/ucat/qbank/history/subtest');
+  const retry = page.getByRole('button', { name: 'try saving again' });
+  await expect(retry).toBeVisible();
+  await page.evaluate(() => sessionStorage.removeItem('full'));
+  await retry.click();
+  await expect(page.getByText(/could not save a mock/)).toHaveCount(0);
+  const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!)[0], attemptsKey);
+  expect(saved).toMatchObject({ status: 'submitted', submittedAt: new Date(deadline).toISOString(), elapsedSeconds: 30 });
+});
+
+test('Home links preserve the static directory on navigation, reload and direct entry', async ({ page }) => {
+  const homePath = basePath + '/';
+  const practicePath = basePath + '/ucat/qbank/practice/subtest';
+  await page.goto(practicePath);
+  const home = page.getByRole('link', { name: 'Home', exact: true });
+  await expect(home).toHaveAttribute('href', homePath);
+  await home.press('Enter');
+  await expect(page).toHaveURL(homePath);
+  await expect(home).toHaveAttribute('aria-current', 'page');
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+  const practice = page.getByRole('link', { name: 'OPEN PRACTICE', exact: true });
+  await expect(practice).toHaveAttribute('href', practicePath);
+  await practice.click();
+  await expect(page).toHaveURL(practicePath);
+  await expect(page.getByRole('heading', { name: 'Practice', exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(homePath);
+  const direct = await page.context().newPage();
+  const response = await direct.goto(homePath);
+  expect(response?.ok()).toBe(true);
+  await expect(direct.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+  await direct.close();
+});
+
 async function startTimedVrPractice(page: Page) {
   await page.goto(`${basePath}/ucat/qbank/practice/subtest`);
   await page.getByRole('button', { name: /Verbal Reasoning/ }).click();
@@ -81,6 +152,59 @@ test('GitHub Pages build completes and persists the Phase 1 Practice workflow', 
   await expect(page.getByText('Which statement is supported by the passage?')).toBeVisible();
   await page.reload();
   await expect(page.getByText('Which statement is supported by the passage?')).toBeVisible();
+});
+
+test('Home progress leads to each saved question from History and grouped Results', async ({ page }) => {
+  await startTimedVrPractice(page);
+  await page.getByRole('button', { name: /Navigator/i }).click();
+  await page.getByRole('dialog', { name: 'Navigator' }).getByRole('button', { name: 'Question 4', exact: true }).click();
+  await page.getByRole('button', { name: /Next/i }).click();
+  await page.getByRole('button', { name: 'End Review' }).click();
+  await page.getByRole('dialog', { name: 'End Review' }).getByRole('button', { name: 'Yes', exact: true }).click();
+  await expect(page.locator('.timing-chart a')).toHaveCount(4);
+  const results = page.url();
+  const id = results.split('/').at(-1);
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await page.getByRole('tab', { name: 'VR', exact: true }).click();
+  const panel = page.getByRole('tabpanel', { name: 'VR' });
+  await expect(panel).toContainText('1 attempt completed');
+  await panel.getByRole('link', { name: /Practice/ }).click();
+  await expect(page).toHaveURL(basePath + '/ucat/qbank/history?subtest=1&attemptState=complete');
+  await page.setViewportSize({ width: 769, height: 440 });
+  const review = page.getByRole('button', { name: 'REVIEW', exact: true });
+  await review.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  await review.press('Enter');
+  await expect(page).toHaveURL(results);
+  await expect(page.getByRole('heading', { name: 'Attempt Details' })).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  await expect(page.getByRole('button', { name: 'GROUP BY UNIT' })).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goBack();
+  await expect(page).toHaveURL(basePath + '/ucat/qbank/history?subtest=1&attemptState=complete');
+  await page.getByRole('button', { name: 'REVIEW', exact: true }).click();
+  await expect(page).toHaveURL(results);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+
+  for (const grouped of [false, true]) {
+    if (grouped) await page.getByRole('button', { name: 'GROUP BY UNIT' }).click();
+    const links = page.locator(grouped ? '.unit-questions a' : '.timing-chart a');
+    await expect(links).toHaveCount(4);
+    for (const number of [3, 1, 4, 2]) {
+      await page.setViewportSize(number % 2 ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+      const link = links.filter({ hasText: new RegExp('^' + number + '$') });
+      const path = basePath + '/review/' + id + '/' + number;
+      await expect(link).toHaveAttribute('href', path);
+      if (grouped) await link.press('Enter');
+      else await link.locator(number < 3 ? 'small' : 'span').click();
+      await expect(page).toHaveURL(path);
+      await expect(page.locator('.review-questionbar strong')).toHaveText('Question ' + number);
+      await expect(page.locator('.review-pagination [aria-current="page"]')).toHaveText(String(number));
+      await page.goBack();
+      await expect(page).toHaveURL(results);
+      await expect(page.getByRole('button', { name: 'GROUP BY UNIT' })).toHaveAttribute('aria-pressed', String(grouped));
+    }
+  }
 });
 
 test('static preview rejects stale-bank attempt updates and direct deep links', async ({ page }) => {

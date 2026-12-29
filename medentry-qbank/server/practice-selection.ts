@@ -1,6 +1,125 @@
-import type { PublicQuestion } from '../src/types.js';
+import type { Attempt, PublicQuestion, ReviewQuestion, Section } from '../src/types.js';
+import { responseScore } from './fixtures.js';
+import { isValidQuestionResponse } from './response-validation.js';
+
+function strings(values: unknown): values is string[] {
+  return Array.isArray(values) && values.every(s => typeof s === 'string');
+}
+
+// Check the data rendered by both the active question and saved review.
+export function readableQuestion(value: unknown): value is PublicQuestion {
+  if (!value || typeof value !== 'object') return false;
+  const q = value as PublicQuestion;
+  if (typeof q.id !== 'string' || !q.id.trim() || typeof q.category !== 'string'
+    || !['VR', 'DM', 'QR', 'SJT'].includes(q.section)
+    || !['single', 'tfct', 'yesno', 'sjt', 'table'].includes(q.renderer)
+    || typeof q.prompt !== 'string' || (q.stimulus != null && typeof q.stimulus !== 'string')
+    || (q.groupId != null && typeof q.groupId !== 'string')) return false;
+  if (q.table != null && (typeof q.table.caption !== 'string' || !strings(q.table.columns)
+    || !Array.isArray(q.table.rows) || !q.table.rows.every(strings))) return false;
+  if (q.assets != null && (!Array.isArray(q.assets) || q.assets.some(asset => !asset
+    || typeof asset.path !== 'string' || !['question', 'explanation', 'source-capture'].includes(asset.role)
+    || (asset.view != null && typeof asset.view !== 'string')))) return false;
+  for (const items of [q.options, q.statements]) {
+    if (items != null && (!Array.isArray(items) || items.some(item =>
+      !item || typeof item.id !== 'string' || !item.id.trim() || typeof item.text !== 'string')
+      || new Set(items.map(item => item.id)).size !== items.length)) return false;
+  }
+  return !!(q.renderer === 'yesno' ? q.statements : q.options)?.length;
+}
+
+// A malformed row must never shift the question numbers in a saved set.
+export function readableReview(rows: unknown): rows is ReviewQuestion[] {
+  if (!Array.isArray(rows)) return false;
+  return rows.every((q: ReviewQuestion) => {
+    if (!readableQuestion(q) || typeof q.explanation !== 'string') return false;
+    if (q.statementExplanations != null && (typeof q.statementExplanations !== 'object'
+      || Array.isArray(q.statementExplanations)
+      || Object.values(q.statementExplanations).some(text => typeof text !== 'string'))) return false;
+    return isValidQuestionResponse(q, q.correct)
+      && (q.renderer !== 'yesno' || Object.keys(q.correct).length === q.statements?.length);
+  });
+}
+
+/** Retry is single-section. Never build a shorter or reordered set from
+ * damaged history, or reconstruct a missing answer from the live bank. */
+type ActiveQuestion = (id: string) => Pick<PublicQuestion, 'section' | 'category'> | undefined;
+
+export function hasRetryReview(attempt: Attempt, lookup?: ActiveQuestion): attempt is Attempt & { section: Section; review: ReviewQuestion[] } {
+  const { section, review, questionIds, responses } = attempt;
+  if (!section || !['VR', 'DM', 'QR', 'SJT'].includes(section)
+    || !responses || typeof responses !== 'object' || Array.isArray(responses)
+    || attempt.status !== 'submitted' || attempt.activityType === 'full'
+    || !readableReview(review) || !review.length || !Array.isArray(questionIds?.[section])) return false;
+  const ids = questionIds[section];
+  const unique = new Set(ids);
+  if (ids.length !== review.length || unique.size !== ids.length
+    || Object.entries(questionIds).some(([key, list]) => key !== section && (!Array.isArray(list) || list.length))
+    || Object.keys(responses).some(id => !unique.has(id))) return false;
+  return review.every((q, i) => {
+    if (q.section !== section || q.id !== ids[i] || !q.category
+      || (Object.hasOwn(responses, q.id) && !isValidQuestionResponse(q, responses[q.id]))) return false;
+    // Check even correct answers. Only the metadata must still match,
+    // never substitute a live answer key for a saved one.
+    if (!lookup) return true;
+    const current = lookup(q.id);
+    return current?.section === section && current.category === q.category;
+  });
+}
 
 type QuestionLookup = (id: string) => Pick<PublicQuestion, 'id' | 'groupId'> | undefined;
+
+// Aggregate inside the adapter so question content and answer keys never
+// need to be returned in bootstrap. Match the setup union, including a
+// partial or unanswered response, and count a repeated miss only once.
+export function retryInventory(sections: Section[], version: string, lookup: ActiveQuestion) {
+  const missing = new Map(sections.map(section => [section, new Set<string>()]));
+  const counts = Object.fromEntries(sections.map(section => [
+    section, { count: 0, categoryCounts: Object.create(null) as Record<string, number> },
+  ]));
+  return {
+    counts,
+    include(a: Attempt) {
+      if (a.activityType !== 'practice' || a.bankVersion !== version || !hasRetryReview(a, lookup)) return false;
+      const seen = missing.get(a.section);
+      if (!seen) return false;
+      const totals = counts[a.section];
+      for (const q of a.review) {
+        if (seen.has(q.id) || responseScore(q.correct, a.responses[q.id]).earned === 1) continue;
+        seen.add(q.id);
+        totals.count++;
+        totals.categoryCounts[q.category] = (totals.categoryCounts[q.category] ?? 0) + 1;
+      }
+      return true;
+    },
+  };
+}
+
+// The denominator for progress is the whole approved bank. Ordinary setup
+// has a separate availability count while an ungraded set has been put aside.
+export function practiceAvailability(
+  sections: Section[], all: (section: Section) => string[], available: (section: Section) => string[],
+  counts: (section: Section, ids: string[]) => Record<string, number>,
+) {
+  const result: Partial<Record<Section, { count: number; categoryCounts: Record<string, number> }>> = {};
+  for (const section of sections) {
+    const ids = available(section);
+    if (ids.length !== all(section).length) result[section] = { count: ids.length, categoryCounts: counts(section, ids) };
+  }
+  return Object.keys(result).length ? result : undefined;
+}
+
+/** The lookup also contains rehearsal questions that a private bank may
+ * have replaced. Only the active section index authorises Practice. */
+export function activePracticeIds(current: string[], retry?: string[]): string[] {
+  if (!retry) return current;
+  const active = new Set(current);
+  const requested = [...new Set(retry)];
+  if (requested.some(id => !active.has(id))) {
+    throw new Error('One or more retry questions are no longer available in this section.');
+  }
+  return requested;
+}
 
 /**
  * Returns only complete passage groups, retaining source and question order.
@@ -50,33 +169,55 @@ function hasValidDistinctGroups(groups: string[][]) {
   return true;
 }
 
+// A positive entry stores the first group (one-based) that completed a sum.
+// Descending order ensures each group contributes at most once. Keep only a
+// predecessor per sum, not a copied list of every passage selected so far.
+function passageChoices(groups: string[][], limit: number) {
+  const last = new Uint32Array(limit + 1);
+  let bound = 0;
+  for (const [index, group] of groups.entries()) {
+    const size = group.length;
+    if (size > limit) continue;
+    bound = Math.min(limit, bound + size);
+    for (let sum = bound; sum >= size; sum--) {
+      if (last[sum] === 0 && (sum === size || last[sum - size])) last[sum] = index + 1;
+    }
+  }
+  return last;
+}
+
 /** Selects whole passage groups whose combined size exactly matches the request. */
 export function selectExactPassageQuestions(groups: string[][], requestedCount: number): string[] | null {
   if (!Number.isSafeInteger(requestedCount) || requestedCount < 0) return null;
   if (requestedCount === 0) return [];
   if (!hasValidDistinctGroups(groups)) return null;
-  const exact = new Map<number, string[][]>([[0, []]]);
-
-  for (const group of groups) {
-    const prior = [...exact.entries()].sort(([left], [right]) => right - left);
-    for (const [count, selected] of prior) {
-      const next = count + group.length;
-      if (next > requestedCount || exact.has(next)) continue;
-      exact.set(next, [...selected, group]);
-    }
+  const total = groups.reduce((n, group) => n + group.length, 0);
+  if (requestedCount > total) return null;
+  if (requestedCount === total) return groups.flat();
+  const size = groups[0].length;
+  if (groups.every(group => group.length === size)) {
+    return requestedCount % size ? null : groups.slice(0, requestedCount / size).flat();
   }
-
-  const selected = exact.get(requestedCount);
-  return selected ? selected.flat() : null;
+  const last = passageChoices(groups, requestedCount);
+  if (!last[requestedCount]) return null;
+  const selected: string[][] = [];
+  for (let sum = requestedCount; sum > 0;) {
+    const group = groups[last[sum] - 1];
+    selected.push(group);
+    sum -= group.length;
+  }
+  return selected.reverse().flat();
 }
 
 export function reachablePassageQuestionCounts(groups: string[][]): number[] {
   if (!hasValidDistinctGroups(groups)) return [];
-  const reachable = new Set<number>([0]);
-  for (const group of groups) {
-    for (const count of [...reachable].sort((left, right) => right - left)) reachable.add(count + group.length);
-  }
-  return [...reachable].filter((count) => count > 0).sort((left, right) => left - right);
+  const size = groups[0]?.length;
+  if (!size) return [];
+  if (groups.every(group => group.length === size)) return groups.map((_, i) => (i + 1) * size);
+  const last = passageChoices(groups, groups.reduce((n, group) => n + group.length, 0));
+  const counts: number[] = [];
+  for (let i = 1; i < last.length; i++) if (last[i]) counts.push(i);
+  return counts;
 }
 
 export function passageUnitQuestionCounts(groups: string[][]): number[] {

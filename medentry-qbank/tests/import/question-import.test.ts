@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createQuestionSource } from '../../server/question-source.js';
 import type { SourceRecord, ValidationManifest } from '../../scripts/question-import/contract.js';
+import { parseImportJson } from '../../scripts/question-import/contract.js';
 import { importSource, resolveImportCliOutputs } from '../../scripts/question-import/import-bank.js';
 import { assertOutputWithin, auditSource, candidateManifest, recordsFromRoot, resolveAuditCliOutput } from '../../scripts/question-import/validate.js';
 
@@ -102,6 +103,86 @@ function syntheticVrCapture() {
 }
 
 describe('private question import boundary', () => {
+  it('rejects duplicate decisions before parsing can discard source or manifest evidence', () => {
+    const candidates = [
+      ['"section":"QR"', '"section":"DM"'],
+      ['"entries":{}', '"entries":{"row":{"validated":true}}'],
+      ['"row":{"validated":false}', '"row":{"validated":true}'],
+      ['"validated":false', '"valid\\u0061ted":true'],
+      ['"complete":false', '"complete":true'],
+      ['"asset-01":{"mediaReviewed":true}', '"asset-01":{"mediaReviewed":false}'],
+      ['"contentDigest":"one"', '"contentDigest":"two"'],
+      ['"role":"source-capture"', '"role":"question"'],
+      ['"a\\"b":1', '"a\\u0022b":1'],
+    ];
+    for (const [a, b] of candidates) {
+      for (const pair of [[a, b], [b, a]]) {
+        const raw = '{"rows":[{' + pair.join(', \n') + '}]}';
+        expect(() => parseImportJson(raw)).toThrow(/^Duplicate key in import JSON$/);
+      }
+    }
+    for (const raw of ['{"private-synthetic-field":}', '[1,]', 'null {}', '{"truncated": "private-synthetic-field']) {
+      expect(() => parseImportJson(raw)).toThrow(/^Invalid import JSON$/);
+    }
+  });
+
+  it('accepts repeated fields on separate records and ignores quoted delimiters', () => {
+    const row = { text: 'escape \\ and } "validated":false, {', validated: true, 'weird\nkey': '🔵' };
+    const input = { rows: [row, [row]], row, validated: false, nested: { row } };
+    expect(parseImportJson(JSON.stringify(input, null, 2))).toEqual(input);
+  });
+
+  it('requires schema-2 decisions to be explicit fields in the sealed manifest', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-manifest-'));
+    const output = join(directory, 'data', 'imported');
+    const assets = join(output, 'assets', 'dm');
+    writeFileSync(join(directory, 'capture.png'), 'synthetic reviewed bytes');
+    const record = cleanRecord();
+    const [audit] = auditSource([record], 'DM', directory);
+    const run = (manifest: ValidationManifest) => importSource([record], 'DM', manifest, directory, assets, output);
+    const good = approvedManifest(audit, 'question');
+    const approval = good.entries[audit.sourceRef];
+    const review = approval.assetReviews!['asset-01'];
+    for (const bad of [
+      Object.create(approval),
+      Object.defineProperty({ ...approval }, 'validated', { value: true, enumerable: false }),
+      { ...approval, section: 'QR' },
+      { ...approval, complete: false },
+      { ...approval, reviewedAt: { validated: false } },
+      { ...approval, note: { validated: false } },
+      { ...approval, assetReviews: Object.create(approval.assetReviews!) },
+      { ...approval, assetReviews: { 'asset-01': Object.create(review) } },
+      { ...approval, assetReviews: { 'asset-01': { ...review, validated: false } } },
+      { ...approval, assetReviews: { 'asset-01': { ...review, note: { mediaReviewed: false } } } },
+      { ...approval, assetReviews: { 'asset-01': { ...review, role: null } } },
+    ]) {
+      const bundle = run({ ...good, entries: { [audit.sourceRef]: bad } });
+      expect(bundle.summary).toMatchObject({ imported: 0, excluded: 1 });
+      expect(bundle.exclusions[0].reasons.length).toBeGreaterThan(0);
+      expect(existsSync(assets)).toBe(false);
+    }
+    for (const malformed of [Object.create(good), { ...good, entries: Object.create(good.entries) },
+      { ...good, validated: false }, { ...good, entries: [] }, { ...good, entries: null }]) {
+      expect(() => run(malformed)).toThrow(/Validation manifest/);
+    }
+    expect(run(good).summary.imported).toBe(1);
+  });
+
+  it('keeps unrelated approvals and original decisions intact when a manifest row is malformed', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-manifest-'));
+    const output = join(directory, 'data', 'imported');
+    const inputs = ['first', 'second'].map(id => ({ ...cleanRecord(), source_ids: [id], images: [] }));
+    const [first, second] = auditSource(inputs, 'DM');
+    const manifest = candidateManifest([first, second], 'DM');
+    manifest.entries[first.sourceRef] = { validated: true, sourceDigest: first.sourceDigest, mediaReviewed: 'false' as never };
+    manifest.entries[second.sourceRef] = { validated: true, sourceDigest: second.sourceDigest, note: 'Synthetic review' };
+    const original = structuredClone(manifest);
+    const result = importSource(inputs, 'DM', manifest, directory, join(output, 'assets', 'dm'), output);
+    expect(result.questions.map(question => question.source.ref)).toEqual([second.sourceRef]);
+    expect(result.exclusions.map(entry => entry.sourceRef)).toEqual([first.sourceRef]);
+    expect(manifest).toEqual(original);
+  });
+
   it('audits strictly matched legacy VR captures without inferring validation or mutating the source', () => {
     const root = syntheticVrCapture();
     const original = structuredClone(root);
@@ -168,6 +249,126 @@ describe('private question import boundary', () => {
     expect(existsSync(assets)).toBe(false);
   });
 
+  it('rechecks passage-level review decisions even when every VR question has an approval', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-vr-decisions-'));
+    const output = join(directory, 'synthetic', 'private');
+    const assets = join(output, 'assets', 'vr');
+    for (const root of [syntheticVrRoot(), syntheticVrCapture()]) {
+      const passage = root.passages[0];
+      Object.assign(passage, { complete: true, validated: true });
+      const audits = auditSource(root, 'VR');
+      const manifest = candidateManifest(audits, 'VR');
+      expect(importSource(root, 'VR', manifest, directory, assets, output).questions).toHaveLength(0);
+      for (const audit of audits) manifest.entries[audit.sourceRef] = { validated: true, sourceDigest: audit.sourceDigest };
+      expect(importSource(root, 'VR', manifest, directory, assets, output).questions).toHaveLength(passage.questions.length);
+      const removedDecision = { passages: [{ id: passage.id, passage: passage.passage, questions: passage.questions }] };
+      expect(importSource(removedDecision, 'VR', manifest, directory, assets, output).summary.exclusionReasons)
+        .toEqual({ 'validation-digest-mismatch': passage.questions.length });
+      for (const [patch, reason] of [
+        [{ complete: false }, 'passage-not-complete'],
+        [{ validated: false }, 'passage-not-validated'],
+        [{ validated: 'true' }, 'passage-not-validated'],
+      ] as const) {
+        const changed = { passages: [{ ...passage, ...patch }] };
+        expect(candidateManifest(auditSource(changed, 'VR'), 'VR').entries).toEqual({});
+        const bundle = importSource(changed, 'VR', manifest, directory, assets, output);
+        expect(bundle.questions).toHaveLength(0);
+        expect(bundle.summary.exclusionReasons[reason]).toBe(passage.questions.length);
+      }
+    }
+  });
+
+  it.each([syntheticVrRoot, syntheticVrCapture])('does not silently drop shared VR media or unresolved passage checks', build => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-vr-media-'));
+    const output = join(directory, 'synthetic', 'private');
+    const assets = join(output, 'assets', 'vr');
+    const root = build();
+    const audits = auditSource(root, 'VR');
+    const manifest = candidateManifest(audits, 'VR');
+    for (const audit of audits) manifest.entries[audit.sourceRef] = { validated: true, sourceDigest: audit.sourceDigest };
+    const clean = structuredClone(root);
+    Object.assign(clean.passages[0], { tables: [], visuals: [], images: [] });
+    expect(importSource(clean, 'VR', manifest, directory, assets, output).questions).toHaveLength(audits.length);
+    for (const [change, reason] of [
+      [{ images: [{ path: 'missing.png' }] }, 'unmapped-passage-media'],
+      [{ visuals: [{ location: 'question' }] }, 'unmapped-passage-media'],
+      [{ tables: [{ location: 'question', rows: [['Header'], ['Row']] }] }, 'unmapped-passage-media'],
+      [{ images: 'missing.png' }, 'unmapped-passage-media'],
+      [{ check: ['Unresolved'] }, 'outstanding-source-checks'],
+      [{ mediaReviewed: false }, 'source-media-not-reviewed'],
+    ] as const) {
+      const changed = structuredClone(root);
+      Object.assign(changed.passages[0], change);
+      const current = auditSource(changed, 'VR');
+      expect(current.map(row => row.sourceDigest)).not.toEqual(audits.map(row => row.sourceDigest));
+      expect(candidateManifest(current, 'VR').entries).toEqual({});
+      const result = importSource(changed, 'VR', manifest, directory, assets, output);
+      expect(result.summary.exclusionReasons[reason]).toBe(audits.length);
+      expect(result.questions).toHaveLength(0);
+      expect(existsSync(assets)).toBe(false);
+    }
+  });
+
+  it.each([
+    [{ answer_status: 'pending' }, 'unverified-answer'],
+    [{ explanation_status: 'pending' }, 'incomplete-explanation'],
+    [{ review_answer: { status: 'partial', validated: false } }, 'source-not-validated'],
+    [{ explanation_review: { status: 'partial', validated: false } }, 'source-not-validated'],
+    [{ explanation_read: { status: 'partial', validated: false } }, 'source-not-validated'],
+    [{ explanation_read: { status: 'pending' } }, 'incomplete-explanation'],
+    [{ review_answer: { status: 'verified', images: [{ path: 'missing.png' }] } }, 'unmapped-nested-media'],
+  ] as const)('binds and rejects unresolved parent VR evidence %o', (patch, reason) => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-vr-review-'));
+    const output = join(directory, 'synthetic', 'private');
+    const assets = join(output, 'assets', 'vr');
+    for (const root of [syntheticVrCapture(), syntheticVrRoot()]) {
+      const original = auditSource(root, 'VR');
+      const changed = structuredClone(root);
+      Object.assign(changed.passages[0], patch);
+      const audits = auditSource(changed, 'VR');
+      expect(audits.every((row, index) => row.sourceDigest !== original[index].sourceDigest)).toBe(true);
+      expect(candidateManifest(audits, 'VR').entries).toEqual({});
+      for (const source of [original, audits]) {
+        const manifest = candidateManifest(source, 'VR');
+        for (const audit of source) manifest.entries[audit.sourceRef] = { validated: true, sourceDigest: audit.sourceDigest };
+        const result = importSource(changed, 'VR', manifest, directory, assets, output);
+        expect(result.summary.exclusionReasons[reason]).toBe(audits.length);
+        expect(result.questions).toHaveLength(0);
+        expect(existsSync(assets)).toBe(false);
+      }
+    }
+  });
+
+  it('keeps normalized VR approvals bound to the reviewed siblings across export formats', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-vr-members-'));
+    const output = join(directory, 'synthetic', 'private');
+    const assets = join(output, 'assets', 'vr');
+    const root = syntheticVrRoot();
+    const records = recordsFromRoot(root);
+    const original = structuredClone(root);
+    const audits = auditSource(root, 'VR');
+    const manifest = candidateManifest(audits, 'VR');
+    for (const audit of audits) manifest.entries[audit.sourceRef] = { validated: true, sourceDigest: audit.sourceDigest };
+    const reimport = (input: unknown) => importSource(input, 'VR', manifest, directory, assets, output);
+    expect(reimport([...records].reverse()).questions).toHaveLength(2);
+    const truncated = structuredClone(root);
+    truncated.passages[0].questions.pop();
+    for (const input of [truncated, [records[0]], { row: records[0] }]) {
+      const bundle = reimport(input);
+      expect(bundle.questions).toHaveLength(0);
+      expect(bundle.summary.exclusionReasons).toEqual({ 'validation-digest-mismatch': 1 });
+    }
+    expect(root).toEqual(original);
+    const second = structuredClone(root.passages[0]);
+    second.id += '-second';
+    for (const question of second.questions) question.id += '-second';
+    const both = { passages: [...root.passages, second] };
+    for (const audit of auditSource(both, 'VR')) manifest.entries[audit.sourceRef] = { validated: true, sourceDigest: audit.sourceDigest };
+    const paired = reimport({ passages: [...truncated.passages, second] });
+    expect(paired.summary).toMatchObject({ imported: 2, excluded: 1, exclusionReasons: { 'validation-digest-mismatch': 1 } });
+    expect(paired.questions.map(question => question.groupId)).toEqual(recordsFromRoot({ passages: [second] }).map(row => row.group_id));
+  });
+
   it('requires a literal true at both record and asset review gates', () => {
     const directory = mkdtempSync(join(tmpdir(), 'medentry-import-'));
     const importedRoot = join(directory, 'data', 'imported');
@@ -199,6 +400,8 @@ describe('private question import boundary', () => {
       [{ explanation_status: ' PARTIAL ' }, 'incomplete-explanation'],
       [{ explanation_read: { status: 'captured', answer_status: 'pending' } }, 'unverified-answer'],
       [{ last_review_error: 'Unresolved' }, 'outstanding-source-checks'],
+      [{ check_answer_match: true }, 'outstanding-source-checks'],
+      [{ option_order_changed: true }, 'outstanding-source-checks'],
       [{ correct_answer_text: 'Alpha' }, 'conflicting-answer-text'],
       [{ review_answer: { status: 'verified', option_text: 'Alpha' } }, 'conflicting-answer-text'],
       [{ review_answer: { status: 'verified', review_label: '' } }, 'conflicting-answer-label'],
@@ -600,6 +803,54 @@ describe('private question import boundary', () => {
     expect(missingAudit.reasons).toContain('explanation-visual-missing-render-asset');
   });
 
+  it('does not silently replace explicit table columns with the first data row or drop nested media', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-table-'));
+    const output = join(directory, 'synthetic', 'private');
+    const assets = join(output, 'assets', 'dm');
+    const rows = [['Month', 'Value'], ['January', '10'], ['February', '11']];
+    const table = { location: 'question', caption: 'Synthetic counts', rows };
+    writeFileSync(join(directory, 'capture.png'), 'synthetic capture');
+    for (const changed of [
+      { ...table, columns: rows[0], rows: rows.slice(1) },
+      { ...table, headers: rows[0], rows: rows.slice(1) },
+      { ...table, caption: { text: 'Synthetic counts', validated: false } },
+      { ...table, rows: [rows[0], [{ text: 'January', images: [{ path: 'missing.png' }] }, '10']] },
+      { ...table, rows: [rows[0], [{ text: 'January', visuals: [{ location: 'question' }] }, '10']] },
+    ]) {
+      const record = { ...cleanRecord(), tables: [changed] };
+      const audit = auditSource([record], 'DM', directory)[0];
+      const result = importSource([record], 'DM', approvedManifest(audit, 'question'), directory, assets, output);
+      expect(result.questions).toHaveLength(0);
+      expect(audit.reasons).toContain('incomplete-question-table');
+      expect(existsSync(assets)).toBe(false);
+    }
+    const intact = { ...cleanRecord(), tables: [table] };
+    const audit = auditSource([intact], 'DM', directory)[0];
+    const result = importSource([intact], 'DM', approvedManifest(audit, 'question'), directory, assets, output);
+    expect(result.questions[0].table).toEqual({ caption: table.caption, columns: rows[0], rows: rows.slice(1) });
+  });
+
+  it('rejects withdrawn source media approval even beside a positive asset review', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-media-'));
+    const output = join(directory, 'synthetic', 'private');
+    const assets = join(output, 'assets', 'dm');
+    writeFileSync(join(directory, 'capture.png'), 'synthetic capture');
+    const original = auditSource([cleanRecord()], 'DM', directory)[0];
+    for (const patch of [
+      { mediaReviewed: false },
+      { images: [{ path: 'capture.png', mediaReviewed: false }] },
+      { visuals: [{ location: 'question', mediaReviewed: 'true' }] },
+    ]) {
+      const record = { ...cleanRecord(), ...patch };
+      const audit = auditSource([record], 'DM', directory)[0];
+      expect(audit.sourceDigest).not.toBe(original.sourceDigest);
+      const result = importSource([record], 'DM', approvedManifest(audit, 'question'), directory, assets, output);
+      expect(result.summary.exclusionReasons['source-media-not-reviewed']).toBe(1);
+      expect(result.questions).toHaveLength(0);
+      expect(existsSync(assets)).toBe(false);
+    }
+  });
+
   it('excludes incomplete question tables before writing a bundle', () => {
     const directory = mkdtempSync(join(tmpdir(), 'medentry-import-'));
     const record = {
@@ -731,6 +982,20 @@ describe('private question import boundary', () => {
     expect(bundle.summary.exclusionReasons['invalid-asset-role']).toBe(1);
   });
 
+  it('checks the resolved asset extension before copying a reviewed image alias', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-media-'));
+    const output = join(directory, 'synthetic', 'private');
+    const assets = join(output, 'assets', 'dm');
+    writeFileSync(join(directory, 'not-an-image.bin'), 'synthetic bytes');
+    symlinkSync(join(directory, 'not-an-image.bin'), join(directory, 'capture.png'));
+    const record = cleanRecord();
+    const audit = auditSource([record], 'DM', directory)[0];
+    const result = importSource([record], 'DM', approvedManifest(audit, 'question'), directory, assets, output);
+    expect(result.questions).toHaveLength(0);
+    expect(result.summary.exclusionReasons['unsupported-asset-type']).toBe(1);
+    expect(existsSync(assets)).toBe(false);
+  });
+
   it('rejects a source asset symlink that escapes the authorised asset root', () => {
     const directory = mkdtempSync(join(tmpdir(), 'medentry-import-'));
     const outside = mkdtempSync(join(tmpdir(), 'medentry-outside-'));
@@ -841,6 +1106,167 @@ describe('private question import boundary', () => {
     }
   });
 
+  it.each(['statement', 'explanation_read', 'review_answer', 'explanation_review'] as const)(
+    'does not discard unmapped media in %s', component => {
+      const directory = mkdtempSync(join(tmpdir(), 'medentry-dm-media-'));
+      const output = join(directory, 'synthetic', 'private');
+      const assets = join(output, 'assets', 'dm');
+      writeFileSync(join(directory, 'capture.png'), 'synthetic image bytes');
+      const row = {
+        ...cleanRecord(), format: 'five_yes_no', choices: {}, correct_answer: null,
+        statements: Array.from({ length: 5 }, (_, i) => ({ statement: `Statement ${i + 1}`, answer: i % 2 ? 'Yes' : 'No' })),
+        explanation_read: { status: 'captured' }, review_answer: { status: 'verified' },
+        explanation_review: { status: 'captured', answer_status: 'verified' },
+      };
+      const original = auditSource([row], 'DM', directory)[0];
+      for (const field of ['images', 'visuals', 'tables']) {
+        const changed = structuredClone(row);
+        const target = component === 'statement' ? changed.statements[0] : changed[component];
+        Object.assign(target, { [field]: [{ location: 'question', path: 'missing.png', check: ['Unresolved'], validated: false }] });
+        const audit = auditSource([changed], 'DM', directory)[0];
+        expect(audit.reasons).toContain('unmapped-nested-media');
+        expect(candidateManifest([audit], 'DM').entries).toEqual({});
+        for (const approval of [original, audit]) {
+          const result = importSource([changed], 'DM', approvedManifest(approval, 'question'), directory, assets, output);
+          expect(result.questions).toHaveLength(0);
+          expect(result.summary.exclusionReasons['unmapped-nested-media']).toBe(1);
+          expect(existsSync(assets)).toBe(false);
+        }
+      }
+      const target = component === 'statement' ? row.statements[0] : row[component];
+      Object.assign(target, { images: [], visuals: [], tables: [] });
+      const audit = auditSource([row], 'DM', directory)[0];
+      expect(importSource([row], 'DM', approvedManifest(audit, 'question'), directory, assets, output).questions).toHaveLength(1);
+    },
+  );
+
+  it('keeps unresolved statement evidence and malformed explanations out of five-statement imports', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-import-'));
+    const importedRoot = join(directory, 'data', 'imported');
+    const assets = join(importedRoot, 'assets', 'dm');
+    writeFileSync(join(directory, 'capture.png'), 'synthetic image bytes');
+    const record = {
+      ...cleanRecord(), format: 'five_yes_no', choices: {}, correct_answer: null,
+      statements: Array.from({ length: 5 }, (_, i) => ({
+        statement: `Statement ${i + 1}`, answer: i % 2 ? 'Yes' : 'No', explanation: '',
+        complete: true, validated: true, answer_status: 'verified', check: [],
+      })),
+    };
+    const original = auditSource([record], 'DM', directory)[0];
+    expect(original.eligible).toBe(true);
+    expect(candidateManifest([original], 'DM').entries[original.sourceRef].validated).toBe(false);
+    for (const [patch, reason] of [
+      [{ complete: false }, 'source-not-complete'],
+      [{ validated: false }, 'source-not-validated'],
+      [{ validated: 'true' }, 'source-not-validated'],
+      [{ answer_status: 'pending' }, 'unverified-answer'],
+      [{ explanation_status: 'partial' }, 'incomplete-explanation'],
+      [{ check: ['Unresolved'] }, 'outstanding-source-checks'],
+      [{ check: 'pending' }, 'outstanding-source-checks'],
+      [{ explanation: { text: 'Nested content' } }, 'malformed-statement-explanation'],
+    ] as const) {
+      const changed = structuredClone(record);
+      Object.assign(changed.statements[2], patch);
+      const current = auditSource([changed], 'DM', directory)[0];
+      expect(current.sourceDigest).not.toBe(original.sourceDigest);
+      expect(current.reasons).toContain(reason);
+      expect(candidateManifest([current], 'DM').entries).toEqual({});
+      for (const audit of [original, current]) {
+        const bundle = importSource([changed], 'DM', approvedManifest(audit), directory, assets, importedRoot);
+        expect(bundle.summary.exclusionReasons[reason]).toBe(1);
+        expect(bundle.questions).toHaveLength(0);
+        expect(existsSync(assets)).toBe(false);
+      }
+    }
+    const accepted = importSource([record], 'DM', approvedManifest(original), directory, assets, importedRoot);
+    expect(accepted.questions[0].correct).toEqual({ s1: 'No', s2: 'Yes', s3: 'No', s4: 'Yes', s5: 'No' });
+  });
+
+  it('rejects withdrawn table and media decisions, merged cells and empty source files', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-import-'));
+    const importedRoot = join(directory, 'data', 'imported');
+    const assets = join(importedRoot, 'assets', 'dm');
+    const capture = join(directory, 'capture.png');
+    writeFileSync(capture, 'synthetic image bytes');
+    const table = {
+      location: 'question', complete: true, validated: true,
+      rows: [['Item', 'Value'], [{ text: 'Row', colSpan: 1, rowspan: '1' }, '12']],
+    };
+    const valid = { ...cleanRecord(), tables: [table] };
+    const original = auditSource([valid], 'DM', directory)[0];
+    expect(original.eligible).toBe(true);
+    const rejected = (record: SourceRecord, reason: string) => {
+      const audit = auditSource([record], 'DM', directory)[0];
+      expect(audit.reasons).toContain(reason);
+      expect(candidateManifest([audit], 'DM').entries).toEqual({});
+      const bundle = importSource([record], 'DM', approvedManifest(audit, 'question'), directory, assets, importedRoot);
+      expect(bundle.questions).toHaveLength(0);
+      expect(bundle.summary.exclusionReasons[reason]).toBe(1);
+      expect(existsSync(assets)).toBe(false);
+    };
+    rejected({ ...valid, tables: [{ ...table, validated: false }] }, 'source-not-validated');
+    rejected({ ...valid, images: [{ path: 'capture.png', complete: false }] }, 'source-not-complete');
+    rejected({ ...valid, visuals: [{ location: 'question', validated: false }] }, 'source-not-validated');
+    for (const span of ['rowspan', 'colspan', 'rowSpan', 'colSpan']) {
+      const changed = structuredClone(valid);
+      Object.assign(changed.tables[0].rows[1][0], { [span]: 2 });
+      rejected(changed, 'incomplete-question-table');
+    }
+    writeFileSync(capture, '');
+    rejected(valid, 'missing-or-unsafe-asset');
+    expect(importSource([valid], 'DM', approvedManifest(original), directory, assets, importedRoot)
+      .summary.exclusionReasons['missing-or-unsafe-asset']).toBe(1);
+    expect(existsSync(assets)).toBe(false);
+  });
+
+  it.each(['header', 'body', 'explanation_read', 'review_answer', 'explanation_review'] as const)(
+    'requires consistent review evidence in %s even with a matching manifest',
+    (component) => {
+      const directory = mkdtempSync(join(tmpdir(), 'medentry-import-'));
+      const importedRoot = join(directory, 'data', 'imported');
+      const assets = join(importedRoot, 'assets', 'dm');
+      writeFileSync(join(directory, 'capture.png'), 'synthetic image bytes');
+      const evidence = { validated: true, complete: true, check: [], answer_status: 'verified' };
+      const record = {
+        ...cleanRecord(),
+        review_answer: { ...evidence, status: 'verified', review_label: 'B' },
+        explanation_read: { ...evidence, status: 'captured' },
+        explanation_review: { ...evidence, status: 'captured', original_label: 'B' },
+        tables: [{ location: 'question', rows: [
+          [{ text: 'Heading', ...evidence }, { text: 'Value' }],
+          [{ text: 'Row', ...evidence }, { text: '12' }],
+        ] }],
+      };
+      const original = auditSource([record], 'DM', directory)[0];
+      expect(original.eligible).toBe(true);
+      expect(candidateManifest([original], 'DM').entries[original.sourceRef].validated).toBe(false);
+      for (const [patch, reason] of [
+        [{ complete: false }, 'source-not-complete'],
+        [{ validated: false }, 'source-not-validated'],
+        [{ validated: 'true' }, 'source-not-validated'],
+        [{ check: ['Unresolved'] }, 'outstanding-source-checks'],
+        [{ answer_status: 'pending' }, 'unverified-answer'],
+        [{ explanation_status: 'partial' }, 'incomplete-explanation'],
+      ] as const) {
+        const changed = structuredClone(record);
+        const target = component === 'header' || component === 'body'
+          ? changed.tables[0].rows[component === 'header' ? 0 : 1][0] : changed[component];
+        Object.assign(target, patch);
+        const current = auditSource([changed], 'DM', directory)[0];
+        expect(current.sourceDigest).not.toBe(original.sourceDigest);
+        expect(current.reasons).toContain(reason);
+        expect(candidateManifest([current], 'DM').entries).toEqual({});
+        const bundle = importSource([changed], 'DM', approvedManifest(current), directory, assets, importedRoot);
+        expect(bundle.questions).toHaveLength(0);
+        expect(bundle.summary.exclusionReasons[reason]).toBe(1);
+        expect(existsSync(assets)).toBe(false);
+      }
+      const approved = importSource([record], 'DM', approvedManifest(original), directory, assets, importedRoot);
+      expect(approved.questions[0].table).toMatchObject({ columns: ['Heading', 'Value'], rows: [['Row', '12']] });
+      expect(approved.questions[0].correct).toBe('B');
+    },
+  );
+
   it('excludes reviewed assets that the private provider cannot render', () => {
     const directory = mkdtempSync(join(tmpdir(), 'medentry-import-'));
     writeFileSync(join(directory, 'capture.svg'), '<svg xmlns="http://www.w3.org/2000/svg" />');
@@ -848,6 +1274,64 @@ describe('private question import boundary', () => {
     const audit = auditSource([record], 'DM', directory)[0];
     expect(audit.eligible).toBe(false);
     expect(audit.reasons).toContain('unsupported-asset-type');
+  });
+
+  it.each(['DM', 'QR'] as const)('distinguishes ambiguous lowercase labels from exact IDs in %s', section => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-id-'));
+    const output = join(directory, 'data', 'imported');
+    const run = (choice: string, answer: string, second = 'Second') => {
+      const row = { ...cleanRecord(), section, images: [], choices: { A: choice, B: second }, correct_answer: answer };
+      const [audit] = auditSource([row], section);
+      const manifest = candidateManifest([audit], section);
+      manifest.entries[audit.sourceRef] = { validated: true, sourceDigest: audit.sourceDigest };
+      return importSource([row], section, manifest, directory, join(output, 'assets', section.toLowerCase()), output);
+    };
+    for (const displayed of ['B', 'b']) {
+      expect(run(displayed, 'b').summary.exclusionReasons).toEqual({ 'ambiguous-answer-mapping': 1 });
+      expect(run(displayed, 'B').questions[0].correct).toBe('B');
+      expect(run('Other', 'b', displayed).questions[0].correct).toBe('B');
+    }
+    expect(run('Other', 'b').questions[0].correct).toBe('B');
+    expect(run('Other', 'Other').questions[0].correct).toBe('A');
+  });
+
+  it.each(['DM', 'QR'] as const)('binds %s approvals to an unambiguous source identity', section => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-id-'));
+    const output = join(directory, 'data', 'imported');
+    const base = { ...cleanRecord(), section, images: [] };
+    const row = (ids: unknown) => ({ ...base, source_ids: ids });
+    const approve = (ids: string[]) => {
+      const [audit] = auditSource([row(ids)], section);
+      const manifest = candidateManifest([audit], section);
+      manifest.entries[audit.sourceRef] = { validated: true, sourceDigest: audit.sourceDigest };
+      return (next: unknown) => importSource([row(next)], section, manifest, directory, join(output, 'assets', section.toLowerCase()), output);
+    };
+    const singleton = approve(['a']);
+    expect(singleton(['a']).questions[0].source.ref).toBe(section.toLowerCase() + '-ca978112ca1bbdcafac231b3');
+    for (const invalid of [['a', null], ['a', 3], ['a', ''], ['a', 'a'], [' a'], [], 'a', null]) {
+      expect(singleton(invalid).summary.exclusionReasons).toEqual({ 'malformed-source-ids': 1 });
+      expect(candidateManifest(auditSource([row(invalid)], section), section).entries).toEqual({});
+    }
+    const variants = [['a:b'], ['a', 'b'], ['a:b', 'c'], ['a', 'b:c'], ['a:b:c']];
+    const audits = auditSource(variants.map(row), section);
+    expect(audits.every(audit => audit.eligible)).toBe(true);
+    expect(new Set(audits.map(audit => audit.sourceRef)).size).toBe(variants.length);
+    expect(new Set(audits.map(audit => audit.sourceDigest)).size).toBe(variants.length);
+    for (const original of variants) {
+      const run = approve(original);
+      expect(run([...original].reverse()).questions).toHaveLength(1);
+      for (const changed of variants.filter(ids => ids !== original)) {
+        expect(run(changed).questions).toHaveLength(0);
+      }
+    }
+  });
+
+  it('retains malformed source evidence through nested VR conversion and excludes the passage', () => {
+    const root = syntheticVrRoot();
+    Object.assign(root.passages[0].questions[0], { source_ids: null });
+    const [bad, other] = auditSource(root, 'VR');
+    expect(bad.reasons).toContain('malformed-source-ids');
+    expect(other.reasons).toContain('incomplete-vr-passage');
   });
 
   it('excludes duplicate choice ids and ambiguous text answers before bundle creation', () => {
@@ -941,6 +1425,96 @@ describe('private question import boundary', () => {
     const bundle = importSource([record], 'DM', manifest, directory, join(importedRoot, 'assets', 'dm'), importedRoot);
     expect(bundle.questions).toHaveLength(0);
     expect(bundle.summary.exclusionReasons['unexpected-asset-review']).toBe(1);
+  });
+
+  it.each(['DM', 'QR'] as const)('excludes conflicting %s revisions before the old approval can copy any media', section => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-import-conflict-'));
+    const output = join(directory, 'data', 'imported');
+    const assets = join(output, 'assets', section.toLowerCase());
+    writeFileSync(join(directory, 'capture.png'), 'Synthetic bytes');
+    const original = { ...cleanRecord(), section };
+    const separate = { ...original, source_ids: ['synthetic-other'], images: [] };
+    const [first, second] = auditSource([original, separate], section, directory);
+    const manifest = { ...approvedManifest(first, 'question'), section };
+    manifest.entries[second.sourceRef] = { validated: true, sourceDigest: second.sourceDigest };
+    for (const patch of [
+      { validated: false }, { complete: false }, { answer_status: 'unverified' }, { explanation_status: 'pending' },
+      { correct_answer: 'Alpha' }, { images: [] }, { check: ['Unresolved'] }, { last_review_error: 'Unresolved' },
+      { last_explanation_issue: 'Unresolved' }, { explanation_candidates: ['Unresolved'] },
+      { check_answer_match: true }, { option_order_changed: true },
+    ]) {
+      const changed = { ...original, ...patch };
+      for (const input of [[original, changed, separate], [changed, original, separate]]) {
+        const before = structuredClone(input);
+        const audits = auditSource(input, section, directory);
+        const bundle = importSource(input, section, manifest, directory, assets, output);
+        expect(bundle.questions.map(question => question.source.ref)).toEqual([second.sourceRef]);
+        expect(bundle.summary.exclusionReasons['conflicting-source-revisions']).toBe(2);
+        expect(Object.keys(candidateManifest(audits, section).entries)).toEqual([second.sourceRef]);
+        expect(existsSync(assets)).toBe(false);
+        expect(input).toEqual(before);
+      }
+    }
+  });
+
+  it.each(['DM', 'QR'] as const)('checks both %s review flags regardless of revision order', section => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-review-conflict-'));
+    const output = join(directory, 'data', 'imported');
+    const assets = join(output, 'assets', section.toLowerCase());
+    const original = { ...cleanRecord(), section, images: [] };
+    const [first] = auditSource([original], section);
+    const manifest = candidateManifest([first], section);
+    manifest.entries[first.sourceRef] = { validated: true, sourceDigest: first.sourceDigest };
+    for (const flag of ['check_answer_match', 'option_order_changed']) {
+      const rejected = { ...original, [flag]: true };
+      const cleared = { ...original, [flag]: false };
+      for (const input of [[original, rejected], [rejected, original]]) {
+        const bundle = importSource(input, section, manifest, directory, assets, output);
+        expect(bundle.questions).toHaveLength(0);
+        expect(bundle.summary.exclusionReasons['outstanding-source-checks']).toBe(1);
+        expect(bundle.summary.exclusionReasons['conflicting-source-revisions']).toBe(2);
+      }
+      const [checked] = auditSource([cleared], section);
+      expect(checked.eligible).toBe(true);
+      expect(checked.sourceDigest).not.toBe(first.sourceDigest);
+      const renewed = candidateManifest([checked], section);
+      renewed.entries[checked.sourceRef] = { validated: true, sourceDigest: checked.sourceDigest };
+      expect(importSource([cleared, { ...cleared }], section, renewed, directory, assets, output).questions).toHaveLength(1);
+    }
+  });
+
+  it('does not let a matching digest override conflicting eligibility', () => {
+    const original = { ...cleanRecord(), images: [] };
+    // Model a review decision visible to validation outside the serialized
+    // own fields that make up the source content digest.
+    const rejected: SourceRecord = Object.assign(Object.create({ check_answer_match: true }), original);
+    const [first] = auditSource([original], 'DM');
+    const [second] = auditSource([rejected], 'DM');
+    expect(first.eligible).toBe(true);
+    expect(second.eligible).toBe(false);
+    expect(first.sourceDigest).toBe(second.sourceDigest);
+    for (const input of [[original, rejected], [rejected, original]]) {
+      const audits = auditSource(input, 'DM');
+      expect(audits.every(audit => audit.reasons.includes('conflicting-source-revisions'))).toBe(true);
+      expect(candidateManifest(audits, 'DM').entries).toEqual({});
+    }
+  });
+
+  it('disqualifies an approved VR passage when an ungrouped revision withdraws a member', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-import-conflict-'));
+    const output = join(directory, 'data', 'imported');
+    const rows = recordsFromRoot(syntheticVrRoot());
+    const audits = auditSource(rows, 'VR');
+    const manifest = candidateManifest(audits, 'VR');
+    for (const audit of audits) manifest.entries[audit.sourceRef] = { validated: true, sourceDigest: audit.sourceDigest };
+    const withdrawn = { ...rows[0], group_id: '', validated: false };
+    for (const input of [[withdrawn, ...rows], [...rows, withdrawn]]) {
+      const bundle = importSource(input, 'VR', manifest, directory, join(output, 'assets', 'vr'), output);
+      expect(bundle.questions).toHaveLength(0);
+      expect(bundle.summary.exclusionReasons['duplicate-source-ref']).toBe(2);
+      expect(bundle.summary.exclusionReasons['incomplete-vr-passage']).toBe(1);
+      expect(candidateManifest(auditSource(input, 'VR'), 'VR').entries).toEqual({});
+    }
   });
 
   it('imports the first validated duplicate source record and excludes later duplicates', () => {

@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ImportBundle, ImportedAsset, ImportedAssetRole, ImportedQuestion, ImportSection, SourceRecord, ValidationEntry, ValidationManifest } from './contract.js';
-import { assertOutputWithin, auditSource, choiceEntries, hasExplanationVisual, hasQuestionVisual, questionTable, recordsFromRoot, resolveSourceAsset, sourceImages } from './validate.js';
+import { parseImportJson } from './contract.js';
+import { assertOutputWithin, auditSource, choiceEntries, hasExplanationVisual, hasQuestionVisual, questionTable, recordsFromRoot, resolveSourceAsset, singleChoiceMatches, sourceImages, supportedAssetType } from './validate.js';
 
 function object(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -35,18 +36,35 @@ function contentDigest(value: Uint8Array): string {
 
 type ReviewedAsset = { role: ImportedAssetRole; contentDigest: string; source: string; bytes: Buffer };
 
+// Only explicit JSON data can authorise an import. Inherited, hidden or
+// computed decisions would otherwise be missing from the manifest seal.
+function reviewObject(value: unknown, fields?: readonly string[]): boolean {
+  if (!object(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== null && prototype !== Object.prototype) return false;
+  return Reflect.ownKeys(value).every(key => {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    return typeof key === 'string' && (!fields || fields.includes(key))
+      && descriptor?.enumerable && 'value' in descriptor;
+  });
+}
+
 function reviewedAssets(record: SourceRecord, validation: ValidationEntry, assetsRoot: string) {
   const allowedRoles = new Set<ImportedAssetRole>(['question', 'explanation', 'source-capture']);
   const approved = new Map<string, ReviewedAsset>();
   const reasons: string[] = [];
   const images = sourceImages(record);
+  if (validation.assetReviews !== undefined && !reviewObject(validation.assetReviews)) {
+    return { approved, reasons: ['invalid-asset-review'] };
+  }
   const expectedReviewKeys = new Set(images.map((image) => image.reviewKey));
   if (Object.keys(validation.assetReviews ?? {}).some((reviewKey) => !expectedReviewKeys.has(reviewKey))) {
     reasons.push('unexpected-asset-review');
   }
   for (const image of images) {
     const review = validation.assetReviews?.[image.reviewKey];
-    if (!review || review.mediaReviewed !== true) {
+    if (!review || !reviewObject(review, ['sourcePath', 'contentDigest', 'mediaReviewed', 'role', 'note'])
+      || (review.note !== undefined && typeof review.note !== 'string') || review.mediaReviewed !== true) {
       reasons.push('asset-media-not-validated');
       continue;
     }
@@ -59,13 +77,17 @@ function reviewedAssets(record: SourceRecord, validation: ValidationEntry, asset
       reasons.push('missing-or-unsafe-asset');
       continue;
     }
+    if (!supportedAssetType(source)) {
+      reasons.push('unsupported-asset-type');
+      continue;
+    }
     const bytes = readFileSync(source);
     const currentContentDigest = contentDigest(bytes);
     if (!/^[a-f0-9]{64}$/.test(review.contentDigest) || review.contentDigest !== currentContentDigest) {
       reasons.push('asset-content-digest-mismatch');
       continue;
     }
-    const role = review.role ?? 'source-capture';
+    const role = review.role === undefined ? 'source-capture' : review.role;
     if (!allowedRoles.has(role)) {
       reasons.push('invalid-asset-role');
       continue;
@@ -111,12 +133,11 @@ function toQuestion(record: SourceRecord, section: ImportSection, ref: string, d
   const format = text(record.format);
   const table = questionTable(record);
   const rawAnswer = text(record.correct_answer);
-  const correctOption = choices.find(([id]) => id === rawAnswer.toUpperCase())?.[0]
-    ?? choices.find(([, choice]) => choice === rawAnswer)?.[0]
-    ?? '';
+  const matches = format === 'single_choice' ? singleChoiceMatches(choices, rawAnswer) : [];
+  if (format === 'single_choice' && matches.length !== 1) throw new Error('Single-choice approval no longer resolves to one option');
   const correct = format === 'five_yes_no'
     ? Object.fromEntries(statements.map((statement, index) => [`s${index + 1}`, text(statement.answer)]))
-    : format === 'true_false_cant_tell' ? canonicalTfctAnswer(record.correct_answer) : correctOption;
+    : format === 'true_false_cant_tell' ? canonicalTfctAnswer(record.correct_answer) : matches[0][0];
   const statementExplanations = Object.fromEntries(statements.flatMap((statement, index) => {
     const explanation = text(statement.explanation);
     return explanation ? [[`s${index + 1}`, explanation]] : [];
@@ -149,7 +170,10 @@ function toQuestion(record: SourceRecord, section: ImportSection, ref: string, d
 }
 
 export function importSource(root: unknown, section: ImportSection, manifest: ValidationManifest, assetsRoot: string, assetsOutput: string, assetReferenceRoot: string): ImportBundle {
-  if (manifest.schemaVersion !== 2 || manifest.section !== section) throw new Error('Validation manifest does not match the requested section');
+  if (!reviewObject(manifest, ['schemaVersion', 'section', 'entries']) || !reviewObject(manifest.entries)
+    || manifest.schemaVersion !== 2 || manifest.section !== section || !['VR', 'DM', 'QR'].includes(section)) {
+    throw new Error('Validation manifest does not match the requested section or schema');
+  }
   const expectedAssetsOutput = resolve(assetReferenceRoot, 'assets', section.toLowerCase());
   if (resolve(assetsOutput) !== expectedAssetsOutput) throw new Error('Asset output must match the private section asset directory');
   const repositoryRoot = resolve(assetReferenceRoot, '../..');
@@ -171,9 +195,15 @@ export function importSource(root: unknown, section: ImportSection, manifest: Va
     const audit = audits[index];
     if (!audit.eligible) return { reasons: audit.reasons };
     const validation = manifest.entries[audit.sourceRef];
-    if (!validation || validation.validated !== true) return { reasons: ['not-explicitly-validated'] };
+    if (!validation || !reviewObject(validation, ['validated', 'sourceDigest', 'reviewedAt', 'mediaReviewed', 'assetReviews', 'note'])
+      || validation.validated !== true) return { reasons: ['not-explicitly-validated'] };
     if (validation.sourceDigest !== audit.sourceDigest) return { reasons: ['validation-digest-mismatch'] };
     if (audit.hasQuestionMedia && validation.mediaReviewed !== true) return { reasons: ['question-media-not-validated'] };
+    if ((validation.note !== undefined && typeof validation.note !== 'string')
+      || (validation.reviewedAt !== undefined && typeof validation.reviewedAt !== 'string')
+      || (validation.mediaReviewed !== undefined && typeof validation.mediaReviewed !== 'boolean')) {
+      return { reasons: ['invalid-validation-entry'] };
+    }
     const assetReview = reviewedAssets(record, validation, assetsRoot);
     if (assetReview.reasons.length) return { reasons: assetReview.reasons };
     if (hasQuestionVisual(record) && ![...assetReview.approved.values()].some((asset) => asset.role === 'question')) {
@@ -272,8 +302,8 @@ function runCli() {
   }
   const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
   const paths = resolveImportCliOutputs(repositoryRoot, output, assetsOutput);
-  const root: unknown = JSON.parse(readFileSync(source, 'utf8'));
-  const manifest = JSON.parse(readFileSync(validationPath, 'utf8')) as ValidationManifest;
+  const root = parseImportJson(readFileSync(source, 'utf8'));
+  const manifest = parseImportJson(readFileSync(validationPath, 'utf8')) as ValidationManifest;
   const bundle = importSource(root, section, manifest, assetsRoot, paths.assetsOutput, paths.importedRoot);
   resolveImportCliOutputs(repositoryRoot, paths.bundleOutput, paths.assetsOutput);
   mkdirSync(dirname(paths.bundleOutput), { recursive: true });

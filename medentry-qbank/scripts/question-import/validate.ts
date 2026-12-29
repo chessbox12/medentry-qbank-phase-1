@@ -3,6 +3,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync,
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AuditRecord, ImportedQuestion, ImportSection, SourceRecord, ValidationManifest } from './contract.js';
+import { parseImportJson } from './contract.js';
 
 function object(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -22,28 +23,61 @@ export function choiceEntries(record: SourceRecord): Array<[string, string]> {
   return [];
 }
 
+// Exact option IDs are authoritative. A case-normalised fallback must not
+// silently choose a different option when the same letter is displayed.
+export function singleChoiceMatches(choices: Array<[string, string]>, answer: string) {
+  const exact = choices.filter(([id]) => id === answer);
+  if (exact.length) return exact;
+  const label = answer.toUpperCase();
+  if (!choices.some(([id]) => id === label)) return choices.filter(([, value]) => value === answer);
+  return choices.filter(([id, value]) => id === label || value.toUpperCase() === label);
+}
+
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
   if (object(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`;
   return JSON.stringify(value);
 }
 
+// Keep the manifest digest and review checks tied to the same evidence.
+const unresolvedReviewKeys = [
+  'last_review_error', 'last_explanation_issue', 'explanation_candidates', 'check_answer_match', 'option_order_changed',
+] as const;
+const sourceDecisionKeys = ['complete', 'validated', 'mediaReviewed', 'answer_status', 'explanation_status',
+  'review_answer', 'explanation_review', ...unresolvedReviewKeys] as const;
+
 function contentProjection(record: SourceRecord) {
   const keys = ['section', 'format', 'group_id', 'stimulus', 'prompt_or_combined_text', 'choices', 'statements', 'correct_answer', 'explanation', 'explanation_read', 'suggested_topics', 'tables', 'visuals', 'images', 'check'];
   // Bind optional source evidence without changing digests for records that never had it.
-  const reviewKeys = ['complete', 'validated', 'answer_status', 'explanation_status', 'correct_answer_text',
-    'review_answer', 'explanation_review', 'last_review_error', 'last_explanation_issue', 'explanation_candidates'];
+  const reviewKeys = [...sourceDecisionKeys, 'correct_answer_text'];
+  if (text(record.section) === 'VR') reviewKeys.push('__passageReview', '__passageMembers');
   keys.push(...reviewKeys.filter((key) => Object.hasOwn(record, key)));
   return Object.fromEntries(keys.map((key) => [key, record[key]]));
 }
 
+function sourceIdentity(record: SourceRecord) {
+  const provided = record.source_ids;
+  const ids = Array.isArray(provided) ? provided.filter((id): id is string => typeof id === 'string').sort() : [];
+  const malformed = Object.hasOwn(record, 'source_ids') && (!Array.isArray(provided)
+    || !ids.length || ids.length !== provided.length || new Set(ids).size !== ids.length
+    || ids.some(id => !id || id.trim() !== id));
+  const fallback = text(record.id) || text(record.__sourceKey);
+  if (!ids.length && fallback) ids.push(fallback);
+  // Simple IDs retain their original bindings. A delimiter or multiple
+  // components require a new structured identity and a fresh approval.
+  const structured = ids.length > 1 || ids[0]?.includes(':');
+  return { ids, structured, malformed };
+}
+
 export function sourceDigest(record: SourceRecord): string {
-  return createHash('sha256').update(canonical(contentProjection(record))).digest('hex');
+  const { ids, structured } = sourceIdentity(record);
+  const content = contentProjection(record);
+  return createHash('sha256').update(canonical(structured ? { ids, content } : content)).digest('hex');
 }
 
 export function sourceRef(record: SourceRecord, section: ImportSection, index: number): string {
-  const sourceIds = Array.isArray(record.source_ids) ? record.source_ids.filter((value): value is string => typeof value === 'string').sort() : [];
-  const seed = sourceIds.join(':') || text(record.id) || text(record.__sourceKey) || `${index}:${sourceDigest(record)}`;
+  const { ids, structured } = sourceIdentity(record);
+  const seed = structured ? 'ids:' + canonical(ids) : ids[0] || `${index}:${sourceDigest(record)}`;
   return `${section.toLowerCase()}-${createHash('sha256').update(seed).digest('hex').slice(0, 24)}`;
 }
 
@@ -94,7 +128,15 @@ function normalizeVrCapture(question: SourceRecord, passageSize: number): Source
   };
 }
 
-export function recordsFromRoot(root: unknown): SourceRecord[] {
+// Only question-level media can be mapped to per-asset approvals. Empty
+// containers carry no content, but a malformed or nonempty one must not vanish.
+const mediaKeys = ['images', 'visuals', 'tables'] as const;
+
+function hasNestedMedia(value: SourceRecord): boolean {
+  return mediaKeys.some(key => value[key] != null && (!Array.isArray(value[key]) || value[key].length > 0));
+}
+
+function flattenSource(root: unknown): SourceRecord[] {
   if (Array.isArray(root)) return root.filter(object) as SourceRecord[];
   if (!object(root)) return [];
   if (Array.isArray(root.passages)) {
@@ -105,20 +147,50 @@ export function recordsFromRoot(root: unknown): SourceRecord[] {
       const groupSeed = explicitPassageId ? `id:${explicitPassageId}` : passageText ? `text:${passageText}` : '';
       const groupId = groupSeed ? `vrg-${createHash('sha256').update(groupSeed).digest('hex').slice(0, 24)}` : '';
       const questions = passage.questions;
+      const decisions = [...sourceDecisionKeys, 'explanation_read', 'check',
+        ...(hasNestedMedia(passage) ? mediaKeys : [])].filter(key => Object.hasOwn(passage, key));
+      const review = Object.fromEntries(decisions.map(key => [key, passage[key]]));
       return questions.map((value) => {
         // A malformed member must invalidate its group, not silently disappear.
         const question = object(value) ? normalizeVrCapture(value, questions.length) : {};
         return {
           ...question,
+          ...(decisions.length ? { __passageReview: review } : {}),
           group_id: groupId,
           stimulus: passageText,
           prompt_or_combined_text: text(question.prompt_or_combined_text) || text(question.question_and_options),
-          source_ids: Array.isArray(question.source_ids) ? question.source_ids : [text(question.id)].filter(Boolean),
+          ...(!Object.hasOwn(question, 'source_ids') && text(question.id) ? { source_ids: [text(question.id)] } : {}),
         };
       });
     });
   }
   return Object.entries(root).filter(([, value]) => object(value)).map(([key, value]) => ({ ...(value as SourceRecord), __sourceKey: key }));
+}
+
+export function recordsFromRoot(root: unknown): SourceRecord[] {
+  const groups = new Map<string, SourceRecord[]>();
+  const records = flattenSource(root).map(record => {
+    if (text(record.section) !== 'VR' || !text(record.group_id)) return record;
+    // Rebuild membership from this export even when a previously flattened
+    // record is supplied. Never mutate a caller's source or trust its roster.
+    const row = { ...record };
+    delete row.__passageMembers;
+    const id = text(row.group_id);
+    const members = groups.get(id) ?? [];
+    members.push(row);
+    groups.set(id, members);
+    return row;
+  });
+  for (const group of groups.values()) {
+    // The capture adapter already requires exactly four records. Preserve
+    // its existing review digests. Variable-size normalized groups need a
+    // separate membership check to detect a deleted sibling on reimport.
+    if (group.length === 4 && group.every(row => object(row.explanation_read) && text(row.explanation_read.capture))) continue;
+    const refs = group.map((row, index) => sourceRef(row, 'VR', index)).sort();
+    const roster = createHash('sha256').update(canonical(refs)).digest('hex');
+    for (const row of group) row.__passageMembers = roster;
+  }
+  return records;
 }
 
 export function sourceImages(record: SourceRecord): Array<{ reviewKey: string; path: string; view?: string }> {
@@ -154,12 +226,24 @@ export function hasQuestionTable(record: SourceRecord): boolean {
   return Boolean(questionTableEntry(record));
 }
 
+function tableCellText(cell: unknown): string {
+  if (!object(cell)) return text(cell);
+  if (hasNestedMedia(cell)) return '';
+  // Imported tables contain plain rectangular rows. Flattening merged cells
+  // would move values under different headers, even when row lengths agree.
+  if (['rowSpan', 'rowspan', 'colSpan', 'colspan'].some(key =>
+    Object.hasOwn(cell, key) && cell[key] !== 1 && text(cell[key]) !== '1')) return '';
+  return text(cell.text);
+}
+
 export function questionTable(record: SourceRecord): ImportedQuestion['table'] | undefined {
   const table = questionTableEntry(record);
   if (!table || !Array.isArray(table.rows)) return undefined;
-  const rows = table.rows.map((row) => Array.isArray(row)
-    ? row.map((cell) => object(cell) ? text(cell.text) : text(cell))
-    : []);
+  // This adapter expects a header row followed by body rows. A separate
+  // column declaration would otherwise shift a data row into the header.
+  if (Object.hasOwn(table, 'columns') || Object.hasOwn(table, 'headers') || hasNestedMedia(table)) return undefined;
+  if (['caption', 'title', 'name'].some(key => table[key] != null && typeof table[key] !== 'string')) return undefined;
+  const rows = table.rows.map((row) => Array.isArray(row) ? row.map(tableCellText) : []);
   if (rows.length < 2) return undefined;
   const [columns, ...body] = rows;
   if (!columns.length || columns.some((column) => !column)) return undefined;
@@ -177,6 +261,10 @@ export function hasExplanationVisual(record: SourceRecord): boolean {
   return Array.isArray(record.visuals) && record.visuals.some((visual) => object(visual) && text(visual.location).toLowerCase() === 'explanation');
 }
 
+export function supportedAssetType(path: string): boolean {
+  return ['.png', '.jpg', '.jpeg', '.gif', '.webp'].includes(extname(path).toLowerCase());
+}
+
 export function resolveSourceAsset(path: string, assetsRoot: string): string | null {
   if (!existsSync(assetsRoot)) return null;
   const root = realpathSync(resolve(assetsRoot));
@@ -185,12 +273,14 @@ export function resolveSourceAsset(path: string, assetsRoot: string): string | n
   const realCandidate = realpathSync(candidate);
   const fromRoot = relative(root, realCandidate);
   if (fromRoot === '..' || fromRoot.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) || isAbsolute(fromRoot)) return null;
-  return statSync(realCandidate).isFile() ? realCandidate : null;
+  const info = statSync(realCandidate);
+  return info.isFile() && info.size > 0 ? realCandidate : null;
 }
 
 export function sourceAssetDigest(path: string, assetsRoot: string): string | null {
   const resolved = resolveSourceAsset(path, assetsRoot);
-  return resolved ? createHash('sha256').update(readFileSync(resolved)).digest('hex') : null;
+  return resolved && supportedAssetType(path) && supportedAssetType(resolved)
+    ? createHash('sha256').update(readFileSync(resolved)).digest('hex') : null;
 }
 
 export function assertOutputWithin(base: string, target: string, trustedRoot = base): string {
@@ -233,22 +323,39 @@ export function assertOutputWithin(base: string, target: string, trustedRoot = b
 
 // Source flags can disqualify a record. Positive flags never replace the separate
 // digest-bound validation manifest required by importSource.
-function sourceReviewIssues(record: SourceRecord, choice?: [string, string]): string[] {
+function sourceReviewIssues(record: SourceRecord, choice?: [string, string], scope: 'question' | 'passage' | 'component' = 'question'): string[] {
   const reasons: string[] = [];
-  if (Object.hasOwn(record, 'complete') && record.complete !== true) reasons.push('source-not-complete');
-  if (Object.hasOwn(record, 'validated') && record.validated !== true) reasons.push('source-not-validated');
+  const passage = record.__passageReview;
+  if (scope === 'question' && text(record.section) === 'VR' && passage !== undefined) {
+    if (object(passage)) reasons.push(...sourceReviewIssues(passage, undefined, 'passage'));
+    else reasons.push('passage-not-validated');
+  }
   const answer = record.review_answer;
   const explanation = record.explanation_review;
   const read = record.explanation_read;
   const hasStatus = (value: unknown, expected: string) => text(value).toLowerCase() === expected;
-  if ((Object.hasOwn(record, 'answer_status') && !hasStatus(record.answer_status, 'verified'))
-    || (answer !== undefined && (!object(answer) || !hasStatus(answer.status, 'verified')))
-    || (object(read) && Object.hasOwn(read, 'answer_status') && !hasStatus(read.answer_status, 'verified'))
+  // A captured snapshot can still explicitly withdraw approval. Inspect each
+  // supported evidence object before retaining only its renderable values.
+  for (const evidence of [record, answer, explanation, read]) {
+    if (!object(evidence)) continue;
+    const shared = evidence === record && scope === 'passage';
+    if ((scope !== 'question' || evidence !== record) && hasNestedMedia(evidence)) {
+      reasons.push(shared ? 'unmapped-passage-media' : 'unmapped-nested-media');
+    }
+    if (Object.hasOwn(evidence, 'complete') && evidence.complete !== true) reasons.push(shared ? 'passage-not-complete' : 'source-not-complete');
+    if (Object.hasOwn(evidence, 'validated') && evidence.validated !== true) reasons.push(shared ? 'passage-not-validated' : 'source-not-validated');
+    if (Object.hasOwn(evidence, 'mediaReviewed') && evidence.mediaReviewed !== true) reasons.push('source-media-not-reviewed');
+    if (Object.hasOwn(evidence, 'answer_status') && !hasStatus(evidence.answer_status, 'verified')) reasons.push('unverified-answer');
+    if (Object.hasOwn(evidence, 'explanation_status') && !hasStatus(evidence.explanation_status, 'captured')) reasons.push('incomplete-explanation');
+    if (unresolvedReviewKeys.some(key => evidence[key])
+      || (Object.hasOwn(evidence, 'check') && (!Array.isArray(evidence.check) || evidence.check.length > 0))) {
+      reasons.push('outstanding-source-checks');
+    }
+  }
+  if ((answer !== undefined && (!object(answer) || !hasStatus(answer.status, 'verified')))
     || (object(explanation) && !hasStatus(explanation.answer_status, 'verified'))) reasons.push('unverified-answer');
-  if ((Object.hasOwn(record, 'explanation_status') && !hasStatus(record.explanation_status, 'captured'))
-    || (explanation !== undefined && (!object(explanation) || !hasStatus(explanation.status, 'captured')))) reasons.push('incomplete-explanation');
-  if (record.last_review_error || record.last_explanation_issue || record.explanation_candidates
-    || (object(explanation) && (explanation.check_answer_match || explanation.option_order_changed))) reasons.push('outstanding-source-checks');
+  if (explanation !== undefined && (!object(explanation) || !hasStatus(explanation.status, 'captured'))) reasons.push('incomplete-explanation');
+  if (read !== undefined && (!object(read) || !hasStatus(read.status, 'captured'))) reasons.push('incomplete-explanation');
   if (choice) {
     const [label, value] = choice;
     const matchesText = (candidate: unknown) => text(record.format) === 'true_false_cant_tell'
@@ -268,7 +375,6 @@ export function auditRecord(record: SourceRecord, section: ImportSection, index:
   const format = text(record.format);
   const prompt = text(record.prompt_or_combined_text);
   const explanation = text(record.explanation);
-  const checks = Array.isArray(record.check) ? record.check : null;
   const answer = record.correct_answer;
   const choices = choiceEntries(record);
   const statements = Array.isArray(record.statements) ? record.statements.filter(object) : [];
@@ -284,6 +390,7 @@ export function auditRecord(record: SourceRecord, section: ImportSection, index:
     && (!Array.isArray(record.visuals) || record.visuals.some((visual) => !object(visual) || !['question', 'explanation'].includes(text(visual.location).toLowerCase())));
 
   if (text(record.section) !== section) reasons.push('section-mismatch');
+  if (sourceIdentity(record).malformed) reasons.push('malformed-source-ids');
   if (!['single_choice', 'five_yes_no', 'true_false_cant_tell'].includes(format)) reasons.push('unsupported-format');
   if ((format === 'five_yes_no' && section !== 'DM') || (format === 'true_false_cant_tell' && section !== 'VR')) reasons.push('section-format-mismatch');
   if (section === 'VR') {
@@ -292,7 +399,20 @@ export function auditRecord(record: SourceRecord, section: ImportSection, index:
   }
   if (!prompt) reasons.push('missing-prompt');
   if (!explanation || !object(record.explanation_read) || record.explanation_read.status !== 'captured') reasons.push('missing-captured-explanation');
-  if (!checks || checks.length > 0) reasons.push('outstanding-source-checks');
+  // The record itself must always supply a check list. Nested lists are optional.
+  if (!Object.hasOwn(record, 'check')) reasons.push('outstanding-source-checks');
+  // Keep optional nested evidence under the same review rules as the record.
+  // Importing only the renderable fields must never hide a negative decision.
+  const tableRows = Array.isArray(record.tables)
+    ? record.tables.flatMap(table => object(table) && Array.isArray(table.rows) ? table.rows : [])
+    : [];
+  for (const parts of [record.images, record.visuals, record.tables, ...tableRows, format === 'five_yes_no' ? statements : []]) {
+    if (!Array.isArray(parts)) continue;
+    for (const part of parts) {
+      if (!object(part)) continue;
+      reasons.push(...sourceReviewIssues(part, undefined, 'component'));
+    }
+  }
   if (malformedImages) reasons.push('malformed-image-reference');
   if (malformedTables) reasons.push('malformed-table-data');
   if (hasUnsupportedTableLocation(record)) reasons.push('unsupported-table-location');
@@ -316,6 +436,9 @@ export function auditRecord(record: SourceRecord, section: ImportSection, index:
     const completeStatements = Array.isArray(record.statements) && record.statements.length === 5
       && statements.length === 5 && statements.every((statement) => text(statement.statement) && ['yes', 'no'].includes(text(statement.answer).toLowerCase()));
     if (!completeStatements) reasons.push('incomplete-five-statement-answer');
+    if (statements.some(statement => statement.explanation != null && typeof statement.explanation !== 'string')) {
+      reasons.push('malformed-statement-explanation');
+    }
     const statementTexts = statements.map((statement) => text(statement.statement).replace(/\s+/g, ' '));
     if (new Set(statementTexts).size !== statementTexts.length) reasons.push('duplicate-statement-text');
   } else if (format === 'true_false_cant_tell') {
@@ -330,18 +453,19 @@ export function auditRecord(record: SourceRecord, section: ImportSection, index:
     }
   } else {
     const rawAnswer = text(answer);
-    const directMatches = choices.filter(([id]) => id === rawAnswer.toUpperCase());
-    const textMatches = choices.filter(([, choice]) => choice === rawAnswer);
-    const answerMatches = directMatches.length || textMatches.length;
+    const matches = singleChoiceMatches(choices, rawAnswer);
     if (!rawAnswer || choices.length < 2) reasons.push('incomplete-single-choice-answer');
-    else if (answerMatches !== 1) reasons.push(answerMatches > 1 ? 'ambiguous-answer-mapping' : 'answer-not-mapped-to-choice');
-    else resolvedChoice = directMatches[0] ?? textMatches[0];
+    else if (matches.length !== 1) reasons.push(matches.length > 1 ? 'ambiguous-answer-mapping' : 'answer-not-mapped-to-choice');
+    else resolvedChoice = matches[0];
   }
   reasons.push(...sourceReviewIssues(record, resolvedChoice));
 
   if (images.length && !assetsRoot) reasons.push('assets-root-required');
-  if (images.some((image) => !['.png', '.jpg', '.jpeg', '.gif', '.webp'].includes(extname(image.path).toLowerCase()))) reasons.push('unsupported-asset-type');
-  if (assetsRoot && images.some((image) => !resolveSourceAsset(image.path, assetsRoot))) reasons.push('missing-or-unsafe-asset');
+  for (const image of images) {
+    const resolved = assetsRoot ? resolveSourceAsset(image.path, assetsRoot) : null;
+    if (!supportedAssetType(image.path) || (resolved && !supportedAssetType(resolved))) reasons.push('unsupported-asset-type');
+    if (assetsRoot && !resolved) reasons.push('missing-or-unsafe-asset');
+  }
 
   return {
     sourceRef: sourceRef(record, section, index),
@@ -360,18 +484,32 @@ export function auditRecord(record: SourceRecord, section: ImportSection, index:
 export function auditSource(root: unknown, section: ImportSection, assetsRoot?: string): AuditRecord[] {
   const records = recordsFromRoot(root);
   const audits = records.map((record, index) => auditRecord(record, section, index, assetsRoot));
+  // A manifest has one decision per source reference. Compare all revisions
+  // before filtering so a withdrawn or ungrouped row cannot be overlooked.
+  const seen = new Map<string, AuditRecord>();
+  const conflicts = new Set<string>();
+  for (const audit of audits) {
+    const previous = seen.get(audit.sourceRef);
+    // A failed check on a sibling must also block an approval if that
+    // check uses evidence outside the content projection.
+    if (previous && (section === 'VR' || previous.sourceDigest !== audit.sourceDigest || previous.eligible !== audit.eligible)) {
+      conflicts.add(audit.sourceRef);
+    }
+    seen.set(audit.sourceRef, audit);
+  }
+  for (const audit of audits) {
+    if (!conflicts.has(audit.sourceRef)) continue;
+    audit.eligible = false;
+    audit.reasons.push(section === 'VR' ? 'duplicate-source-ref' : 'conflicting-source-revisions');
+  }
   if (section !== 'VR') return audits;
   const stimuliByGroup = new Map<string, Set<string>>();
-  const seenRefs = new Set<string>();
-  const duplicateRefs = new Set<string>();
   const incompleteGroups = new Set<string>();
   records.forEach((record, index) => {
     const groupId = text(record.group_id);
     if (!groupId) return;
     const audit = audits[index];
     if (!audit.eligible) incompleteGroups.add(groupId);
-    if (seenRefs.has(audit.sourceRef)) duplicateRefs.add(audit.sourceRef);
-    seenRefs.add(audit.sourceRef);
     const stimuli = stimuliByGroup.get(groupId) ?? new Set<string>();
     stimuli.add(text(record.stimulus));
     stimuliByGroup.set(groupId, stimuli);
@@ -380,10 +518,6 @@ export function auditSource(root: unknown, section: ImportSection, assetsRoot?: 
     const groupId = text(record.group_id);
     const audit = audits[index];
     if ((stimuliByGroup.get(groupId)?.size ?? 0) > 1) audit.reasons.push('inconsistent-passage-group');
-    if (duplicateRefs.has(audit.sourceRef)) {
-      audit.reasons.push('duplicate-source-ref');
-      incompleteGroups.add(groupId);
-    }
     audit.eligible = audit.reasons.length === 0;
   });
   records.forEach((record, index) => {
@@ -440,7 +574,7 @@ function runCli() {
   if (!source || !section || !output || !['VR', 'DM', 'QR'].includes(section)) throw new Error('Usage: validate.ts --source FILE --section VR|DM|QR --assets-root DIR --output FILE');
   const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
   const safeOutput = resolveAuditCliOutput(repositoryRoot, output);
-  const root: unknown = JSON.parse(readFileSync(source, 'utf8'));
+  const root = parseImportJson(readFileSync(source, 'utf8'));
   const records = auditSource(root, section, assetsRoot);
   resolveAuditCliOutput(repositoryRoot, safeOutput);
   mkdirSync(dirname(safeOutput), { recursive: true });
