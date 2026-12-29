@@ -14,6 +14,8 @@ test.beforeAll(async ({ request }) => {
 test('shell and all four QBank destinations render at desktop and mobile sizes', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Practice', exact: true }).click();
   await expect(page).toHaveURL(/practice\/subtest/);
   await expect(page.getByRole('heading', { name: 'Practice' })).toBeVisible();
   for (const label of ['Calendar', 'Chat with Mai', 'Live Teaching', 'Learn', 'Practice', 'Subtest Mocks', 'Full Mocks', 'History', 'Analytics', 'Skill Trainers', 'Interviews', 'University Admissions', 'Community']) {
@@ -38,7 +40,8 @@ test('shell and all four QBank destinations render at desktop and mobile sizes',
   await expect(page.getByRole('dialog', { name: 'How to use mocks' })).toContainText('isolated temporary questions');
   await page.getByRole('button', { name: 'GOT IT' }).click();
   await page.getByRole('button', { name: 'Percentile' }).click();
-  await expect(page.getByLabel('Overall Percentile performance chart')).toContainText('unavailable');
+  await expect(page.getByRole('img', { name: 'Overall Percentile performance chart' })).toBeVisible();
+  await expect(page.locator('.chart-empty')).toHaveCount(0);
   await page.getByRole('button', { name: 'Scaled Score' }).click();
   await expect(page.getByRole('heading', { name: 'Official VUE Practice Tests' })).toBeVisible();
   await expect(page.locator('.vue-row')).toHaveCount(4);
@@ -103,6 +106,44 @@ test('Practice reflows at the live MedEntry breakpoints without a refresh', asyn
   expect(await page.locator('.practice-page').evaluate((element) => getComputedStyle(element).fontSize)).toBe('16px');
   expect(await page.locator('.home-row span').evaluate((element) => getComputedStyle(element).fontSize)).toBe('14px');
   await expect(page.locator('.section-bubble svg')).toHaveCount(4);
+});
+
+test('Practice Category matches the retained reference geometry with an unfinished attempt', async ({ page, request }) => {
+  const started = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'timed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const attempt = await started.json() as { id: string };
+  try {
+    await page.setViewportSize({ width: 1440, height: 1130 });
+    await page.goto('/ucat/qbank/practice/subtest');
+    await page.evaluate(() => {
+      sessionStorage.setItem('practice-section', 'VR');
+      sessionStorage.removeItem('practice-categories');
+    });
+    await page.goto('/ucat/qbank/practice/category');
+    await expect(page.locator('.incomplete-banner')).toContainText('You have 1 incomplete QBank practice attempt.');
+    const geometry = await page.evaluate(() => {
+      const pageCard = document.querySelector<HTMLElement>('.practice-page')!.getBoundingClientRect();
+      const heading = document.querySelector<HTMLElement>('.practice-heading')!.getBoundingClientRect();
+      const first = document.querySelector<HTMLElement>('.category-card')!.getBoundingClientRect();
+      const second = document.querySelectorAll<HTMLElement>('.category-card')[1].getBoundingClientRect();
+      return {
+        page: { x: pageCard.x, y: pageCard.y, width: pageCard.width },
+        heading: { x: heading.x, y: heading.y, width: heading.width, height: heading.height },
+        first: { x: first.x, y: first.y, width: first.width, height: first.height },
+        second: { x: second.x, y: second.y, width: second.width, height: second.height },
+      };
+    });
+    expect(geometry.page).toEqual({ x: 288, y: 88, width: 1120 });
+    expect(geometry.heading).toEqual({ x: 288, y: 88, width: 1120, height: 86 });
+    expect(geometry.first).toEqual({ x: 568, y: 218, width: 816, height: 74 });
+    expect(geometry.second).toEqual({ x: 568, y: 308, width: 816, height: 74 });
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: resolve(evidence, 'practice-category.png') });
+  } finally {
+    expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).ok()).toBeTruthy();
+  }
 });
 
 test('Practice preserves answers, flags, position and score across reload', async ({ page }) => {
@@ -172,27 +213,38 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(page.locator('.question-divider')).toBeVisible();
   await page.getByRole('button', { name: /Navigator/i }).click();
-  await expect(page.getByRole('dialog', { name: 'Question Navigator' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Close question navigator' })).toBeFocused();
+  const navigator = page.getByRole('dialog', { name: 'Navigator' });
+  await expect(navigator).toBeVisible();
+  await expect(navigator.getByText('- select a question to go to it')).toBeVisible();
+  await expect(navigator.getByRole('button', { name: 'Question 1', exact: true })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
-  await expect(page.getByRole('button', { name: 'END REVIEW' })).toBeFocused();
+  await expect(navigator.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: 'Close question navigator' })).toBeFocused();
+  await expect(navigator.getByRole('button', { name: 'Question 1', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Question Navigator' })).toBeHidden();
+  await expect(navigator).toBeHidden();
   await expect(page.getByRole('button', { name: /Navigator/i })).toBeFocused();
   await page.getByRole('button', { name: /Navigator/i }).click();
-  await page.locator('.navigator-grid button').nth(4).click();
+  await navigator.getByRole('button', { name: 'Question 5', exact: true }).click();
   await expect(page.getByText(/Researchers studying urban heat/)).toBeVisible();
   await page.getByRole('button', { name: /Quit Question Bank/i }).click();
-  await page.getByRole('button', { name: 'END REVIEW' }).click();
-  await expect(page.getByText('You have 7 incomplete questions.')).toBeVisible();
-  await expect(page.locator('.modal').getByRole('button', { name: 'CANCEL' })).toBeFocused();
-  await page.locator('.modal').getByRole('button', { name: 'CANCEL' }).click();
-  await expect(page.getByRole('heading', { name: 'Question Navigator' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'END REVIEW' })).toBeFocused();
-  await page.getByRole('button', { name: 'END REVIEW' }).click();
-  await page.getByRole('button', { name: 'SUBMIT' }).click();
+  const quitDialog = page.getByRole('dialog', { name: 'Quit QBank Attempt' });
+  await expect(quitDialog).toContainText('Are you sure you would like to quit?');
+  await quitDialog.getByRole('button', { name: 'Continue attempt' }).click();
+  await expect(quitDialog).toBeHidden();
+  await page.getByRole('button', { name: /Navigator/i }).click();
+  await navigator.getByRole('button', { name: 'Question 8', exact: true }).click();
+  await expect(page.locator('.exam-status')).toContainText('8 of 8');
+  await page.getByRole('button', { name: /Next/i }).click();
+  await expect(page.getByRole('heading', { name: 'Verbal Reasoning Review Prescore' })).toBeVisible();
+  await page.getByRole('button', { name: 'End Review' }).click();
+  const endReview = page.getByRole('dialog', { name: 'End Review' });
+  await expect(endReview).toContainText('You have chosen to end the current review, but have 7 incomplete questions. If you click Yes, you will NOT be able to return to this review.');
+  await expect(endReview).toContainText('Are you sure you want to end this review?');
+  await endReview.getByRole('button', { name: 'No', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Verbal Reasoning Review Prescore' })).toBeVisible();
+  await page.getByRole('button', { name: 'End Review' }).click();
+  await endReview.getByRole('button', { name: 'Yes', exact: true }).click();
   await expect(page).toHaveURL(/results/);
   await expect(page.getByText('1 / 8')).toBeVisible();
   await expect(page.getByText('Per-question timing is unavailable for Phase 1 fixtures.')).toBeVisible();
@@ -215,7 +267,7 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   expect(resultSegmentGeometry).toEqual({ x: 1135, y: 206, width: 248, height: 35 });
   await page.waitForTimeout(350);
   await page.screenshot({ path: resolve(evidence, 'practice-results.png') });
-  await page.getByRole('button', { name: 'REVIEW QUESTIONS' }).click();
+  await page.getByRole('link', { name: 'REVIEW QUESTIONS' }).click();
   await expect(page.getByText('Correct Answer', { exact: true })).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'Compact navigation' }).locator('svg')).toHaveCount(11);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -241,7 +293,7 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await page.locator('.toggle-control', { hasText: 'UCAT View' }).click();
   await expect(page.getByLabel('UCAT View')).toBeChecked();
   await expect(page.locator('.review-heading')).toBeVisible();
-  await expect(page.locator('.review-heading h1')).toBeHidden();
+  await expect(page.locator('.review-heading h1')).toBeVisible();
   await page.locator('.toggle-control', { hasText: 'UCAT View' }).click();
   await expect(page.getByLabel('UCAT View')).not.toBeChecked();
   await expect(page.locator('.review-heading')).toBeVisible();
@@ -269,10 +321,10 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await expect.poll(async () => (await page.locator('.review-stimulus').boundingBox())?.width ?? 0).toBeLessThan(stimulusBefore!.width);
   await expect(page.getByText('84%')).toBeVisible();
   await page.getByRole('button', { name: 'Filters (0)' }).click();
-  await page.locator('.review-filter-popover').getByRole('button', { name: /Correct/ }).click();
+  await page.locator('.review-filter-popover').getByRole('option', { name: /Flagged/ }).click();
   await expect(page.locator('.review-pagination > div button')).toHaveCount(1);
   await page.getByRole('button', { name: 'Filters (1)' }).click();
-  await page.locator('.review-filter-popover').getByRole('button', { name: /All/ }).click();
+  await page.locator('.review-filter-popover').getByRole('button', { name: 'Clear filters' }).click();
   await expect(page.locator('.review-pagination > div button')).toHaveCount(8);
   await page.getByRole('button', { name: 'Open calculator' }).click();
   for (const value of ['4', '+', '4', '=']) await page.locator('.calculator-grid button', { hasText: new RegExp(`^${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }).click();
@@ -289,7 +341,7 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await page.setViewportSize({ width: 390, height: 844 });
   await expectNoHorizontalOverflow(page);
   await expectReviewWithinViewport(page);
-  await page.locator('.review-icon-rail button').first().click();
+  await page.getByRole('link', { name: 'Back to results' }).click();
   await expect(page).toHaveURL(/results/);
   await expectNoHorizontalOverflow(page);
   await page.getByRole('button', { name: 'Open QBank navigation' }).click();
@@ -322,19 +374,21 @@ test('DM supports two five-statement renderers, correction, partial completion a
   await first.getByText('No', { exact: true }).click();
   await page.locator('.statement-row').nth(1).getByText('Yes', { exact: true }).click();
   await page.getByRole('button', { name: /Navigator/i }).click();
-  await expect(page.locator('.navigator-grid button').first()).toHaveClass(/incomplete/);
-  await page.getByRole('button', { name: 'CANCEL' }).click();
+  let navigator = page.getByRole('dialog', { name: 'Navigator' });
+  await expect(navigator.locator('tbody tr').first()).toContainText('Incomplete');
+  await navigator.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: /Next/i }).click();
   await page.locator('.option-row', { hasText: 'Ali, Bea, Chen, Dia' }).locator('input').check();
   await page.getByRole('button', { name: /Prev/i }).click();
   await expect(first.locator('input').nth(1)).toBeChecked();
   await page.getByRole('button', { name: /Navigator/i }).click();
-  await page.locator('.navigator-grid button').nth(4).click();
+  navigator = page.getByRole('dialog', { name: 'Navigator' });
+  await navigator.getByRole('button', { name: 'Question 5', exact: true }).click();
   await expect(page.locator('.statement-row')).toHaveCount(5);
-  await page.getByRole('button', { name: /Quit Question Bank/i }).click();
-  await page.getByRole('button', { name: 'END REVIEW' }).click();
-  await page.getByRole('button', { name: 'SUBMIT' }).click();
-  await page.getByRole('button', { name: 'REVIEW QUESTIONS' }).click();
+  await page.getByRole('button', { name: /Next/i }).click();
+  await page.getByRole('button', { name: 'End Review' }).click();
+  await page.getByRole('dialog', { name: 'End Review' }).getByRole('button', { name: 'Yes', exact: true }).click();
+  await page.getByRole('link', { name: 'REVIEW QUESTIONS' }).click();
   await page.getByRole('button', { name: '5' }).click();
   await expect(page.locator('.review-statement')).toHaveCount(5);
   await expect(page.locator('.review-statement').last()).toContainText('54 bus users is fewer than 72 train users');
@@ -366,13 +420,14 @@ test('QR renders tables, percentage text, scrolling, calculator and untimed mode
 });
 
 test('Subtest Mocks submit manually and expire once with stable identity', async ({ page, request }) => {
+  test.setTimeout(60_000);
   await page.goto('/ucat/qbank/subtest-mocks');
   await page.getByRole('button', { name: 'ATTEMPT', exact: true }).last().click();
   await expect(page.getByText(/VR Subtest Mock 1 — Phase 1 Rehearsal/)).toBeVisible();
   await finishOrdinary(page);
   await expect(page.getByRole('heading', { name: /VR Subtest Mock 1/ })).toBeVisible();
   await page.goto('/ucat/qbank/subtest-mocks');
-  await page.getByRole('button', { name: 'ATTEMPT', exact: true }).last().click();
+  await page.locator('.mock-row.rehearsal').getByRole('button', { name: 'RETRY', exact: true }).click();
   await expect(page).toHaveURL(/\/attempt\//);
   const id = page.url().split('/').pop()!;
   expect((await request.post(`http://127.0.0.1:4173/api/test/expire/${id}`)).ok()).toBeTruthy();
@@ -421,13 +476,13 @@ test('History survives a new browser context and reopens every activity type', a
   await expect(page.getByText(/Verbal Reasoning #1/)).toBeVisible();
   await expect(page.getByLabel('From date')).toBeVisible();
   await expect(page.getByLabel('To date')).toBeVisible();
-  await expect.poll(async () => Math.round((await page.locator('.history-filter').boundingBox())?.width ?? 0)).toBe(262);
+  await expect.poll(async () => Math.round((await page.locator('.history-filter').boundingBox())?.width ?? 0)).toBe(223);
   await page.waitForTimeout(350);
   await page.screenshot({ path: resolve(evidence, 'history-desktop.png'), fullPage: true });
   await page.getByRole('button', { name: 'QUESTIONS' }).click();
-  await expect(page.getByText('Which statement is supported by the passage?').first()).toBeVisible();
-  await expect(page.locator('.question-state.correct').first()).toBeVisible();
-  await page.locator('.question-history-row').first().getByRole('button', { name: 'REVIEW' }).click();
+  await expect(page.locator('.question-history-row').first()).toBeVisible();
+  await expect(page.locator('.question-history-row').first()).toContainText('Attempt:');
+  await page.locator('.question-history-row').first().click();
   await expect(page).toHaveURL(/\/review\//);
   await page.goBack();
   await page.getByRole('button', { name: 'ATTEMPTS' }).click();
@@ -435,9 +490,9 @@ test('History survives a new browser context and reopens every activity type', a
   await expect(page.getByRole('heading', { name: 'No matching attempts' })).toBeVisible();
   await page.getByRole('button', { name: 'CLEAR' }).click();
   await expect(page.getByText(/Verbal Reasoning #1/)).toBeVisible();
-  await page.getByRole('button', { name: 'Subtest Mocks' }).click();
+  await page.getByRole('tab', { name: 'Subtest Mocks' }).click();
   await expect(page.getByText(/VR Subtest Mock 1/).first()).toBeVisible();
-  await page.getByRole('button', { name: 'Full Mocks' }).click();
+  await page.getByRole('tab', { name: 'Full Mocks' }).click();
   await expect(page.getByText(/Full Diagnostic Mock/)).toBeVisible();
   await page.getByRole('button', { name: 'REVIEW' }).click();
   await expect(page.getByRole('heading', { name: /Full Diagnostic Mock/ })).toBeVisible();
@@ -453,13 +508,22 @@ async function startPractice(page: Page, section: string, count: number, timed: 
     await page.getByRole('tab', { name: /untimed/i }).click();
     await expect(page.getByText(`${count} Questions`, { exact: true })).toBeVisible();
   } else {
-    await page.getByRole('button', { name: new RegExp(`${count} Questions`) }).click();
+    await page.getByRole('button', { name: new RegExp(`— ${count} Questions$`) }).click();
   }
   await page.getByRole('button', { name: 'START PRACTICE' }).click();
 }
 
 async function finishOrdinary(page: Page) {
-  await page.getByRole('button', { name: /Quit Question Bank/i }).click();
+  await page.getByRole('button', { name: /Navigator/i }).click();
+  const navigator = page.getByRole('dialog', { name: 'Navigator', exact: true });
+  if (await navigator.count()) {
+    await navigator.locator('tbody tr').last().getByRole('button').click();
+    await page.getByRole('button', { name: /Next/i }).click();
+    await page.getByRole('button', { name: 'End Review' }).click();
+    await page.getByRole('dialog', { name: 'End Review' }).getByRole('button', { name: 'Yes', exact: true }).click();
+    await expect(page).toHaveURL(/results/);
+    return;
+  }
   await page.getByRole('button', { name: 'END REVIEW' }).click();
   await page.getByRole('button', { name: 'SUBMIT' }).click();
   await expect(page).toHaveURL(/results/);

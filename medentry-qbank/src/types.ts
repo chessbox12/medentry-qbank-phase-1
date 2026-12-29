@@ -5,6 +5,7 @@ export type ResponseValue = string | Record<string, string>;
 
 export type Statement = { id: string; text: string };
 export type Option = { id: string; text: string };
+export type QuestionAsset = { path: string; role: 'source-capture' | 'question' | 'explanation'; view?: string };
 
 export type PublicQuestion = {
   id: string;
@@ -17,6 +18,7 @@ export type PublicQuestion = {
   options?: Option[];
   statements?: Statement[];
   table?: { caption: string; columns: string[]; rows: string[][] };
+  assets?: QuestionAsset[];
 };
 
 export type ReviewQuestion = PublicQuestion & {
@@ -39,6 +41,8 @@ export type Attempt = {
   updatedAt: string;
   submittedAt: string | null;
   deadline: number | null;
+  activeStartedAt: number | null;
+  timingVersion: number | null;
   elapsedSeconds: number;
   currentIndex: number;
   currentSection: number;
@@ -50,7 +54,7 @@ export type Attempt = {
   questions: PublicQuestion[];
   score?: Score;
   review?: ReviewQuestion[];
-  reviewMeta?: Record<string, { note?: string; bookmarked?: boolean; mistakeReason?: string }>;
+  reviewMeta?: Record<string, { note?: string; bookmarked?: boolean; mistakeReason?: string; reviewed?: boolean }>;
 };
 
 export type Score = {
@@ -80,6 +84,12 @@ export type HistoryItem = Omit<Attempt, 'questions' | 'review'>;
 export type Bootstrap = {
   bankVersion: string;
   fixtureCounts: Record<Section, number>;
+  categories: Record<Section, string[]>;
+  categoryCounts: Record<Section, Record<string, number>>;
+  practiceSelection?: Partial<Record<Section, {
+    all: { counts: number[]; unitQuestionCounts: number[] };
+    categories: Record<string, { counts: number[]; unitQuestionCounts: number[] }>;
+  }>>;
   definitions: Definition[];
   attempts: HistoryItem[];
 };

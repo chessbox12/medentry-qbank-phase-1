@@ -60,9 +60,10 @@
       1440,
       900
     ],
-    "mean_abs_difference": 6.43,
-    "changed_sample_percent": 11.39,
-    "regeneratedAt": "2026-12-26",
+    "mean_abs_difference": 5.92,
+    "changed_sample_percent": 10.71,
+    "currentWorktreeStatus": "current",
+    "regeneratedAt": "2026-12-28",
     "comparisonState": "1440x900 submitted Verbal Reasoning practice result in Question view"
   },
   "answer-review": {
@@ -78,14 +79,35 @@
       1440,
       900
     ],
-    "mean_abs_difference": 15.9,
-    "changed_sample_percent": 12.17,
-    "regeneratedAt": "2026-12-26",
+    "mean_abs_difference": 16.32,
+    "changed_sample_percent": 12.58,
+    "currentWorktreeStatus": "current",
+    "regeneratedAt": "2026-12-28",
     "comparisonState": "1440x900 unanswered single-choice review with the initial 61/39 divider"
+  },
+  "practice-category": {
+    "reference": [
+      1440,
+      1130
+    ],
+    "local": [
+      1440,
+      1130
+    ],
+    "compared": [
+      1440,
+      1130
+    ],
+    "mean_abs_difference": 3.71,
+    "changed_sample_percent": 7.93,
+    "currentWorktreeStatus": "current",
+    "regeneratedAt": "2026-12-28",
+    "comparisonState": "1440x1130 Practice Category with the retained reference geometry and unfinished-attempt banner"
   },
   "method": {
     "mean_abs_difference": "Mean absolute RGB-channel difference.",
     "changed_sample_percent": "Percentage of pixels whose mean absolute RGB difference exceeds 20.",
-    "identityMask": "Both images are set to white at x=1120..1439, y=0..55 to exclude account-specific top-bar identity. No content regions are masked."
+    "identityMask": "Pixels at x=1120..1439, y=0..55 are excluded from both metrics to remove account-specific top-bar identity. No content regions are masked.",
+    "latestGate": "2026-12-28 canonical gate: 105 unit, 124 server E2E, 3 static E2E and all 3 named visual comparisons passed; the clean server run used no retry. These visual metrics apply only to the named retained pairs and do not establish overall 1:1 parity."
   }
 }

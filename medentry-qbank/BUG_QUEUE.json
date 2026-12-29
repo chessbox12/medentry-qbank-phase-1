@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-26",
+  "updatedAt": "2026-12-29",
   "statusValues": ["open", "in_progress", "blocked", "verified"],
   "items": [
     {
@@ -10,7 +10,13 @@
       "title": "Build a complete live-reference inventory for VR, DM, QR and SJT renderers",
       "status": "in_progress",
       "owner": "reference_question_ui",
-      "evidence": ["evaluation/workstreams/reference-question-ui.md"],
+      "evidence": [
+        "evaluation/workstreams/reference-question-ui.md",
+        "evaluation/workstreams/autonomous-reference.md",
+        "evaluation/workstreams/autonomous-qa.md#active-question-evidence-status-audit-29-dec-2026",
+        "tests/e2e/questions.spec.ts"
+      ],
+      "remainingEvidence": "Seventeen focused Questions workflows pass retained static geometry, wall-clock/deadline timer integrity, ordered response persistence, route-load races, scoped media, divider, scroll, calculator chaining/error/focus/320px containment, accessible save/transition failures, and the authorised ordinary-Practice Navigator/Quit/Prescore/End Review sequence. The isolated Full rehearsal additionally verifies focus-safe, single-flight section handoffs, transition reload/catalogue resume, locked prior sections, 1024/600/390/320 containment, final submission, Results and Full History. Timed Practice keeps the question visible behind the explicit Time Expired decision, shows Overtime, persists both switch-to-untimed and submit outcomes, retries transient failures with focus restored, and remains contained through seven no-refresh viewports. Renderer-aware server/static validation atomically rejects unknown option IDs, malformed statement maps and invalid Yes/No values while preserving valid partial DM progress. Quit drains delayed writes before leaving, and Prescore submission failures remain visible and retryable. The 29 Dec independent QA audit confirms that the retained 1600 x 1000 VR pair supports unanswered static geometry only; EXAM-01 and EXAM-03 functional status is therefore partial despite passing local tests. Selected/corrected reference states, shared-bank semantics, successful reference Quit/submit destinations, official Full Mock terminal variants and SJT reference rendering remain unverified.",
       "acceptance": "Every observable renderer and intermediate state has exact reference evidence and an implementation/test mapping."
     },
     {
@@ -21,6 +27,8 @@
       "status": "in_progress",
       "owner": "root",
       "dependsOn": ["P0-QS-001"],
+      "evidence": ["tests/e2e/questions.spec.ts", "orchestration/checkpoints/questions.md", "evaluation/workstreams/autonomous-qa.md#active-question-evidence-status-audit-29-dec-2026"],
+      "remainingEvidence": "Local keyboard/focus/resize/scroll behavior passes. Several shortcuts and calculator-open behavior still lack authorised MedEntry interaction evidence and are not claimed as parity.",
       "acceptance": "Observed shortcuts and panel/scroll behaviours work in browser tests for each applicable renderer."
     },
     {
@@ -30,17 +38,29 @@
       "title": "Drain response writes and persist elapsed state before finalisation",
       "status": "verified",
       "owner": "root",
-      "evidence": ["tests/e2e/qbank.spec.ts", "src/pages/Exam.tsx"],
-      "acceptance": "A delayed final answer PATCH is included in the immutable result and untimed elapsed seconds are persisted before submit."
+      "evidence": ["tests/e2e/qbank.spec.ts", "tests/e2e/attempt-integrity.spec.ts", "tests/unit/demo-api-integrity.test.ts", "src/pages/Exam.tsx"],
+      "acceptance": "A delayed final answer PATCH is included in the immutable result; a mutation queued before a timed-Practice deadline retains its action timestamp while a mutation initiated after expiry is rejected; active untimed elapsed seconds are persisted before submit; and submitted elapsed time remains immutable."
+    },
+    {
+      "id": "P0-QS-005",
+      "priority": "P0",
+      "area": "timed-practice-integrity",
+      "title": "Require an explicit durable timed-Practice expiry decision",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/e2e/questions.spec.ts", "tests/e2e/attempt-integrity.spec.ts", "tests/static/static-preview.spec.ts", "tests/unit/demo-api-integrity.test.ts", "src/pages/Exam.tsx"],
+      "acceptance": "Time Expired leaves the question visible, displays Overtime, requires either Switch to untimed mode or Submit for grading, preserves the choice across reload, keeps transient failures retryable with focus restored, and behaves consistently in the server and static adapters."
     },
     {
       "id": "P0-QS-003",
       "priority": "P0",
       "area": "question-interface",
       "title": "Match live finish, quit, navigator and submission interaction sequence",
-      "status": "open",
+      "status": "in_progress",
       "owner": "root",
       "dependsOn": ["P0-QS-001"],
+      "evidence": ["evaluation/workstreams/autonomous-reference.md#shared-active-question-chrome", "evaluation/workstreams/reference-question-ui.md", "tests/e2e/questions.spec.ts", "tests/e2e/qbank.spec.ts"],
+      "remainingEvidence": "Authorised live inspection of an existing in-progress ordinary Practice attempt now establishes the Close-only Navigator table, separate Quit confirmation, clickable final Next, Review Prescore state and incomplete-count End Review Yes/No confirmation. Local tests reproduce that sequence, preserve Quit as in-progress, drain delayed response writes before leaving, keep failed submission feedback visible/retryable, and prove single-flight submission after queued writes drain. Successful reference Quit/Yes destinations, exact matched screenshots and Full Mock section-terminal variants remain unverified because destructive/final reference actions were not invoked.",
       "acceptance": "All observed dialogs, incomplete states, cancellations and final navigation match and are covered by E2E."
     },
     {
@@ -50,7 +70,12 @@
       "title": "Replace remaining Results and Review visual approximations with same-state reference parity",
       "status": "in_progress",
       "owner": "root",
-      "evidence": ["evaluation/diffs/answer-review-side-by-side.png", "evaluation/parity.md"],
+      "evidence": [
+        "evaluation/diffs/answer-review-side-by-side.png",
+        "evaluation/parity.md",
+        "tests/e2e/review.spec.ts"
+      ],
+      "remainingEvidence": "Sixteen focused Results/Review workflows and the 124-workflow server E2E gate pass geometry, official filter labels, stable Not yet reviewed filter snapshots, failed reviewed-status rollback and retry after navigation, truthful unavailable scores, persistence, retry route safety, responsive and role-scoped media behavior. Initial Results/Review attempt-load failures expose an explicit retry without a document reload; malformed submission dates, negative/fractional elapsed timing and malformed review answer keys fail closed. The shared score-integrity validator fails closed across Results, History and Mocks when aggregate, section or review outcomes disagree, and rapid bookmark writes remain deterministic. At the measured 960 x 627 reference viewport, local Review now matches the red Your Answer and green Correct Answer VR/TFCT badges plus the unanswered five-statement DM feedback, inset and per-statement correct badges at desktop and 390 px. Selected DM states and every SJT review state remain unverified. Review filter/Report/notes Escape behavior and trigger restoration pass. The compact rail reuses shell SVGs. The retained visual pairs pass, but equivalent-content question states, per-question Over-Time timing data and remaining top-bar comparison are outstanding.",
       "acceptance": "Post-submit sequence, summary and question review pass matching-state visual and functional comparison."
     },
     {
@@ -58,19 +83,147 @@
       "priority": "P0",
       "area": "practice",
       "title": "Verify Category and timed/untimed intermediate states across measured breakpoints",
+      "status": "in_progress",
+      "owner": "root",
+      "evidence": [
+        "evaluation/reference/practice-category-live.png",
+        "evaluation/local/practice-category.png",
+        "evaluation/local/practice-time.png",
+        "evaluation/local/practice-untimed.png",
+        "evaluation/workstreams/practice-reference-phase3.md",
+        "tests/e2e/practice.spec.ts"
+      ],
+      "remainingEvidence": "Fifteen focused Practice workflows pass the authorised timing arrays/rates, SJT unit bounds and responsive grid. Setup now waits for authoritative Bootstrap category metadata before rendering controls or redirecting a direct Time route, rejects empty metadata as incomplete, clears stale Start errors on edits and locks timing/count/unit/retry controls while Start is pending. Exact same-state 1280 x 720 timed-grid and untimed box/style measurements match locally and are browser asserted. Exact-count guards include private VR passage metadata: partial or ungrouped passages are excluded, reachable counts are published separately from ordered passage units, and exact selection remains whole-passage and deterministic. Stable retry-ID deduplication, invalid untimed validation, semantic steps, delayed Start/clear route protection, cancelled-success reconciliation and partial clear through Bootstrap failure also pass. Category retains a valid matched pair, but timed, untimed and Start/action destinations still lack matching retained reference screenshots, equivalent exact evidence at the other breakpoints is incomplete, and official Start was not invoked.",
+      "acceptance": "Same-state reference/local comparisons cover Category, timed, untimed and Start transitions at desktop and mobile."
+    },
+    {
+      "id": "P0-DATA-001",
+      "priority": "P0",
+      "area": "question-data",
+      "title": "Import only completed and validated VR, DM and QR questions through a private local adapter",
+      "status": "in_progress",
+      "owner": "question_data",
+      "evidence": [
+        "orchestration/roles/question_data.md",
+        "evaluation/workstreams/question-data.md",
+        "tests/import/question-import.test.ts",
+        "tests/unit/question-source.test.ts"
+      ],
+      "remainingEvidence": "The schema-3 private importer/provider, sealed provenance, attempt-scoped media routes and public-build guards pass 60 focused synthetic tests. Each asset persists a SHA-256 contentDigest, requires the digest in its filename and is rehashed at import, load and serve time. Ordered semantic bank versions ignore timestamp/formatting/path noise but rotate for observable question/asset order and real content changes. Unresolved visuals and incomplete tables are excluded; accepted tables gain a verified caption and statement explanations persist. VR passage metadata can now express exact whole-passage reachable counts without making any private record eligible. Source metadata contains no explicit human approvals, so zero real records are imported; selected DM/QR candidates still require manual record and per-asset approval, while VR remains structurally ineligible.",
+      "acceptance": "A reproducible local import validates answers, explanations and image references, imports only explicitly complete/validated VR, DM and QR records, records exclusions without source mutation, and exposes no proprietary content to Git or deployment."
+    },
+    {
+      "id": "P0-SEC-001",
+      "priority": "P0",
+      "area": "repository-privacy",
+      "title": "Remove proprietary visual evidence from the already-public repository safely",
+      "status": "blocked",
+      "owner": "root",
+      "evidence": ["evaluation/workstreams/question-data.md"],
+      "blocker": "origin is public and current/history already track 18 reference/diff/local PNGs, including visible proprietary question material. Preserving evidence while changing repository visibility and rewriting history is destructive/external and requires an explicit owner decision and recovery plan.",
+      "acceptance": "Repository visibility is private, proprietary evidence is moved to an authorised ignored store, and any current/history removal is explicitly approved and recoverable."
+    },
+    {
+      "id": "P0-SEC-002",
+      "priority": "P0",
+      "area": "local-service-exposure",
+      "title": "Keep the import-capable application and API on loopback authority only",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/unit/local-exposure.test.ts", "tests/e2e/attempt-integrity.spec.ts", "vite.config.ts", "server/index.ts"],
+      "acceptance": "Development and preview expose no external-host exception or public destination, and the API strictly rejects non-loopback or malformed Host, each X-Forwarded-Host authority and Origin grammar."
+    },
+    {
+      "id": "P0-SEC-003",
+      "priority": "P0",
+      "area": "attempt-integrity",
+      "title": "Scope attempt mutations and retry correctness to persisted attempt data",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/e2e/attempt-integrity.spec.ts", "tests/unit/demo-api-integrity.test.ts", "server/index.ts", "src/demoApi.ts"],
+      "acceptance": "Foreign question IDs and invalid active-section indices are rejected without mutation, and retry correctness uses the submitted historical review snapshot."
+    },
+    {
+      "id": "P0-ATTEMPT-001",
+      "priority": "P0",
+      "area": "attempt-lifecycle-integrity",
+      "title": "Enforce terminal attempt immutability and strict creation contracts",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/e2e/attempt-integrity.spec.ts", "tests/unit/demo-api-integrity.test.ts", "server/index.ts", "src/demoApi.ts"],
+      "acceptance": "Only active attempts accept elapsed-time changes; submitted duration remains immutable; invalid activity/definition/section/mode/category/retry combinations are rejected; retry IDs are stable-deduplicated; non-Practice lazy timed expiry records the deadline as submittedAt; expired timed Practice remains active until its explicit decision."
+    },
+    {
+      "id": "P0-SCORE-001",
+      "priority": "P0",
+      "area": "score-integrity",
+      "title": "Validate score payloads consistently across Results, History and Mocks",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["src/scoreIntegrity.ts", "tests/unit/score-integrity.test.ts", "tests/e2e/review.spec.ts", "tests/e2e/mocks.spec.ts"],
+      "acceptance": "All three surfaces accept the same internally consistent partial score and fail closed on impossible aggregate counts, mismatched section totals, or incomplete/duplicate/mismatched persisted review outcomes without fabricating zero values."
+    },
+    {
+      "id": "P0-TIME-001",
+      "priority": "P0",
+      "area": "attempt-timing-integrity",
+      "title": "Measure Full Mocks from authoritative active-section intervals",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/e2e/attempt-integrity.spec.ts", "tests/unit/demo-api-integrity.test.ts", "server/index.ts", "src/demoApi.ts", "src/pages/Results.tsx"],
+      "acceptance": "Full elapsed time excludes transitions; timingVersion marks authoritative records; legacy active timing ignores mutable updatedAt; unverifiable legacy submitted Full timing is shown as unavailable."
+    },
+    {
+      "id": "P1-TIME-002",
+      "priority": "P1",
+      "area": "attempt-timing-integrity",
+      "title": "Replace client-asserted mutation timestamps if hostile loopback clients enter scope",
       "status": "open",
       "owner": "root",
-      "evidence": ["evaluation/local/practice-time.png", "evaluation/local/practice-untimed.png"],
-      "acceptance": "Same-state reference/local comparisons cover Category, timed, untimed and Start transitions at desktop and mobile."
+      "evidence": ["tests/e2e/attempt-integrity.spec.ts#expired timed Practice accepts an in-flight mutation but rejects mutations initiated after its deadline", "src/pages/Exam.tsx", "src/api.ts", "server/index.ts"],
+      "remainingEvidence": "The approved local UI captures mutationInitiatedAt when an answer, flag or navigation action enters its serialized save queue, so a genuinely pre-deadline write is accepted and a post-expiry action is rejected. This field is client asserted and can be forged by a hostile process with loopback access; it is not an authenticated server timestamp. Phase 1 accepts that limitation under the documented loopback-only controlled-client assumption. If hostile loopback clients become in scope, replace it with server-issued sequencing or another unforgeable deadline protocol.",
+      "acceptance": "The controlled-client assumption remains explicit and approved, or the server issues an unforgeable sequence/timestamp that preserves queued pre-deadline writes while rejecting all post-expiry mutations."
+    },
+    {
+      "id": "P0-DATA-002",
+      "priority": "P0",
+      "area": "question-data-integrity",
+      "title": "Make imported assets immutable and bank versions semantic",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/import/question-import.test.ts", "tests/unit/question-source.test.ts", "server/question-source.ts"],
+      "acceptance": "Assets persist and verify contentDigest at import, load and serve time with digest filenames; canonical bankVersion ignores non-semantic noise but preserves observable question and asset order; unresolved visuals/tables are excluded and statement explanations persist."
+    },
+    {
+      "id": "P0-BANK-001",
+      "priority": "P0",
+      "area": "attempt-integrity",
+      "title": "Prevent stale unfinished attempts from resuming after a question-bank update",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/e2e/practice.spec.ts", "tests/e2e/mocks.spec.ts", "tests/static/static-preview.spec.ts", "server/index.ts", "src/demoApi.ts"],
+      "acceptance": "Practice, Mocks and History never show CONTINUE for stale unfinished attempts, provide a safe restart, and preserve submitted results."
     },
     {
       "id": "P1-MOCK-001",
       "priority": "P1",
       "area": "subtest-mocks",
       "title": "Inspect and match complete Subtest Mock instructions, restrictions and completed review flow",
-      "status": "open",
+      "status": "in_progress",
       "owner": "root",
+      "evidence": ["tests/e2e/mocks.spec.ts"],
+      "remainingEvidence": "Seventeen focused Mocks/History workflows pass catalogue filters, explicit and retryable initial Bootstrap failure states, truthful unavailable metric/invalid-score/legacy-date states, shared score-integrity rejection, official-progress isolation, Subtest/Full route-state reset, dynamic 1440/1024/768/600/390 containment, mutation route protection, cancelled-success reconciliation, immutable completion and recovery. Malformed submitted/updated timestamps render Submission date unavailable, cannot pass date-range filters and leave both Attempts and Questions views usable. A deterministic out-of-order Bootstrap regression proves an older History snapshot cannot overwrite newer restart state. Official instructions/transitions remain unverified and no official attempt was consumed.",
       "acceptance": "Observed catalogue-to-review path is independently verified without consuming official attempts."
+    },
+    {
+      "id": "P1-MOCK-002",
+      "priority": "P1",
+      "area": "mock-history-integrity",
+      "title": "Select completed mock state by authoritative submission time",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/e2e/mocks.spec.ts#mock catalogue keeps the latest submitted result when older review metadata changes", "server/index.ts", "src/demoApi.ts"],
+      "acceptance": "Catalogue completion, submitted Bootstrap/History chronology and Review routing use submittedAt, so later notes or review metadata on an older attempt cannot make it appear newest."
     },
     {
       "id": "P1-PRA-002",
@@ -79,8 +232,48 @@
       "title": "Make Category and Retry Incorrect affect attempt composition",
       "status": "verified",
       "owner": "root",
-      "evidence": ["tests/e2e/qbank.spec.ts#Practice category and Retry Incorrect controls constrain the fixture query"],
-      "acceptance": "Selected categories filter at the API boundary and Retry Incorrect starts only missed questions from immutable submitted attempts."
+      "evidence": ["tests/e2e/qbank.spec.ts#Practice category and Retry Incorrect controls constrain the fixture query", "tests/e2e/practice.spec.ts#category and retry pools reject question counts they cannot honor"],
+      "acceptance": "Selected categories filter at the API boundary, impossible sizes are disabled, explicit counts are never silently shortened, and Retry Incorrect starts only missed questions from immutable submitted attempts or surfaces a clear undersized-pool error."
+    },
+    {
+      "id": "P1-PRA-003",
+      "priority": "P1",
+      "area": "practice-recovery",
+      "title": "Reconcile partial batch clears and expose semantic setup steps",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/e2e/practice.spec.ts#Practice setup rail exposes current and keyboard-operable completed steps", "tests/e2e/practice.spec.ts#batch clear reconciles successful deletions before retrying a partial failure"],
+      "acceptance": "The current setup step is semantic; partial clear removes successes locally through refresh failure; delayed stale clear cannot hijack a newer route and a successful cancelled clear reconciles into History."
+    },
+    {
+      "id": "P1-PRA-004",
+      "priority": "P1",
+      "area": "practice-selection-integrity",
+      "title": "Keep private VR Practice selection passage-atomic and exact",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["server/practice-selection.ts", "tests/unit/practice-selection.test.ts", "tests/e2e/practice.spec.ts#private VR passage metadata disables impossible exact counts before Start"],
+      "acceptance": "Partial, ungrouped, malformed and overlapping passage metadata fails closed; reachable counts and ordered unit totals remain distinct; every accepted request selects complete passages at the exact requested question count in stable source order."
+    },
+    {
+      "id": "P1-RETRY-001",
+      "priority": "P1",
+      "area": "results-history-integrity",
+      "title": "Keep retry eligibility and navigation truthful",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/e2e/review.spec.ts", "src/pages/Results.tsx", "src/pages/History.tsx"],
+      "acceptance": "Partial, incorrect and unanswered results may retry; retry IDs are stable-deduplicated in first-seen order; a late retry cannot replace a newer route; fully correct Practice History rows expose no dead Retry action."
+    },
+    {
+      "id": "P1-ROUTE-001",
+      "priority": "P1",
+      "area": "async-route-integrity",
+      "title": "Prevent delayed Practice, Mock and History mutations from hijacking newer routes",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/e2e/practice.spec.ts", "tests/e2e/mocks.spec.ts", "src/context.tsx"],
+      "acceptance": "Delayed Practice start/clear, Mock start/restart and History delete/retry/restart cannot navigate over a newer route; successful cancelled actions reconcile through refresh, and an older delayed Bootstrap snapshot cannot overwrite newer restart state."
     },
     {
       "id": "P1-REV-002",
@@ -109,16 +302,19 @@
       "title": "Verify official full-mock instructions, breaks and section transition screens",
       "status": "open",
       "owner": "root",
+      "evidence": ["tests/e2e/questions.spec.ts#isolated Full Mock handoffs survive reload and catalogue round trips without duplicate transitions", "tests/e2e/qbank.spec.ts#Full Mock locks all four sections"],
+      "remainingEvidence": "The isolated rehearsal verifies focus-safe and single-flight VR-to-DM-to-QR-to-SJT handoffs, prior-section locking, transition reload and catalogue resume, 1024/600/390/320 containment, final UI submission, Results and Full History. Official instructions, breaks, handoffs and terminal states were not opened or consumed and remain unverified.",
       "acceptance": "Every accessible transition/break state is documented and the fixture flow matches it."
     },
     {
       "id": "P1-SHELL-001",
       "priority": "P1",
       "area": "shell",
-      "title": "Finish logo, font, top-bar avatar and remaining navigation icon parity",
+      "title": "Finish font and remaining shell overlay parity",
       "status": "open",
       "owner": "root",
-      "evidence": ["evaluation/reference/practice-subtest-live.png", "evaluation/local/practice-desktop.png"],
+      "evidence": ["evaluation/reference/practice-subtest-live.png", "evaluation/local/practice-desktop.png", "src/components/ShellIcons.tsx", "tests/e2e/sidebar.spec.ts"],
+      "remainingEvidence": "Dedicated retained-reference SVGs cover every observed signed-in shell destination and the compact Review rail; the header has a dedicated MedEntry wordmark and 32 px non-interactive local avatar. Home routes to an honest local boundary, and header utility/account chrome declares its unavailable state. The 256 to 64 px rail, full/compact brand, disclosure chevrons and mounted subnavigation now transition smoothly; mobile navigation locks body scroll, closes on route/Back/breakpoint changes and restores scroll; all motion disables under prefers-reduced-motion. These pass 26/26 focused Sidebar workflows. Exact Museo Sans face parity remains blocked pending a licensed asset or authorised kit, and an exact same-state collapsed-shell comparison remains outstanding.",
       "acceptance": "Same-state shell overlays no longer show material branding, typography or icon substitutions."
     },
     {
@@ -128,18 +324,111 @@
       "title": "Regenerate visual baselines after responsive commit 2dcdb77",
       "status": "in_progress",
       "owner": "root",
-      "evidence": ["evaluation/diffs/answer-review-side-by-side.png", "tests/e2e/qbank.spec.ts"],
+      "evidence": [
+        "evaluation/diffs/answer-review-side-by-side.png",
+        "evaluation/visual-manifest.json",
+        "tests/e2e/qbank.spec.ts"
+      ],
+      "remainingEvidence": "Attempt Details (mean 5.92; 10.71% changed), Answer Review (16.32; 12.58%) and Practice Category (3.71; 7.93%) are current and pass their manifest thresholds in the complete regression gate. The manifest still does not cover timed/untimed setup, selected/corrected question states, official mock transitions, every responsive breakpoint or every QBank route.",
       "acceptance": "Reference/local screenshots use matching viewport/data state and current deployed code for every QBank route."
+    },
+    {
+      "id": "P1-SIDEBAR-001",
+      "priority": "P1",
+      "area": "remaining-sidebar",
+      "title": "Inventory and implement evidenced non-QBank sidebar destinations",
+      "status": "in_progress",
+      "owner": "sidebar",
+      "evidence": [
+        "orchestration/roles/sidebar.md",
+        "evaluation/workstreams/sidebar.md",
+        "evaluation/workstreams/autonomous-reference.md#chat-and-community-read-only-inspection",
+        "tests/e2e/sidebar.spec.ts",
+        "tests/e2e/qa.spec.ts"
+      ],
+      "remainingEvidence": "Twenty-six focused Sidebar workflows verify Calendar, Live Teaching, Learn, Analytics Performance/Errors, Skill Trainers and Interviews through truthful responsive/mobile boundaries, including smooth/reduced-motion shell transitions, disclosure state, mobile scroll locking and route/Back closure. Observed catalogue cards expose semantic headings and disabled/non-interactive unavailable actions rather than false destinations. Community has partial structural evidence for its heading/header action, discussion stream and right rail at 1280 x 720; the local shell uses synthetic privacy-safe content and exposes no posting or connected account behavior. Exact paired CSS viewports and connected/account-specific actions remain unavailable. Chat remains a non-transmitting boundary because private history was not copied.",
+      "acceptance": "Every implemented sidebar destination has a real route, responsive shell behavior, focused interaction coverage and an explicit observed/partial/unverified evidence status."
+    },
+    {
+      "id": "P1-SIDEBAR-002",
+      "priority": "P1",
+      "area": "remaining-sidebar-integrity",
+      "title": "Keep catalogue and Community boundaries semantic and non-interactive",
+      "status": "verified",
+      "owner": "sidebar",
+      "evidence": ["tests/e2e/sidebar.spec.ts", "src/pages/SidebarPages.tsx"],
+      "acceptance": "Observed Learn, Skill Trainers, Live Teaching and Interviews cards expose semantic headings without false launch destinations, while Community uses synthetic privacy-safe structure and keeps View all, Create Discussion and connected content non-interactive."
+    },
+    {
+      "id": "P1-REV-003",
+      "priority": "P1",
+      "area": "results-review",
+      "title": "Keep Results and Not-yet-reviewed pagination valid through responsive and persistence transitions",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/e2e/review.spec.ts", "tests/e2e/qa.spec.ts", "src/pages/Review.tsx", "src/styles/review.css"],
+      "acceptance": "Applying Not yet reviewed excludes already-reviewed items, captures a stable rail for that filter session, and rebuilds from persisted metadata when reapplied; failed review marks roll back. Results has no horizontal overflow or overlapping columns at 1440, 1024, 960, 900, 769, 768, 600 or 390 pixels."
+    },
+    {
+      "id": "P1-REV-004",
+      "priority": "P1",
+      "area": "review-integrity",
+      "title": "Serialize rapid bookmark mutations deterministically",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/e2e/review.spec.ts#rapid bookmark toggles stay deterministic while the first write is delayed", "src/pages/Review.tsx"],
+      "acceptance": "When the first bookmark write is delayed, rapid toggles preserve the final visible intent and persisted state instead of allowing an older completion to overwrite the newer choice."
+    },
+    {
+      "id": "P1-QS-006",
+      "priority": "P1",
+      "area": "question-responsive-integrity",
+      "title": "Contain active-question chrome and expiry overlays across canonical viewports",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/e2e/questions.spec.ts#active question chrome and overlays stay usable through canonical no-refresh resizing", "tests/e2e/questions.spec.ts#timed Practice expiry keeps the question visible until an explicit durable decision"],
+      "acceptance": "Without refresh, the active question and Time Expired overlay remain usable and free of horizontal document overflow at 1920 x 1080, 1440 x 900, 1280 x 800, 1024 x 768, 768 x 800, 600 x 800 and 390 x 844."
+    },
+    {
+      "id": "P1-MOCK-003",
+      "priority": "P1",
+      "area": "mock-analytics-boundary",
+      "title": "Remove fabricated analytics from empty Mock performance states",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/e2e/mocks.spec.ts", "src/pages/Mocks.tsx", "src/styles/mocks.css"],
+      "acceptance": "Metric and scope controls update visible unavailable copy, while the empty chart preserves layout without a fabricated numeric axis or cohort values."
+    },
+    {
+      "id": "P1-SHELL-002",
+      "priority": "P1",
+      "area": "shell",
+      "title": "Replace dead shell chrome and the silent Home redirect with truthful boundaries",
+      "status": "verified",
+      "owner": "root",
+      "evidence": ["tests/e2e/sidebar.spec.ts", "tests/e2e/qbank.spec.ts", "src/components/Shell.tsx", "src/App.tsx"],
+      "acceptance": "Desktop and mobile Home links open the explicit local Home boundary, and visible help, saved-items, notifications and account chrome expose disabled unavailable controls rather than dead decoration."
+    },
+    {
+      "id": "P1-AUTO-001",
+      "priority": "P1",
+      "area": "continuous-development",
+      "title": "Verify the repaired bounded multi-agent supervisor with a real worker cycle",
+      "status": "in_progress",
+      "owner": "root",
+      "evidence": ["run.sh", "scripts/orchestrator-runtime.sh", "tests/unit/orchestrator-security.test.ts", "evaluation/workstreams/orchestrator-cycle1-failure.md", "evaluation/workstreams/orchestrator-cycle-tests.md", "TEST_RESULTS.md"],
+      "remainingEvidence": "A real QA worker report reached the sequential integrator on 29 Dec 2026, but the integrator gate did not complete: 7/14 orchestration-security tests failed because the host denied nested sandbox-exec/process fingerprinting and one lifecycle assertion attempted to enumerate the private imported-data boundary. The other 98 unit tests, production build, 124 server-browser workflows, three static-preview workflows and three named visual comparisons passed. Prior synthetic runs demonstrated the native role boundary, exact role reports, bounded retries, worker failure gate and preview lifecycle, but acceptance still requires a real worker/integrator cycle whose complete canonical gate passes without weakening sandbox or private-data protections.",
+      "acceptance": "A bounded real worker and integrator cycle completes inside the enforced role boundary, leaves both preview ports reusable, records truthful reports and does not run regression after an exhausted worker or integrator failure."
     },
     {
       "id": "P2-DATA-001",
       "priority": "P2",
       "area": "phase-2-data",
-      "title": "Import official question bank and analytics",
+      "title": "Integrate the complete official bank and protected analytics",
       "status": "blocked",
       "owner": "phase-2",
-      "blocker": "Explicitly outside Phase 1; existing user databases must remain untouched.",
-      "acceptance": "Phase 2 authorisation and validated data adapter inputs are available."
+      "blocker": "The current authorised work is limited to completed and validated VR, DM and QR records in a private local import. Complete-bank definitions, SJT, cohort analytics and production delivery remain unavailable.",
+      "acceptance": "All official definitions are validated and a protected non-public data service is available."
     },
     {
       "id": "P2-STATIC-001",
@@ -158,18 +447,18 @@
       "title": "Surface API failures without unhandled rejections or stuck controls",
       "status": "verified",
       "owner": "root",
-      "evidence": ["tests/e2e/qbank.spec.ts#Mock launch failures recover without an unhandled rejection"],
-      "acceptance": "History, Results, Review and Mock mutations catch failures, show an alert and restore usable controls."
+      "evidence": ["tests/e2e/qbank.spec.ts#Mock launch failures recover without an unhandled rejection", "tests/e2e/practice.spec.ts", "tests/e2e/mocks.spec.ts", "src/context.tsx"],
+      "acceptance": "Mutations catch failures, reconcile partial/cancelled success even when refresh rejects, and generation guards deterministically prevent an older captured Bootstrap snapshot overwriting newer History restart state."
     },
     {
       "id": "P3-A11Y-001",
       "priority": "P3",
       "area": "accessibility",
-      "title": "Give navigator and confirmation overlays dialog semantics and truthful control states",
+      "title": "Expose truthful dialog, question, chart and navigation semantics",
       "status": "verified",
       "owner": "root",
-      "evidence": ["tests/e2e/qbank.spec.ts", "src/pages/Exam.tsx"],
-      "acceptance": "Named dialogs support Escape, focus containment/restoration and every decorative control is exposed as unavailable rather than actionable."
+      "evidence": ["tests/e2e/qbank.spec.ts", "tests/e2e/questions.spec.ts", "tests/e2e/review.spec.ts", "tests/e2e/sidebar.spec.ts", "src/pages/Exam.tsx", "src/pages/Review.tsx", "src/pages/Results.tsx", "src/components/Shell.tsx"],
+      "acceptance": "Named dialogs contain/restore focus; Review filters, Report and notes close on Escape and restore triggers; DM groups/tables, alerts, separators, charts and mobile navigation expose truthful state and keyboard behavior."
     }
   ]
 }

@@ -1,0 +1,811 @@
+/* Question-interface-owned overrides. See orchestration/roles/questions.md. */
+
+/* Retained DM/QR captures establish these exact fixed-band colours and dimensions. */
+.exam-header,
+.exam-footer {
+  background: #2b6ca5;
+}
+
+/* Keep the fixed assessment chrome inside the dynamic viewport while the
+ * browser is resized. The legacy rules use fixed bands; these bounds prevent
+ * those bands or their flex children from creating a second document-wide
+ * scroll surface at the desktop/mobile boundary. */
+.exam-screen {
+  width: 100%;
+  max-width: 100vw;
+  height: 100dvh;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.exam-header,
+.exam-toolbar,
+.exam-body,
+.exam-footer {
+  min-width: 0;
+  max-width: 100vw;
+}
+
+.exam-title {
+  flex: 1 1 auto;
+}
+
+.exam-status,
+.exam-toolbar button,
+.exam-footer button {
+  white-space: nowrap;
+}
+
+.exam-footer > div {
+  min-width: 0;
+}
+
+.exam-toolbar {
+  background: #80aee1;
+  border-top: 1px solid #fff;
+}
+
+.exam-status {
+  font-size: 16px;
+  line-height: 22px;
+}
+
+/* Pixel sampling of the retained 1600px VR header places the timer copy three
+ * pixels above the old local rendering. Its 20px clock occupies x=1413..1432,
+ * while the retained 30x19 question-position mark begins twelve pixels farther
+ * left than the previous compact glyph. */
+.exam-timer {
+  transform: translateY(-3px);
+}
+
+.exam-status > span:last-child {
+  transform: translateY(-1px);
+}
+
+.exam-clock-icon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+}
+
+.exam-toolbar {
+  padding-right: 12px;
+  padding-left: 12px;
+}
+
+/* Dedicated glyphs reproduce the retained UCAT chrome without depending on
+ * a generic icon set whose stroke language differs materially. */
+.exam-glyph {
+  display: block;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.exam-position-icon {
+  width: 30px;
+  height: 19px;
+}
+
+.exam-calculator-icon,
+.exam-flag-icon {
+  width: 19px;
+  height: 20px;
+}
+
+.exam-quit-icon,
+.exam-arrow-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.exam-navigator-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.exam-mai-icon {
+  width: 27px;
+  height: 27px;
+  color: #202020;
+  overflow: hidden;
+  transform: translateY(-2.5px);
+}
+
+.exam-footer .next-button {
+  color: #fff;
+}
+
+/* The live product eases utility/control state changes. Limit motion to
+ * paint-only properties so divider dragging and question navigation remain
+ * immediate and deterministic. */
+.exam-toolbar button,
+.exam-footer button,
+.exam-mai {
+  transition:
+    color 160ms cubic-bezier(.4, 0, .2, 1),
+    background-color 160ms cubic-bezier(.4, 0, .2, 1),
+    box-shadow 160ms cubic-bezier(.4, 0, .2, 1),
+    transform 160ms cubic-bezier(.4, 0, .2, 1);
+}
+
+.navigator-panel,
+.calculator {
+  animation: exam-overlay-enter 180ms cubic-bezier(.2, .8, .2, 1) both;
+}
+
+@keyframes exam-overlay-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(.99);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Retained footer labels occupy a 20px face (for example Navigator spans
+ * x=1423..1508 and Next x=1522..1563 on the 1600px VR canvas). */
+.exam-footer button {
+  font-size: 20px;
+  line-height: 28px;
+}
+
+.exam-footer .exit-button {
+  gap: 8px;
+}
+
+/* A read-only live pass established that ordinary-Practice Next opens the
+ * prescore state. Unobserved mock-only terminal states retain visible-only
+ * semantics in the component. */
+.exam-footer .terminal-next {
+  min-height: 35px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 28px;
+  text-decoration: underline;
+}
+
+/* The isolated Full Mock handoff must remain usable after a direct reload and
+ * throughout live viewport resizing. The exact official break screen is still
+ * unverified, so these rules change only containment and focus affordance. */
+.transition-screen {
+  width: 100%;
+  max-width: 100vw;
+  min-width: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: hidden;
+}
+
+.transition-card,
+.transition-next {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.transition-card {
+  padding: clamp(24px, 5vw, 50px);
+}
+
+.transition-card > .button {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.practice-navigator-panel {
+  width: min(760px, calc(100vw - 30px));
+}
+
+.practice-navigator-panel > header {
+  padding-bottom: 18px;
+}
+
+.practice-navigator-panel > header p {
+  margin: 0;
+}
+
+.question-status-table-wrap {
+  min-width: 0;
+  max-height: min(55vh, 480px);
+  overflow: auto;
+  border-top: 1px solid #dedfe2;
+  border-bottom: 1px solid #dedfe2;
+}
+
+.question-status-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.question-status-table th,
+.question-status-table td {
+  padding: 12px 18px;
+  border-bottom: 1px solid #e6e7e9;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.question-status-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #f6f6f6;
+  font-weight: 600;
+}
+
+.question-status-table th:first-child,
+.question-status-table td:first-child {
+  width: 38%;
+}
+
+.question-status-table th:last-child,
+.question-status-table td:last-child {
+  width: 30%;
+}
+
+.question-status-table tbody tr.current {
+  background: #eef6fc;
+}
+
+.question-status-table td button {
+  border: 0;
+  padding: 3px 0;
+  color: #202020;
+  background: transparent;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.navigator-reference-summary {
+  padding: 14px 24px 0;
+  font-weight: 600;
+}
+
+.navigator-reference-footer {
+  justify-content: flex-end !important;
+}
+
+.quit-attempt-modal p:last-of-type {
+  color: #232323;
+  font-weight: 600;
+}
+
+/* The live timed-Practice expiry state uses the legacy UCAT blue dialog over
+ * an otherwise unchanged question canvas. It is deliberately not a generic
+ * application modal: there is no dimmer, close control or Escape dismissal. */
+.time-expired-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: transparent;
+}
+
+.time-expired-modal {
+  width: min(580px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  border: 1px solid #2b6ca5;
+  border-radius: 0;
+  color: #fff;
+  background: #2b6ca5;
+  box-shadow: none;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+.time-expired-modal h2 {
+  min-height: 34px;
+  margin: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, .9);
+  padding: 5px 10px 4px;
+  color: inherit;
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 24px;
+}
+
+.time-expired-content {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 12px;
+  padding: 17px 28px 19px;
+}
+
+.time-expired-info {
+  width: 30px;
+  height: 30px;
+  margin-top: 2px;
+  border: 1px solid rgba(255, 255, 255, .8);
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(#75a9d7, #1f659f);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .12);
+  font-family: Georgia, serif;
+  font-size: 22px;
+  font-weight: 700;
+  font-style: normal;
+  line-height: 28px;
+  text-align: center;
+}
+
+.time-expired-content strong,
+.time-expired-content p {
+  font-size: 18px;
+  line-height: 19px;
+}
+
+.time-expired-content strong {
+  display: block;
+  margin: 0 0 5px;
+  font-weight: 400;
+}
+
+.time-expired-content p {
+  margin: 0;
+}
+
+.time-expired-content .time-expired-error {
+  margin-top: 10px;
+  border: 1px solid rgba(255, 255, 255, .8);
+  padding: 7px 9px;
+  color: #fff;
+  background: rgba(107, 0, 0, .35);
+}
+
+.time-expired-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 24px;
+}
+
+.time-expired-actions button {
+  min-height: 28px;
+  border: 1px solid #fff;
+  border-radius: 0;
+  padding: 2px 12px;
+  color: #fff;
+  background: transparent;
+  font: inherit;
+  font-size: 18px;
+  line-height: 22px;
+  cursor: pointer;
+}
+
+.time-expired-actions button:focus-visible {
+  outline: 2px solid #ffff00;
+  outline-offset: 2px;
+}
+
+.time-expired-actions button:disabled {
+  cursor: wait;
+  opacity: .58;
+}
+
+@media (max-width: 600px) {
+  .navigator-overlay {
+    padding: 8px;
+  }
+
+  .practice-navigator-panel > header {
+    padding: 16px 14px 12px;
+  }
+
+  .navigator-reference-summary {
+    padding: 12px 14px 0;
+  }
+
+  .navigator-reference-footer {
+    padding: 12px 14px !important;
+  }
+
+  .question-status-table-wrap {
+    max-height: 48dvh;
+  }
+
+  .calculator {
+    right: 16px;
+    width: min(280px, calc(100vw - 32px));
+    max-height: calc(100dvh - 124px);
+    overflow-y: auto;
+  }
+
+  .time-expired-content {
+    grid-template-columns: 26px minmax(0, 1fr);
+    gap: 9px;
+    padding: 14px;
+  }
+
+  .time-expired-info {
+    width: 26px;
+    height: 26px;
+    font-size: 19px;
+    line-height: 24px;
+  }
+
+  .time-expired-content strong,
+  .time-expired-content p,
+  .time-expired-actions button {
+    font-size: 16px;
+    line-height: 18px;
+  }
+
+  .time-expired-actions {
+    align-items: stretch;
+    flex-direction: column;
+    margin-top: 18px;
+  }
+}
+
+.prescore-screen {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: #f1f1f1;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+.prescore-heading {
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  padding: 12px 24px;
+  color: #fff;
+  background: #2b6ca5;
+}
+
+.prescore-heading h1 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 32px;
+}
+
+.prescore-main {
+  width: min(980px, calc(100% - 48px));
+  flex: 1;
+  align-self: center;
+  padding: 28px 0 88px;
+}
+
+.prescore-error {
+  margin: 0 0 18px;
+  border: 1px solid #ffc5c1;
+  border-radius: 4px;
+  padding: 10px 14px;
+  background: #fff1f0;
+}
+
+.prescore-instructions,
+.prescore-section {
+  margin-bottom: 18px;
+  border: 1px solid #d9dadd;
+  background: #fff;
+}
+
+.prescore-instructions {
+  padding: 22px 24px;
+}
+
+.prescore-instructions h2 {
+  margin: 0;
+}
+
+.prescore-section-toggle {
+  width: 100%;
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border: 0;
+  padding: 12px 24px;
+  background: #fff;
+  font-size: 18px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.prescore-filters {
+  display: flex;
+  gap: 8px;
+  padding: 16px 18px;
+  border-top: 1px solid #dedfe2;
+  overflow-x: auto;
+}
+
+.prescore-filters button {
+  min-height: 40px;
+  flex: 0 0 auto;
+  border: 1px solid #f2473a;
+  border-radius: 4px;
+  padding: 0 16px;
+  color: #252525;
+  background: #fff;
+  cursor: pointer;
+}
+
+.prescore-filters button.selected {
+  color: #fff;
+  background: #f2473a;
+}
+
+.prescore-empty {
+  margin: 0;
+  padding: 28px 24px;
+  border-top: 1px solid #dedfe2;
+  color: #666;
+}
+
+.prescore-footer {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 20px;
+  color: #fff;
+  background: #2b6ca5;
+}
+
+.prescore-footer button {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  padding: 0 4px;
+  color: inherit;
+  background: transparent;
+  font-size: 18px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* All retained VR screens use an inset #006daa rail: x=956-963 at the
+ * 1600 px canvas, y=89-963 between the fixed utility and footer bands. */
+.question-layout.split .question-divider {
+  height: auto;
+  margin: 2px 0 1px;
+  background: #006daa;
+}
+
+/* The archived DM/QR/VR radio rows share the same compact alignment: the
+ * 17 px control begins at the 20 px content edge, A. begins 22 px later,
+ * and the answer copy begins 65 px from that edge. */
+.exam-body .option-row {
+  gap: 5px;
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.exam-body .option-row input {
+  margin: 0;
+}
+
+.exam-body .option-letter {
+  flex: 0 0 38px;
+  width: 38px;
+}
+
+.question-stem p {
+  margin: 0 0 16px;
+  white-space: pre-line;
+}
+
+.question-assets {
+  display: grid;
+  gap: 16px;
+  width: min(100%, 720px);
+  max-width: 100%;
+  margin: 0 0 18px;
+}
+
+.question-asset {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+.question-asset img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: min(52vh, 560px);
+  object-fit: contain;
+}
+
+.question-asset-fallback {
+  display: grid;
+  min-height: 96px;
+  place-items: center;
+  padding: 16px;
+  border: 1px dashed #9aa4b2;
+  color: #4b5563;
+  background: #f7f8fa;
+  text-align: center;
+}
+
+/* DM and QR use one canvas even when their question carries stimulus text. */
+.question-dm .answer-pane,
+.question-qr .answer-pane {
+  width: 100%;
+}
+
+/*
+ * The unanswered DM archive shows a 510/82/16 statement grid. The separate
+ * shared answer bank is not reproduced because its input semantics remain
+ * unverified; the existing per-row fixture controls stay visible and usable.
+ */
+.dm-statement-workspace {
+  width: 608px;
+  max-width: 100%;
+}
+
+.dm-statement-workspace .statement-list {
+  gap: 16px;
+  width: 608px;
+  max-width: 100%;
+}
+
+.dm-statement-workspace .statement-row {
+  display: grid;
+  grid-template-columns: 510px 82px;
+  gap: 16px;
+  width: 608px;
+  min-height: 45px;
+  padding: 0;
+  border: 0;
+}
+
+.dm-statement-workspace .statement-row .statement-copy {
+  min-height: 45px;
+  border: 1px solid #222;
+  padding: 10px 18px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  font-weight: 400;
+  line-height: 22.5px;
+}
+
+.dm-statement-workspace .yesno-options {
+  min-height: 45px;
+  border: 1px solid #222;
+  background: #bab1b1;
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: 0;
+  overflow: hidden;
+}
+
+.dm-statement-workspace .yesno-options label {
+  min-width: 0;
+  min-height: 0;
+  justify-content: center;
+  color: #111;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.dm-statement-workspace .yesno-options label:hover,
+.dm-statement-workspace .yesno-options label:focus-within,
+.dm-statement-workspace .yesno-options label:has(input:checked) {
+  color: #111;
+  background: rgba(255, 255, 255, .86);
+}
+
+.dm-statement-workspace .yesno-options i {
+  width: 14px;
+  height: 14px;
+}
+
+.navigator-grid .navigator-empty {
+  grid-column: 1 / -1;
+  margin: 8px 0;
+  color: #666;
+  text-align: center;
+}
+
+@media (max-width: 768px) {
+  .question-assets {
+    width: 100%;
+  }
+
+  .question-asset img {
+    max-height: 38vh;
+  }
+
+  .dm-statement-workspace {
+    display: block;
+    width: 100%;
+  }
+
+  .dm-statement-workspace .statement-list,
+  .dm-statement-workspace .statement-row {
+    width: 100%;
+  }
+
+  .dm-statement-workspace .statement-row {
+    grid-template-columns: minmax(0, 1fr) 72px;
+    gap: 8px;
+  }
+
+  .question-status-table th,
+  .question-status-table td {
+    padding: 10px 9px;
+    font-size: 13px;
+  }
+
+  .prescore-main {
+    width: calc(100% - 24px);
+    padding-top: 12px;
+  }
+
+  .prescore-heading {
+    padding: 10px 14px;
+  }
+
+  .prescore-heading h1 {
+    font-size: 20px;
+    line-height: 28px;
+  }
+
+  .prescore-section-toggle {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 14px;
+  }
+
+  .prescore-footer button {
+    font-size: 15px;
+  }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .exam-toolbar button,
+  .exam-footer button,
+  .exam-mai {
+    transition: none;
+  }
+
+  .navigator-panel,
+  .calculator {
+    animation: none;
+  }
+}
+
+@media (max-width: 320px) {
+  .calculator {
+    right: 8px;
+    width: calc(100vw - 16px);
+  }
+
+  .exam-footer > div {
+    gap: 7px;
+  }
+
+  .exam-footer button,
+  .exam-footer .terminal-next {
+    font-size: 14px;
+  }
+}

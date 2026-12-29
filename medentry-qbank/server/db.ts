@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,7 +7,9 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const dataDir = resolve(here, '..', 'data');
 mkdirSync(dataDir, { recursive: true });
-const dbPath = process.env.MEDENTRY_DB_PATH || resolve(dataDir, 'phase1.sqlite');
+const dbPath = resolve(process.env.MEDENTRY_DB_PATH || resolve(dataDir, 'phase1.sqlite'));
+
+export const databaseIdentity = createHash('sha256').update(dbPath).digest('hex');
 
 export const db = new DatabaseSync(dbPath);
 db.exec(`
@@ -25,6 +28,8 @@ db.exec(`
     updated_at TEXT NOT NULL,
     submitted_at TEXT,
     deadline INTEGER,
+    active_started_at INTEGER,
+    timing_version INTEGER,
     elapsed_seconds INTEGER NOT NULL DEFAULT 0,
     current_index INTEGER NOT NULL DEFAULT 0,
     current_section INTEGER NOT NULL DEFAULT 0,
@@ -39,6 +44,14 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_attempts_updated_at ON attempts(updated_at DESC);
 `);
+
+const attemptColumns = db.prepare('PRAGMA table_info(attempts)').all() as Array<{ name: string }>;
+if (!attemptColumns.some((column) => column.name === 'active_started_at')) {
+  db.exec('ALTER TABLE attempts ADD COLUMN active_started_at INTEGER');
+}
+if (!attemptColumns.some((column) => column.name === 'timing_version')) {
+  db.exec('ALTER TABLE attempts ADD COLUMN timing_version INTEGER');
+}
 
 export function resetForTests() {
   db.exec('DELETE FROM attempts');

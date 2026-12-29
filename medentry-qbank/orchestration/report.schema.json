@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["role", "status", "summary", "filesChanged", "testsRun", "blockers", "queueRecommendations"],
+  "properties": {
+    "role": { "type": "string" },
+    "status": { "enum": ["completed", "partial", "blocked", "failed"] },
+    "summary": { "type": "string" },
+    "filesChanged": { "type": "array", "items": { "type": "string" } },
+    "testsRun": { "type": "array", "items": { "type": "string" } },
+    "blockers": { "type": "array", "items": { "type": "string" } },
+    "queueRecommendations": { "type": "array", "items": { "type": "string" } }
+  }
+}

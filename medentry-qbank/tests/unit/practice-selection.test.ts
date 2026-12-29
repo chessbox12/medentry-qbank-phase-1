@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest';
+import { completePassageGroups, passageUnitQuestionCounts, reachablePassageQuestionCounts, selectExactPassageQuestions } from '../../server/practice-selection.js';
+
+const questions = new Map([
+  ['a1', { id: 'a1', groupId: 'passage-a' }],
+  ['a2', { id: 'a2', groupId: 'passage-a' }],
+  ['a3', { id: 'a3', groupId: 'passage-a' }],
+  ['b1', { id: 'b1', groupId: 'passage-b' }],
+  ['b2', { id: 'b2', groupId: 'passage-b' }],
+  ['c1', { id: 'c1', groupId: 'passage-c' }],
+  ['c2', { id: 'c2', groupId: 'passage-c' }],
+  ['ungrouped', { id: 'ungrouped' }],
+]);
+const ids = [...questions.keys()];
+const lookup = (id: string) => questions.get(id);
+
+describe('Practice passage selection', () => {
+  it('excludes partial and ungrouped passages without expanding a category filter', () => {
+    expect(completePassageGroups(ids, ['a1', 'a2', 'b1', 'b2', 'ungrouped'], lookup)).toEqual([
+      ['b1', 'b2'],
+    ]);
+  });
+
+  it('merges repeated group IDs in source order without counting duplicate section IDs', () => {
+    expect(completePassageGroups(
+      ['a1', 'b1', 'a1', 'a2', 'b2', 'a3'],
+      ['a1', 'a2', 'a3', 'b1', 'b2'],
+      lookup,
+    )).toEqual([
+      ['a1', 'a2', 'a3'],
+      ['b1', 'b2'],
+    ]);
+  });
+
+  it('keeps category scopes passage-atomic and ignores mismatched lookup records', () => {
+    const mismatchedLookup = (id: string) => id === 'a2' ? { id: 'other-id', groupId: 'passage-a' } : lookup(id);
+    expect(completePassageGroups(ids, ['a1', 'a2', 'a3', 'c1', 'c2'], mismatchedLookup)).toEqual([
+      ['c1', 'c2'],
+    ]);
+    expect(completePassageGroups(ids, ['a1', 'a2', 'c1', 'c2'], lookup)).toEqual([
+      ['c1', 'c2'],
+    ]);
+  });
+
+  it('finds a stable whole-passage combination for an exact requested count', () => {
+    const groups = completePassageGroups(ids, ids, lookup);
+    expect(selectExactPassageQuestions(groups, 5)).toEqual(['a1', 'a2', 'a3', 'b1', 'b2']);
+    expect(selectExactPassageQuestions(groups, 6)).toBeNull();
+    expect(selectExactPassageQuestions(groups, 1)).toBeNull();
+  });
+
+  it('returns an empty exact selection only for an explicit zero request', () => {
+    expect(selectExactPassageQuestions([['a1', 'a2']], 0)).toEqual([]);
+  });
+
+  it('fails closed for invalid counts and malformed or overlapping groups', () => {
+    const invalidGroups = [
+      [[]],
+      [['']],
+      [['a1', 'a1']],
+      [['a1'], ['a1']],
+    ];
+    for (const groups of invalidGroups) {
+      expect(selectExactPassageQuestions(groups, 1)).toBeNull();
+      expect(reachablePassageQuestionCounts(groups)).toEqual([]);
+      expect(passageUnitQuestionCounts(groups)).toEqual([]);
+    }
+    for (const requested of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(selectExactPassageQuestions([['a1']], requested)).toBeNull();
+    }
+    expect(selectExactPassageQuestions([], 0)).toEqual([]);
+    expect(selectExactPassageQuestions([], 1)).toBeNull();
+  });
+
+  it('publishes exact reachable counts separately from ordered unit totals', () => {
+    const groups = [['a1', 'a2', 'a3'], ['b1', 'b2'], ['c1', 'c2']];
+    expect(reachablePassageQuestionCounts(groups)).toEqual([2, 3, 4, 5, 7]);
+    expect(passageUnitQuestionCounts(groups)).toEqual([3, 5, 7]);
+  });
+
+  it('matches a brute-force oracle for every small synthetic group-size combination', () => {
+    const sizeSets: number[][] = [[]];
+    for (let length = 1; length <= 5; length += 1) {
+      const build = (prefix: number[]) => {
+        if (prefix.length === length) {
+          sizeSets.push(prefix);
+          return;
+        }
+        for (let size = 1; size <= 4; size += 1) build([...prefix, size]);
+      };
+      build([]);
+    }
+
+    for (const sizes of sizeSets) {
+      const groups = sizes.map((size, groupIndex) => Array.from(
+        { length: size },
+        (_, questionIndex) => `g${groupIndex}-q${questionIndex}`,
+      ));
+      const total = sizes.reduce((sum, size) => sum + size, 0);
+      const expected = new Set<number>();
+      for (let mask = 1; mask < 2 ** sizes.length; mask += 1) {
+        let count = 0;
+        for (let index = 0; index < sizes.length; index += 1) {
+          if (mask & (1 << index)) count += sizes[index];
+        }
+        expected.add(count);
+      }
+
+      expect(reachablePassageQuestionCounts(groups)).toEqual([...expected].sort((left, right) => left - right));
+      expect(passageUnitQuestionCounts(groups)).toEqual(sizes.map((_, index) => sizes.slice(0, index + 1).reduce((sum, size) => sum + size, 0)));
+
+      for (let requested = 0; requested <= total + 1; requested += 1) {
+        const selected = selectExactPassageQuestions(groups, requested);
+        const reachable = requested === 0 || expected.has(requested);
+        expect(selected === null).toBe(!reachable);
+        if (selected) {
+          expect(selected).toHaveLength(requested);
+          expect(new Set(selected).size).toBe(selected.length);
+          const selectedGroups = groups.filter((group) => selected.includes(group[0]));
+          expect(selected).toEqual(selectedGroups.flat());
+        }
+      }
+    }
+  }, 120_000);
+});

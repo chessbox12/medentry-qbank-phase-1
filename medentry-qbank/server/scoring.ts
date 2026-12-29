@@ -1,5 +1,5 @@
 import type { ResponseValue, Score, Section } from '../src/types.js';
-import { questionById, responseScore } from './fixtures.js';
+import { questionById, responseScore } from './question-source.js';
 
 export function scoreAttempt(idsBySection: Record<Section, string[]>, responses: Record<string, ResponseValue>): Score {
   const score: Score = { earned: 0, possible: 0, unanswered: 0, correct: 0, partial: 0, incorrect: 0, bySection: {} };

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
-import { CalendarDays, Clock3, RotateCcw } from "lucide-react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLayoutEffect, useRef, useState } from "react";
+import { BookOpen, CalendarDays, Clock3, RotateCcw } from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { Shell, sectionNames } from "../components/Shell";
 import { useAppState } from "../context";
-import type { Attempt, ResponseValue, ReviewQuestion } from "../types";
+import { hasValidScore, responseOutcome } from "../scoreIntegrity";
+import type { Attempt } from "../types";
 
 export function Results() {
   const { id } = useParams();
@@ -12,41 +13,74 @@ export function Results() {
   const { refresh } = useAppState();
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [error, setError] = useState("");
+  const [loadRevision, setLoadRevision] = useState(0);
   const [retryBusy, setRetryBusy] = useState(false);
   const [view, setView] = useState<"question" | "unit">("question");
-  const load = useCallback(async () => {
-    if (!id) return;
-    try {
-      const value = await api.attempt(id);
+  const retryLock = useRef(false);
+  const retryOperation = useRef(0);
+  const mountedRef = useRef(false);
+  useLayoutEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      retryOperation.current += 1;
+      retryLock.current = false;
+    };
+  }, []);
+  useLayoutEffect(() => {
+    let current = true;
+    retryOperation.current += 1;
+    retryLock.current = false;
+    setRetryBusy(false);
+    setAttempt(null);
+    setError("");
+    setView("question");
+    if (!id) return () => { current = false; };
+    void api.attempt(id).then((value) => {
+      if (!current) return;
       if (value.status !== "submitted") {
         navigate(`/attempt/${value.id}`, { replace: true });
         return;
       }
       setAttempt(value);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Result unavailable");
-    }
-  }, [id, navigate]);
-  useEffect(() => {
-    void load();
-  }, [load]);
+    }).catch((cause: unknown) => {
+      if (current) setError(cause instanceof Error ? cause.message : "Result unavailable");
+    });
+    return () => { current = false; };
+  }, [id, loadRevision, navigate]);
   const retry = async () => {
-    if (!attempt) return;
+    if (!attempt || retryLock.current) return;
+    const operation = ++retryOperation.current;
+    retryLock.current = true;
     setRetryBusy(true); setError("");
     try {
       const next = await api.retry(attempt.id);
-      await refresh();
+      if (!mountedRef.current || retryOperation.current !== operation) {
+        void refresh().catch(() => undefined);
+        return;
+      }
+      try { await refresh(); } catch { /* The destination loads the created retry directly. */ }
+      if (!mountedRef.current || retryOperation.current !== operation) return;
       navigate(`/attempt/${next.id}`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Incorrect questions could not be retried.");
-    } finally { setRetryBusy(false); }
+      if (mountedRef.current && retryOperation.current === operation) {
+        setError(cause instanceof Error ? cause.message : "Incorrect questions could not be retried.");
+      }
+    } finally {
+      if (retryOperation.current === operation) {
+        retryLock.current = false;
+        if (mountedRef.current) setRetryBusy(false);
+      }
+    }
   };
-  if (!attempt)
-    return <div className="center-message">{error || "Loading result…"}</div>;
-  const score = attempt.score!;
-  const percent = score.possible
+  if (!attempt) return <Shell><div className="page-card results-page"><div className="center-message">
+    {error ? <><p className="error-text" role="alert">{error}</p><button className="button primary" onClick={() => setLoadRevision((value) => value + 1)}>TRY AGAIN</button></> : "Loading result…"}
+  </div></div></Shell>;
+  const score = hasValidScore(attempt.score, attempt) ? attempt.score : null;
+  const legacyTiming = attempt.timingVersion !== 1;
+  const percent = score?.possible
     ? Math.round((score.earned / score.possible) * 100)
-    : 0;
+    : score ? 0 : null;
   const outcomes = (attempt.review ?? []).map((question) => ({ question, ...responseOutcome(question, attempt.responses[question.id]) }));
   const units = Array.from(outcomes.reduce((groups, outcome) => {
     const key = `${sectionNames[outcome.question.section]} · ${outcome.question.category}`;
@@ -60,7 +94,7 @@ export function Results() {
     <Shell>
       <div className="page-card results-page">
         {error && <p className="error-text" role="alert">{error}</p>}
-        <div className="breadcrumb">History / {attempt.label}</div>
+        <div className="breadcrumb"><Link to="/ucat/qbank/history">History</Link> / {attempt.label}</div>
         <h1>{attempt.label}</h1>
         <div className="results-layout">
           <aside className="attempt-summary">
@@ -70,10 +104,10 @@ export function Results() {
               <span>
                 Date
                 <strong>
-                  {new Date(attempt.submittedAt!).toLocaleString("en-AU", {
+                  {hasValidDate(attempt.submittedAt) ? new Date(attempt.submittedAt).toLocaleString("en-AU", {
                     dateStyle: "medium",
                     timeStyle: "short",
-                  })}
+                  }) : "Unavailable"}
                 </strong>
               </span>
             </div>
@@ -82,22 +116,16 @@ export function Results() {
               <span>
                 Time Taken
                 <strong>
-                  {formatDuration(
-                    attempt.elapsedSeconds ||
-                      Math.max(
-                        1,
-                        Math.round(
-                          (new Date(attempt.submittedAt!).getTime() -
-                            new Date(attempt.createdAt).getTime()) /
-                            1000,
-                        ),
-                      ),
-                  )}
+                  {legacyTiming
+                    ? "Unavailable for this legacy attempt"
+                    : hasValidElapsedSeconds(attempt.elapsedSeconds)
+                      ? formatDuration(attempt.elapsedSeconds)
+                      : "Unavailable"}
                 </strong>
               </span>
             </div>
             <div>
-              <CalendarDays size={19} />
+              <BookOpen size={19} data-result-icon="subtest" />
               <span>
                 {attempt.activityType === "practice" ? "Subtest" : "Activity"}
                 <strong>
@@ -112,23 +140,23 @@ export function Results() {
               <span>
                 Grade
                 <strong>
-                  {score.earned} / {score.possible}
+                  {score ? `${score.earned} / ${score.possible}` : "Unavailable"}
                 </strong>
               </span>
             </div>
-            {attempt.activityType !== "full" &&
-              score.incorrect + score.unanswered > 0 && (
-                <button className="retry-link" disabled={retryBusy} onClick={retry}>
+            {score && attempt.activityType !== "full" &&
+              score.incorrect + score.partial + score.unanswered > 0 && (
+                <button className="retry-link" disabled={retryBusy} aria-busy={retryBusy} onClick={retry}>
                   <RotateCcw size={17} />
                   Retry Incorrect Questions
                 </button>
               )}
-            <button
+            <Link
               className="button primary wide"
-              onClick={() => navigate(`/review/${attempt.id}/1`)}
+              to={`/review/${attempt.id}/1`}
             >
               REVIEW QUESTIONS
-            </button>
+            </Link>
             <button
               className="button outline wide"
               onClick={() => navigate("/ucat/qbank/practice/subtest")}
@@ -137,13 +165,23 @@ export function Results() {
             </button>
           </aside>
           <section className="result-detail">
-            <div className="segmented result-segment">
-              <button className={view === "question" ? "selected" : ""} onClick={() => setView("question")}>QUESTION</button>
-              <button className={view === "unit" ? "selected" : ""} onClick={() => setView("unit")}>GROUP BY UNIT</button>
+            <div className="segmented result-segment" role="group" aria-label="Results grouping">
+              <button aria-pressed={view === "question"} className={view === "question" ? "selected" : ""} onClick={() => setView("question")}>QUESTION</button>
+              <button aria-pressed={view === "unit"} className={view === "unit" ? "selected" : ""} onClick={() => setView("unit")}>GROUP BY UNIT</button>
             </div>
-            {view === "question" ? <>
-              <div className="outcome-chart-heading"><strong>Question outcomes</strong><span>Per-question timing is unavailable for Phase 1 fixtures.</span></div>
-              <div className="timing-chart" aria-label="Per-question outcomes">
+            {view === "question" ? outcomes.length ? <>
+              <p className="timing-unavailable" id="timing-unavailable">
+                Per-question timing is unavailable for Phase 1 fixtures.
+              </p>
+              <ol className="visually-hidden" id="question-outcome-summary">
+                {outcomes.map((outcome, index) => <li key={outcome.question.id}>Question {index + 1}: {outcome.state === "partial" ? "partially correct" : outcome.state}</li>)}
+              </ol>
+              <div
+                className="timing-chart"
+                role="img"
+                aria-label="Per-question outcomes"
+                aria-describedby="timing-unavailable question-outcome-summary"
+              >
                 {outcomes.map((outcome, index) => (
                   <div key={outcome.question.id} title={`Question ${index + 1}: ${outcome.state}`}>
                     <span className={outcome.state} />
@@ -152,12 +190,16 @@ export function Results() {
                 ))}
               </div>
               <div className="chart-legend"><span className="correct-dot" />Correct <span className="partial-dot" />Partially Correct <span className="incorrect-dot" />Incorrect <span className="unanswered-dot" />Unanswered</div>
-            </> : <div className="unit-breakdown"><h2>Performance by unit</h2>{units.map(([unit, value]) => <div key={unit}><span>{unit}</span><strong>{Number(value.earned.toFixed(2))} / {value.possible}</strong></div>)}</div>}
+            </> : <p className="result-unavailable" role="status">Question outcomes are unavailable for this attempt.</p>
+              : score && units.length ? <div className="unit-breakdown"><h2>Performance by unit</h2>{units.map(([unit, value]) => <div key={unit}><span>{unit}</span><strong>{Number(value.earned.toFixed(2))} / {value.possible}</strong></div>)}</div>
+                : <div className="unit-breakdown"><h2>Performance by unit</h2><p className="result-unavailable" role="status">Unit performance is unavailable for this attempt.</p></div>}
             <h2>Performance</h2>
             <div className="performance-row">
               <span>My Performance</span>
               <i>
-                <b style={{ width: `${percent}%` }}>{percent}%</b>
+                {percent === null
+                  ? <span className="unavailable-bar">Unavailable</span>
+                  : <b style={{ width: `${percent}%` }}>{percent}%</b>}
               </i>
             </div>
             <div className="performance-row">
@@ -168,7 +210,7 @@ export function Results() {
             Cohort percentiles and official scaled marks are unavailable for
             this rehearsal.
             </p>
-            {attempt.activityType === "full" && (
+            {attempt.activityType === "full" && score && Object.keys(score.bySection).length > 0 && (
               <div className="section-breakdown">
                 <h2>Section breakdown</h2>
                 {Object.entries(score.bySection).map(([section, value]) => (
@@ -181,6 +223,9 @@ export function Results() {
                 ))}
               </div>
             )}
+            {attempt.activityType === "full" && (!score || Object.keys(score.bySection).length === 0) && (
+              <div className="section-breakdown"><h2>Section breakdown</h2><p className="result-unavailable" role="status">Section performance is unavailable for this attempt.</p></div>
+            )}
           </section>
         </div>
       </div>
@@ -188,18 +233,16 @@ export function Results() {
   );
 }
 
-function responseOutcome(question: ReviewQuestion, response: ResponseValue | undefined) {
-  if (response === undefined || response === "" || (typeof response === "object" && Object.keys(response).length === 0)) return { state: "unanswered" as const, earned: 0 };
-  if (typeof question.correct === "string") return response === question.correct ? { state: "correct" as const, earned: 1 } : { state: "incorrect" as const, earned: 0 };
-  if (typeof response !== "object") return { state: "incorrect" as const, earned: 0 };
-  const correct = question.correct;
-  const keys = Object.keys(correct);
-  const hits = keys.filter((key) => response[key] === correct[key]).length;
-  return hits === keys.length ? { state: "correct" as const, earned: 1 } : hits ? { state: "partial" as const, earned: hits / keys.length } : { state: "incorrect" as const, earned: 0 };
-}
-
 function formatDuration(seconds: number) {
   const mins = Math.floor(seconds / 60);
   const rest = seconds % 60;
   return `${mins ? `${mins} min${mins === 1 ? "" : "s"}, ` : ""}${rest} second${rest === 1 ? "" : "s"}`;
+}
+
+function hasValidDate(value: string | null | undefined): value is string {
+  return typeof value === "string" && value.trim().length > 0 && Number.isFinite(Date.parse(value));
+}
+
+function hasValidElapsedSeconds(value: number): boolean {
+  return Number.isInteger(value) && value >= 0;
 }

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import type { Bootstrap } from './types';
 
@@ -9,11 +9,27 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<Bootstrap | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const dataRef = useRef<Bootstrap | null>(null);
+  const refreshGeneration = useRef(0);
   const refresh = useCallback(async () => {
-    try { setError(''); setData(await api.bootstrap()); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not load QBank'); }
-    finally { setLoading(false); }
+    const generation = ++refreshGeneration.current;
+    if (!dataRef.current) setLoading(true);
+    try {
+      const next = await api.bootstrap();
+      if (refreshGeneration.current === generation) {
+        dataRef.current = next;
+        setError('');
+        setData(next);
+      }
+    }
+    catch (cause) {
+      const failure = cause instanceof Error ? cause : new Error('Could not load QBank');
+      if (refreshGeneration.current === generation) setError(failure.message);
+      throw failure;
+    }
+    finally { if (refreshGeneration.current === generation) setLoading(false); }
   }, []);
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => { void refresh().catch(() => undefined); }, [refresh]);
   const value = useMemo(() => ({ data, loading, error, refresh }), [data, loading, error, refresh]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

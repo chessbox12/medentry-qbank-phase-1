@@ -1,0 +1,1059 @@
+import { expect, test, type APIRequestContext, type Locator, type Page, type Route } from '@playwright/test';
+
+test.describe.configure({ mode: 'serial' });
+
+let createdAttemptId: string | undefined;
+
+test.beforeEach(() => {
+  createdAttemptId = undefined;
+});
+
+test.afterEach(async ({ request }) => {
+  if (createdAttemptId) await removeAttempt(request, createdAttemptId);
+});
+
+test('Category and timing states reflow and mobile Start recovers from failure', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.evaluate(() => {
+    sessionStorage.removeItem('practice-section');
+    sessionStorage.removeItem('practice-categories');
+  });
+  await page.evaluate(() => {
+    sessionStorage.setItem('practice-section', 'VR');
+    sessionStorage.setItem('practice-categories', JSON.stringify({ legacyCategory: 'Reading Comprehension' }));
+  });
+  await page.goto('/ucat/qbank/practice/time');
+  await expect(page).toHaveURL(/practice\/category$/);
+  await expect(page.getByRole('heading', { name: 'Category' })).toBeVisible();
+  await page.evaluate(() => {
+    sessionStorage.removeItem('practice-section');
+    sessionStorage.removeItem('practice-categories');
+  });
+  await page.goto('/ucat/qbank/practice/time');
+  await expect(page).toHaveURL(/practice\/subtest$/);
+
+  await page.getByRole('button', { name: /Verbal Reasoning/ }).click();
+  await expect(page).toHaveURL(/practice\/category$/);
+  await page.goto('/ucat/qbank/practice/time');
+  await expect(page).toHaveURL(/practice\/category$/);
+  await expect(page.getByRole('heading', { name: 'Category' })).toBeVisible();
+  await expect(page.locator('.category-card')).toHaveCount(3);
+  await expect.poll(async () => roundedBox(page.locator('.category-card').first())).toEqual({
+    x: 568,
+    y: 218,
+    width: 816,
+    height: 74,
+  });
+  await expect(page.locator('.category-card').first()).toHaveCSS('border-top-width', '1px');
+  await expect(page.locator('.category-card').first()).toHaveCSS('border-radius', '6px');
+
+  for (const viewport of [
+    { width: 1024, height: 768, pageX: 288, pageWidth: 704, railWidth: 256, cardWidth: 400, compact: false },
+    { width: 769, height: 700, pageX: 288, pageWidth: 449, railWidth: 160, cardWidth: 241, compact: false },
+    { width: 768, height: 700, pageX: 16, pageWidth: 736, railWidth: 0, cardWidth: 688, compact: true },
+    { width: 600, height: 800, pageX: 16, pageWidth: 568, railWidth: 0, cardWidth: 520, compact: true },
+    { width: 390, height: 844, pageX: 16, pageWidth: 358, railWidth: 0, cardWidth: 310, compact: true },
+  ]) {
+    await page.setViewportSize(viewport);
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(viewport.width);
+    await expect.poll(async () => roundedBox(page.locator('.practice-page'))).toMatchObject({ x: viewport.pageX, width: viewport.pageWidth });
+    if (!viewport.compact) await expect.poll(async () => Math.round((await page.locator('.setup-rail').boundingBox())?.width ?? -1)).toBe(viewport.railWidth);
+    if (viewport.compact) {
+      await expect(page.locator('.setup-rail')).toBeHidden();
+      await expect(page.getByRole('button', { name: 'Subtest', exact: true })).toBeVisible();
+    } else {
+      await expect(page.locator('.setup-rail')).toHaveCSS('display', 'block');
+      await expect(page.locator('.practice-mobile-back')).toBeHidden();
+    }
+    await expect.poll(async () => Math.round((await page.locator('.category-card').first().boundingBox())?.width ?? -1)).toBe(viewport.cardWidth);
+    await expect.poll(async () => Math.round((await page.locator('.category-card').first().boundingBox())?.height ?? -1)).toBe(74);
+    await expectInsidePracticePage(page, page.locator('.category-card').last());
+    await expectNoHorizontalOverflow(page);
+  }
+
+  await page.getByRole('button', { name: 'All Verbal Reasoning Question Types' }).click();
+  await expect(page).toHaveURL(/practice\/time$/);
+  await expect(page.getByRole('tab', { name: 'TIMED', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.size-grid button')).toHaveCount(11);
+  await expectGridColumns(page.locator('.size-grid'), 2);
+  await expectInsidePracticePage(page, page.getByRole('button', { name: 'START PRACTICE' }));
+  await expectNoHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 769, height: 700 });
+  await expectGridColumns(page.locator('.size-grid'), 2);
+  await expectInsidePracticePage(page, page.locator('.size-grid button').first());
+  await expectNoHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 768, height: 700 });
+  await expectGridColumns(page.locator('.size-grid'), 2);
+  await expect.poll(async () => Math.round((await page.locator('.size-grid button').first().boundingBox())?.height ?? -1)).toBe(78);
+  await expect(page.locator('.setup-rail')).toBeHidden();
+  await page.getByRole('button', { name: 'Category', exact: true }).click();
+  await expect(page).toHaveURL(/practice\/category$/);
+  const allCategories = page.getByRole('button', { name: 'All Verbal Reasoning Question Types' });
+  await expect(allCategories).toHaveClass(/selected/);
+  await allCategories.click();
+  await expect(page).toHaveURL(/practice\/time$/);
+  await expectNoHorizontalOverflow(page);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expectGridColumns(page.locator('.size-grid'), 4);
+  await expect.poll(async () => Math.round((await page.locator('.size-grid button').first().boundingBox())?.height ?? -1)).toBe(78);
+  const eightQuestions = page.getByRole('button', { name: /4 mins, 0 seconds — 8 Questions/ });
+  await eightQuestions.click();
+  await expect(eightQuestions).toHaveClass(/selected/);
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole('tab', { name: 'UNTIMED', exact: true }).click();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const units = page.getByLabel('Number of units');
+  const start = page.getByRole('button', { name: 'START PRACTICE' });
+  await expect.poll(async () => roundedBox(page.getByRole('heading', { name: 'How many questions / units would you like to practice?' }))).toEqual({ x: 568, y: 416, width: 656, height: 24 });
+  await expect.poll(async () => roundedBox(units)).toEqual({ x: 568, y: 480, width: 160, height: 50 });
+  await expect.poll(async () => roundedBox(page.getByText('4 Questions', { exact: true }))).toEqual({ x: 568, y: 534, width: 656, height: 20 });
+  await expect.poll(async () => roundedBox(start)).toEqual({ x: 568, y: 594, width: 194, height: 48 });
+  await expect(units).toHaveCSS('border-color', 'rgb(160, 160, 160)');
+  await expect(units).toHaveCSS('padding', '12px 16px');
+  await expect(start).toHaveCSS('font-size', '12px');
+  await expect(start).toHaveCSS('line-height', '16px');
+  await expect(units).toHaveValue('1');
+  await expect(units).toHaveAttribute('aria-invalid', 'false');
+  await units.fill('2');
+  await expect(page.getByText('8 Questions', { exact: true })).toBeVisible();
+  await expect(start).toBeEnabled();
+
+  await units.fill('0');
+  await expect(units).toHaveValue('0');
+  await expect(units).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('status')).toHaveText('Number of units must be at least 1.');
+  await expect(start).toBeDisabled();
+
+  await units.fill('1.5');
+  await expect(units).toHaveValue('1.5');
+  await expect(page.getByRole('status')).toHaveText('Number of units must be a whole number.');
+  await expect(start).toBeDisabled();
+
+  await units.fill('');
+  await expect(units).toHaveValue('');
+  await expect(page.getByRole('status')).toHaveText('Enter the number of units.');
+  await expect(start).toBeDisabled();
+
+  await units.fill('999');
+  await expect(units).toHaveValue('999');
+  await expect(page.getByRole('status')).toHaveText('Max questions limit is 8.');
+  await expect(start).toBeDisabled();
+
+  await page.getByRole('tab', { name: 'TIMED', exact: true }).click();
+  await page.getByRole('tab', { name: 'UNTIMED', exact: true }).click();
+  await expect(units).toHaveValue('1');
+  await units.press('ArrowUp');
+  await expect(units).toHaveValue('2');
+  await expect(units).toHaveAttribute('aria-invalid', 'false');
+  await expect(units).toHaveAttribute('aria-describedby', 'practice-unit-question-count');
+  await expect(page.getByText('8 Questions', { exact: true })).toBeVisible();
+  await expect(start).toBeEnabled();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const timedTab = page.getByRole('tab', { name: 'TIMED', exact: true });
+  const untimedTab = page.getByRole('tab', { name: 'UNTIMED', exact: true });
+  await expect(untimedTab).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.setup-content-time .choice-row')).toHaveCSS('flex-direction', 'row');
+  await expect.poll(async () => {
+    const [timedBox, untimedBox] = await Promise.all([timedTab.boundingBox(), untimedTab.boundingBox()]);
+    return {
+      sameRow: Math.round(timedBox?.y ?? -1) === Math.round(untimedBox?.y ?? -2),
+      ordered: (untimedBox?.x ?? -1) > (timedBox?.x ?? Number.MAX_SAFE_INTEGER),
+    };
+  }).toEqual({ sameRow: true, ordered: true });
+  await expectInsidePracticePage(page, units);
+  await expectInsidePracticePage(page, page.getByRole('button', { name: 'START PRACTICE' }));
+  await expectNoHorizontalOverflow(page);
+
+  let rejectStart = true;
+  await page.route('**/api/attempts', async (route) => {
+    if (route.request().method() === 'POST' && rejectStart) {
+      rejectStart = false;
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Temporary practice start failure' }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  await start.click();
+  await expect(page.locator('.error-text')).toHaveText('Temporary practice start failure');
+  await expect(start).toBeEnabled();
+  await units.fill('1');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await units.fill('2');
+
+  const responsePromise = page.waitForResponse((response) => response.url().endsWith('/api/attempts') && response.request().method() === 'POST' && response.ok());
+  await start.click();
+  const response = await responsePromise;
+  const attempt = await response.json() as { id: string };
+  createdAttemptId = attempt.id;
+  await expect(page).toHaveURL(new RegExp(`/attempt/${attempt.id}$`));
+  await expect(page.locator('.exam-status')).toContainText('1 of 8');
+  await expect(page.locator('.exam-status')).toContainText('Time elapsed');
+});
+
+test('Practice step and control transitions stay coherent and honor reduced motion', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.evaluate(() => {
+    sessionStorage.removeItem('practice-section');
+    sessionStorage.removeItem('practice-categories');
+    sessionStorage.removeItem('practice-category-scope');
+  });
+  await page.reload();
+
+  await page.getByRole('button', { name: /Verbal Reasoning/ }).click();
+  await expect(page).toHaveURL(/practice\/category$/);
+  const categoryContent = page.locator('.setup-content-category');
+  await expect(categoryContent).toHaveCSS('animation-name', 'setup-enter');
+  await expect(categoryContent).toHaveCSS('animation-duration', '0.3s');
+  await expect(page.locator('.category-card').first()).toHaveCSS('transition-duration', '0.3s, 0.3s');
+
+  const retryTrack = page.locator('.switch-row > i').last();
+  await expect(retryTrack).toHaveCSS('transition-property', 'background-color');
+  await expect(retryTrack).toHaveCSS('transition-duration', '0.2s');
+  const retryThumbTransition = await retryTrack.evaluate((element) => {
+    const style = getComputedStyle(element, '::after');
+    return { property: style.transitionProperty, duration: style.transitionDuration };
+  });
+  expect(retryThumbTransition).toEqual({ property: 'transform', duration: '0.2s' });
+
+  await page.getByRole('button', { name: 'All Verbal Reasoning Question Types' }).click();
+  await expect(page).toHaveURL(/practice\/time$/);
+  const timedPanel = page.getByRole('tabpanel', { name: 'TIMED' });
+  await expect(timedPanel).toHaveCSS('animation-name', 'mode-enter');
+  await expect(timedPanel).toHaveCSS('animation-duration', '0.28s');
+  await expect(page.getByRole('tab', { name: 'TIMED', exact: true })).toHaveCSS('transition-duration', '0.25s, 0.25s');
+  await expect(page.getByRole('button', { name: 'START PRACTICE' })).toHaveCSS('transition-duration', '0.2s, 0.2s, 0.2s, 0.2s, 0.2s');
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(timedPanel).toHaveCSS('animation-name', 'none');
+  await expect(page.locator('.size-grid button').first()).toHaveCSS('transition-duration', '0s');
+  await expect(page.getByRole('tab', { name: 'TIMED', exact: true })).toHaveCSS('transition-duration', '0s');
+  await expect(retryTrack).toHaveCSS('transition-duration', '0s');
+  const reducedThumbDuration = await retryTrack.evaluate((element) => getComputedStyle(element, '::after').transitionDuration);
+  expect(reducedThumbDuration).toBe('0s');
+});
+
+test('Subtest cards preserve measured row counts and proportions through no-refresh resize', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.evaluate(() => {
+    sessionStorage.removeItem('practice-section');
+    sessionStorage.removeItem('practice-categories');
+    sessionStorage.removeItem('practice-category-scope');
+  });
+  await page.reload();
+
+  const cards = page.locator('.subtest-card');
+  await expect(cards).toHaveCount(4);
+  for (const heading of await page.locator('.subtest-card strong').all()) {
+    await expect.poll(async () => Math.round((await heading.boundingBox())?.height ?? -1)).toBe(48);
+  }
+
+  for (const viewport of [
+    { width: 1920, height: 1080, firstRow: 4, cardWidth: 256 },
+    { width: 1440, height: 900, firstRow: 3, cardWidth: 256 },
+    { width: 1280, height: 800, firstRow: 2, cardWidth: 256 },
+    { width: 1024, height: 768, firstRow: 1, cardWidth: 256 },
+    { width: 769, height: 700, firstRow: 1, cardWidth: 256 },
+    { width: 768, height: 900, firstRow: 2, cardWidth: 256 },
+    { width: 640, height: 800, firstRow: 2, cardWidth: 256 },
+    { width: 639, height: 800, firstRow: 1, cardWidth: 559 },
+    { width: 600, height: 800, firstRow: 1, cardWidth: 520 },
+    { width: 390, height: 844, firstRow: 1, cardWidth: 310 },
+  ]) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(viewport.width);
+    await expect.poll(async () => Math.round((await cards.first().boundingBox())?.width ?? -1)).toBe(viewport.cardWidth);
+    await expect.poll(async () => Math.round((await cards.first().boundingBox())?.height ?? -1)).toBe(158);
+    await expect.poll(async () => {
+      const boxes = await cards.evaluateAll((elements) => elements.map((element) => {
+        const box = element.getBoundingClientRect();
+        return { y: Math.round(box.y) };
+      }));
+      const firstY = boxes[0]?.y;
+      return boxes.filter((box) => box.y === firstY).length;
+    }).toBe(viewport.firstRow);
+    await expectInsidePracticePage(page, cards.last());
+    await expectNoHorizontalOverflow(page);
+  }
+});
+
+test('direct Time loads keep the section-specific duration selected through reload and Back', async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const bootstrapResponse = await request.get('http://127.0.0.1:4173/api/bootstrap');
+  expect(bootstrapResponse.ok()).toBeTruthy();
+  const bootstrap = await bootstrapResponse.json() as {
+    categories: Record<'VR' | 'DM' | 'QR' | 'SJT', string[]>;
+  };
+  const cases = [
+    { code: 'VR' as const, name: 'Verbal Reasoning', questions: 4 },
+    { code: 'DM' as const, name: 'Decision Making', questions: 5 },
+    { code: 'QR' as const, name: 'Quantitative Reasoning', questions: 4 },
+    { code: 'SJT' as const, name: 'Situational Judgement', questions: 5 },
+  ];
+
+  for (const item of cases) {
+    await page.goto('/ucat/qbank/practice/subtest');
+    await page.evaluate(({ code, categories }) => {
+      sessionStorage.setItem('practice-section', code);
+      sessionStorage.setItem('practice-categories', JSON.stringify(categories));
+      sessionStorage.setItem('practice-category-scope', 'all');
+    }, { code: item.code, categories: bootstrap.categories[item.code] });
+    await page.goto('/ucat/qbank/practice/time');
+
+    const expected = timingChoices(item.code)[0];
+    const expectedOption = page.getByRole('button', {
+      name: `${formatDuration(expected.durationSeconds)} — ${item.questions} Questions`,
+    });
+    await expect(expectedOption).toHaveClass(/selected/);
+    await expect(expectedOption).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.size-grid button[aria-pressed="true"]')).toHaveCount(1);
+    await expect(page.getByRole('checkbox', { name: 'Power Up with AI (unavailable in Phase 1)' })).toBeDisabled();
+    await expect(page.getByTitle('Power Up with AI is unavailable in the isolated Phase 1 build')).toBeVisible();
+
+    await page.reload();
+    await expect(page).toHaveURL(/practice\/time$/);
+    await expect(expectedOption).toHaveClass(/selected/);
+    await expect(expectedOption).toHaveAttribute('aria-pressed', 'true');
+
+    await page.locator('.setup-step').nth(1).click();
+    await expect(page).toHaveURL(/practice\/category$/);
+    await expect(page.getByRole('button', { name: `All ${item.name} Question Types` })).toHaveClass(/selected/);
+    await page.goBack();
+    await expect(page).toHaveURL(/practice\/time$/);
+    await expect(expectedOption).toHaveClass(/selected/);
+
+    let submitted: Record<string, unknown> | undefined;
+    const rejectStart = async (route: Route) => {
+      submitted = route.request().postDataJSON() as Record<string, unknown>;
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Synthetic direct-load assertion' }),
+      });
+    };
+    await page.route('**/api/attempts', rejectStart);
+    await page.getByRole('button', { name: 'START PRACTICE' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Synthetic direct-load assertion');
+    expect(submitted).toMatchObject({
+      activityType: 'practice',
+      section: item.code,
+      categories: bootstrap.categories[item.code],
+      questionCount: item.questions,
+      mode: 'timed',
+    });
+    await page.unroute('**/api/attempts', rejectStart);
+
+    const retryIncorrect = page.getByRole('checkbox', { name: 'Retry incorrect' });
+    await retryIncorrect.check();
+    await page.locator('.setup-step').nth(1).click();
+    await expect(page).toHaveURL(/practice\/category$/);
+    await page.goBack();
+    await expect(page).toHaveURL(/practice\/time$/);
+    await expect(retryIncorrect).toBeChecked();
+  }
+});
+
+test('timed option grid follows the measured two, three, four and five-column breakpoints without refresh', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.evaluate(() => {
+    sessionStorage.removeItem('practice-section');
+    sessionStorage.removeItem('practice-categories');
+    sessionStorage.removeItem('practice-category-scope');
+  });
+  await page.reload();
+  await page.getByRole('button', { name: /Situational Judgement/ }).click();
+  await page.getByRole('button', { name: 'All Situational Judgement Question Types' }).click();
+  await expect(page.locator('.size-grid button')).toHaveCount(7);
+  await expect(page.getByRole('button', { name: '1 min, 53 seconds — 5 Questions' })).toHaveClass(/selected/);
+
+  for (const viewport of [
+    { width: 1920, height: 1080, columns: 5, gridX: 568, gridWidth: 1296, cardWidth: 246, cardHeight: 78 },
+    { width: 1440, height: 900, columns: 4, gridX: 568, gridWidth: 816, cardWidth: 192, cardHeight: 78 },
+    { width: 1280, height: 800, columns: 4, gridX: 568, gridWidth: 656, cardWidth: 152, cardHeight: 102 },
+    { width: 1024, height: 768, columns: 3, gridX: 568, gridWidth: 400, cardWidth: 123, cardHeight: 126 },
+    { width: 768, height: 900, columns: 2, gridX: 40, gridWidth: 688, cardWidth: 336, cardHeight: 78 },
+    { width: 600, height: 800, columns: 2, gridX: 40, gridWidth: 520, cardWidth: 252, cardHeight: 78 },
+    { width: 390, height: 844, columns: 2, gridX: 40, gridWidth: 310, cardWidth: 147, cardHeight: 102 },
+  ]) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await expect.poll(() => page.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual({ width: viewport.width, height: viewport.height });
+    await expectGridColumns(page.locator('.size-grid'), viewport.columns);
+    await expect(page.locator('.size-grid')).toHaveCSS('gap', '16px');
+    await expect.poll(async () => roundedBox(page.locator('.size-grid'))).toMatchObject({ x: viewport.gridX, width: viewport.gridWidth });
+    await expect.poll(async () => Math.round((await page.locator('.size-grid button').first().boundingBox())?.width ?? -1)).toBe(viewport.cardWidth);
+    await expect.poll(async () => Math.round((await page.locator('.size-grid button').first().boundingBox())?.height ?? -1)).toBe(viewport.cardHeight);
+    await expect(page.locator('.size-grid button').first()).toHaveClass(/selected/);
+    await expectNoHorizontalOverflow(page);
+  }
+
+  const firstOption = page.locator('.size-grid button').first();
+  await expect(firstOption).toHaveCSS('border-top-width', '1px');
+  await expect(firstOption).toHaveCSS('border-radius', '6px');
+  await expect(firstOption).toHaveCSS('transition-duration', '0.3s, 0.3s');
+  await expect(firstOption).toHaveCSS('transition-property', 'border-color, box-shadow');
+});
+
+test('all four subtests preserve setup navigation and route timed and untimed selections', async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const bootstrapResponse = await request.get('http://127.0.0.1:4173/api/bootstrap');
+  expect(bootstrapResponse.ok()).toBeTruthy();
+  const bootstrap = await bootstrapResponse.json() as {
+    fixtureCounts: Record<'VR' | 'DM' | 'QR' | 'SJT', number>;
+    categories: Record<'VR' | 'DM' | 'QR' | 'SJT', string[]>;
+    categoryCounts: Record<'VR' | 'DM' | 'QR' | 'SJT', Record<string, number>>;
+  };
+  const attemptsToRemove: string[] = [];
+  const sections = [
+    { code: 'VR' as const, name: 'Verbal Reasoning', unitSize: 4 },
+    { code: 'DM' as const, name: 'Decision Making', unitSize: 5 },
+    { code: 'QR' as const, name: 'Quantitative Reasoning', unitSize: 4 },
+    { code: 'SJT' as const, name: 'Situational Judgement', unitSize: 5 },
+  ];
+
+  try {
+    for (const section of sections) {
+      await page.goto('/ucat/qbank/practice/subtest');
+      await page.evaluate(() => {
+        sessionStorage.removeItem('practice-section');
+        sessionStorage.removeItem('practice-categories');
+      });
+      await page.reload();
+
+      const sectionCard = page.getByRole('button', { name: new RegExp(section.name) });
+      await sectionCard.click();
+      await expect(page).toHaveURL(/practice\/category$/);
+      await expect(page.locator('.category-card')).toHaveCount(bootstrap.categories[section.code].length + 1);
+      for (const category of bootstrap.categories[section.code]) {
+        await expect(page.getByRole('button', { name: category, exact: true })).toBeVisible();
+      }
+
+      await page.goBack();
+      await expect(page).toHaveURL(/practice\/subtest$/);
+      await expect(page.getByRole('button', { name: new RegExp(section.name) })).toHaveClass(/selected/);
+      await page.goForward();
+      await expect(page).toHaveURL(/practice\/category$/);
+
+      const firstCategory = page.locator('.category-card').nth(1);
+      const firstCategoryName = (await firstCategory.textContent())!.trim();
+      await firstCategory.click();
+      await expect(page).toHaveURL(/practice\/time$/);
+      await expect(page.locator('.setup-step').nth(1)).toContainText(firstCategoryName);
+      await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('practice-categories') ?? '[]'))).toEqual([firstCategoryName]);
+      const categoryQuestionCount = bootstrap.categoryCounts[section.code][firstCategoryName];
+      const categoryChoices = timingChoices(section.code);
+      await expect(page.locator('.size-grid button:not(:disabled)')).toHaveCount(categoryChoices.filter((choice) => choice.questions <= categoryQuestionCount).length);
+      if (categoryChoices.some((choice) => choice.questions <= categoryQuestionCount)) await expect(page.getByRole('button', { name: 'START PRACTICE' })).toBeEnabled();
+      else await expect(page.getByRole('button', { name: 'START PRACTICE' })).toBeDisabled();
+      await page.goBack();
+      await expect(page).toHaveURL(/practice\/category$/);
+
+      const allCategories = page.getByRole('button', { name: `All ${section.name} Question Types` });
+      await allCategories.click();
+      await expect(page).toHaveURL(/practice\/time$/);
+      await expect(page.locator('.setup-step').nth(1)).toContainText('All Question Types');
+
+      await page.goBack();
+      await expect(page).toHaveURL(/practice\/category$/);
+      await expect(page.getByRole('button', { name: `All ${section.name} Question Types` })).toHaveClass(/selected/);
+      await page.goForward();
+      await expect(page).toHaveURL(/practice\/time$/);
+
+      const fixtureCount = bootstrap.fixtureCounts[section.code];
+      const unitSize = Math.min(section.unitSize, fixtureCount);
+      const choices = timingChoices(section.code);
+      const selectedChoice = choices[0];
+      const durationSeconds = selectedChoice.durationSeconds;
+      const duration = formatDuration(durationSeconds);
+      const timedTab = page.getByRole('tab', { name: 'TIMED', exact: true });
+      const untimedTab = page.getByRole('tab', { name: 'UNTIMED', exact: true });
+
+      await expect(timedTab).toHaveAttribute('aria-selected', 'true');
+      await expect(timedTab).toHaveAttribute('aria-controls', 'practice-panel-timed');
+      await expect(timedTab).toHaveAttribute('tabindex', '0');
+      await expect(untimedTab).toHaveAttribute('tabindex', '-1');
+      await expect(page.getByRole('tabpanel', { name: 'TIMED', exact: true })).toBeVisible();
+      await expect(page.getByRole('tabpanel', { name: 'UNTIMED', exact: true })).toHaveCount(0);
+      const optionButtons = page.locator('.size-grid button');
+      await expect(optionButtons).toHaveCount(choices.length);
+      await expect(page.locator('.size-grid button:not(:disabled)')).toHaveCount(choices.filter((choice) => choice.questions <= fixtureCount).length);
+      await expect.poll(() => optionButtons.evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')))).toEqual(
+        choices.map((choice) => `${formatDuration(choice.durationSeconds)} — ${choice.questions} Questions${choice.questions > fixtureCount ? ' (unavailable)' : ''}`),
+      );
+      await expect(page.getByRole('button', { name: new RegExp(`^${escapeRegex(duration)} —`) })).toHaveClass(/selected/);
+      await expect(page.getByRole('button', { name: new RegExp(`^${escapeRegex(duration)} —`) })).toHaveAttribute('aria-pressed', 'true');
+
+      await timedTab.focus();
+      await timedTab.press('End');
+      await expect(untimedTab).toBeFocused();
+      await expect(untimedTab).toHaveAttribute('aria-selected', 'true');
+      await untimedTab.press('Home');
+      await expect(timedTab).toBeFocused();
+      await expect(timedTab).toHaveAttribute('aria-selected', 'true');
+
+      await untimedTab.click();
+      await expect(untimedTab).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByRole('tabpanel', { name: 'TIMED', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('tabpanel', { name: 'UNTIMED', exact: true })).toBeVisible();
+      const units = page.getByLabel('Number of units');
+      const maxUnits = Math.max(1, Math.floor(fixtureCount / Math.max(1, unitSize)));
+      const start = page.getByRole('button', { name: 'START PRACTICE' });
+      await units.fill(String(maxUnits + 1));
+      await expect(units).toHaveValue(String(maxUnits + 1));
+      await expect(units).toHaveAttribute('aria-invalid', 'true');
+      await expect(units).toHaveAttribute('aria-describedby', 'practice-unit-validation');
+      await expect(page.getByRole('status')).toHaveText(`Max questions limit is ${maxUnits * unitSize}.`);
+      await expect(start).toBeDisabled();
+
+      await units.fill(String(maxUnits));
+      await expect(units).toHaveValue(String(maxUnits));
+      await expect(units).toHaveAttribute('aria-invalid', 'false');
+      await expect(page.getByText(`${maxUnits * unitSize} Questions`, { exact: true })).toBeVisible();
+      await expect(start).toBeEnabled();
+
+      await timedTab.click();
+      await expect(timedTab).toHaveAttribute('aria-selected', 'true');
+      const timed = await startAndReadAttempt(page);
+      attemptsToRemove.push(timed.id);
+      expect(timed.request).toMatchObject({
+        activityType: 'practice',
+        section: section.code,
+        mode: 'timed',
+        questionCount: selectedChoice.questions,
+      });
+      expect(timed.request.categories).toEqual(bootstrap.categories[section.code]);
+      expect(timed.attempt.section).toBe(section.code);
+      expect(timed.attempt.mode).toBe('timed');
+      expect(timed.attempt.questionIds[section.code]).toHaveLength(timed.request.questionCount);
+      expect(timed.attempt.deadline).not.toBeNull();
+      expect(Math.round((timed.attempt.deadline! - Date.now()) / 1000)).toBeGreaterThanOrEqual(durationSeconds - 2);
+      expect(Math.round((timed.attempt.deadline! - Date.now()) / 1000)).toBeLessThanOrEqual(durationSeconds);
+      expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${timed.id}`)).ok()).toBeTruthy();
+      attemptsToRemove.splice(attemptsToRemove.indexOf(timed.id), 1);
+
+      await page.goto('/ucat/qbank/practice/time');
+      await untimedTab.click();
+      const untimedUnits = page.getByLabel('Number of units');
+      await untimedUnits.fill(String(maxUnits));
+      const untimed = await startAndReadAttempt(page);
+      attemptsToRemove.push(untimed.id);
+      expect(untimed.request).toMatchObject({
+        activityType: 'practice',
+        section: section.code,
+        mode: 'untimed',
+        questionCount: maxUnits * unitSize,
+      });
+      expect(untimed.attempt.section).toBe(section.code);
+      expect(untimed.attempt.mode).toBe('untimed');
+      expect(untimed.attempt.deadline).toBeNull();
+      expect(untimed.attempt.questionIds[section.code]).toHaveLength(maxUnits * unitSize);
+      expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${untimed.id}`)).ok()).toBeTruthy();
+      attemptsToRemove.splice(attemptsToRemove.indexOf(untimed.id), 1);
+    }
+  } finally {
+    await Promise.all(attemptsToRemove.map((id) => request.delete(`http://127.0.0.1:4173/api/attempts/${id}`)));
+  }
+});
+
+test('category and retry pools reject question counts they cannot honor', async ({ request }) => {
+  const bootstrapResponse = await request.get('http://127.0.0.1:4173/api/bootstrap');
+  expect(bootstrapResponse.ok()).toBeTruthy();
+  const bootstrap = await bootstrapResponse.json() as {
+    categories: Record<'VR' | 'DM' | 'QR' | 'SJT', string[]>;
+    categoryCounts: Record<'VR' | 'DM' | 'QR' | 'SJT', Record<string, number>>;
+  };
+  const requestedCounts = { VR: 8, DM: 5, QR: 4, SJT: 5 } as const;
+
+  for (const section of ['VR', 'DM', 'QR', 'SJT'] as const) {
+    const category = bootstrap.categories[section][0];
+    const eligible = bootstrap.categoryCounts[section][category];
+    expect(requestedCounts[section]).toBeGreaterThan(eligible);
+    const rejected = await request.post('http://127.0.0.1:4173/api/attempts', {
+      data: { activityType: 'practice', section, categories: [category], questionCount: requestedCounts[section], mode: 'timed' },
+    });
+    expect(rejected.status()).toBe(400);
+    expect(await rejected.json()).toEqual({ error: `Only ${eligible} eligible ${eligible === 1 ? 'question is' : 'questions are'} available for this selection.` });
+  }
+
+  const baseResponse = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' },
+  });
+  expect(baseResponse.status()).toBe(201);
+  const base = await baseResponse.json() as { id: string; questionIds: Record<'VR', string[]> };
+  try {
+    const rejectedRetry = await request.post('http://127.0.0.1:4173/api/attempts', {
+      data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed', retryQuestionIds: base.questionIds.VR.slice(0, 1) },
+    });
+    expect(rejectedRetry.status()).toBe(400);
+    expect(await rejectedRetry.json()).toEqual({ error: 'Only 1 eligible question is available for this selection.' });
+  } finally {
+    await request.delete(`http://127.0.0.1:4173/api/attempts/${base.id}`);
+  }
+});
+
+test('Category choices and persisted-state guards use bootstrap metadata', async ({ page }) => {
+  const bootstrapCategory = 'Synthetic Bootstrap Category';
+  await page.route('**/api/bootstrap', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json() as {
+      categories: Record<'VR' | 'DM' | 'QR' | 'SJT', string[]>;
+    };
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        categories: { ...body.categories, VR: [bootstrapCategory] },
+      },
+    });
+  });
+
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.evaluate(() => {
+    sessionStorage.removeItem('practice-section');
+    sessionStorage.removeItem('practice-categories');
+  });
+  await page.reload();
+  await page.getByRole('button', { name: /Verbal Reasoning/ }).click();
+  await expect(page).toHaveURL(/practice\/category$/);
+  await expect(page.locator('.category-card')).toHaveCount(2);
+  await expect(page.getByRole('button', { name: bootstrapCategory, exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reading Comprehension', exact: true })).toHaveCount(0);
+
+  await page.evaluate(() => {
+    sessionStorage.setItem('practice-categories', JSON.stringify(['Reading Comprehension']));
+  });
+  const authoritativeBootstrap = page.waitForResponse('**/api/bootstrap');
+  await page.goto('/ucat/qbank/practice/time');
+  expect((await authoritativeBootstrap).ok()).toBeTruthy();
+  await expect(page).toHaveURL(/practice\/category$/);
+  await page.getByRole('button', { name: bootstrapCategory, exact: true }).click();
+  await expect(page).toHaveURL(/practice\/time$/);
+  await expect(page.locator('.setup-step').nth(1)).toContainText(bootstrapCategory);
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('practice-categories') ?? '[]'))).toEqual([bootstrapCategory]);
+});
+
+test('direct Time validation waits for authoritative Bootstrap category metadata', async ({ page }) => {
+  const bootstrapCategory = 'Delayed Authoritative Category';
+  let releaseBootstrap!: () => void;
+  let markBootstrapStarted!: () => void;
+  const bootstrapGate = new Promise<void>((resolve) => { releaseBootstrap = resolve; });
+  const bootstrapStarted = new Promise<void>((resolve) => { markBootstrapStarted = resolve; });
+
+  await page.addInitScript(({ category }) => {
+    sessionStorage.setItem('practice-section', 'VR');
+    sessionStorage.setItem('practice-categories', JSON.stringify([category]));
+    sessionStorage.setItem('practice-category-scope', 'specific');
+  }, { category: bootstrapCategory });
+  await page.route('**/api/bootstrap', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json() as {
+      categories: Record<'VR' | 'DM' | 'QR' | 'SJT', string[]>;
+      categoryCounts: Record<'VR' | 'DM' | 'QR' | 'SJT', Record<string, number>>;
+      practiceSelection?: Record<string, unknown>;
+    };
+    markBootstrapStarted();
+    await bootstrapGate;
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        categories: { ...body.categories, VR: [bootstrapCategory] },
+        categoryCounts: { ...body.categoryCounts, VR: { [bootstrapCategory]: 4 } },
+        practiceSelection: {
+          ...body.practiceSelection,
+          VR: {
+            all: { counts: [4], unitQuestionCounts: [4] },
+            categories: { [bootstrapCategory]: { counts: [4], unitQuestionCounts: [4] } },
+          },
+        },
+      },
+    });
+  });
+
+  const navigation = page.goto('/ucat/qbank/practice/time');
+  await bootstrapStarted;
+  await navigation;
+  await expect(page).toHaveURL(/practice\/time$/);
+  await expect(page.getByText('Loading QBank…')).toBeVisible();
+  await expect(page.locator('.category-card')).toHaveCount(0);
+  releaseBootstrap();
+
+  await expect(page).toHaveURL(/practice\/time$/);
+  await expect(page.getByRole('heading', { name: 'Time' })).toBeVisible();
+  await expect(page.locator('.setup-step').nth(1)).toContainText(bootstrapCategory);
+  await expect(page.getByRole('button', { name: /— 4 Questions/ })).toBeEnabled();
+});
+
+test('Practice setup rail exposes current and keyboard-operable completed steps', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.evaluate(() => {
+    sessionStorage.removeItem('practice-section');
+    sessionStorage.removeItem('practice-categories');
+    sessionStorage.removeItem('practice-category-scope');
+  });
+  await page.reload();
+
+  const steps = page.locator('.setup-step');
+  await expect(steps).toHaveCount(3);
+  await expect(steps.nth(0)).toHaveAttribute('aria-current', 'step');
+  await expect(steps.nth(1)).toBeDisabled();
+
+  await page.getByRole('button', { name: /Verbal Reasoning/ }).click();
+  await expect(page).toHaveURL(/practice\/category$/);
+  await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step');
+  await expect(steps.nth(1)).toBeDisabled();
+  await page.getByRole('button', { name: 'All Verbal Reasoning Question Types' }).click();
+
+  await expect(page).toHaveURL(/practice\/time$/);
+  await expect(steps.nth(2)).toHaveAttribute('aria-current', 'step');
+  await expect(steps.nth(1)).toBeEnabled();
+  await steps.nth(1).focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/practice\/category$/);
+  await steps.nth(0).focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/practice\/subtest$/);
+});
+
+test('a delayed Practice start cannot replace a newer client route', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.evaluate(() => {
+    sessionStorage.removeItem('practice-section');
+    sessionStorage.removeItem('practice-categories');
+    sessionStorage.removeItem('practice-category-scope');
+  });
+  await page.reload();
+  await page.getByRole('button', { name: /Verbal Reasoning/ }).click();
+  await page.getByRole('button', { name: 'All Verbal Reasoning Question Types' }).click();
+
+  let releaseCreate!: () => void;
+  let markStarted!: () => void;
+  let markCompleted!: () => void;
+  let createdLabel = '';
+  const createGate = new Promise<void>((resolve) => { releaseCreate = resolve; });
+  const createStarted = new Promise<void>((resolve) => { markStarted = resolve; });
+  const createCompleted = new Promise<void>((resolve) => { markCompleted = resolve; });
+  await page.route('**/api/attempts', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    markStarted();
+    await createGate;
+    const response = await route.fetch();
+    const attempt = await response.json() as { id: string; label: string };
+    createdAttemptId = attempt.id;
+    createdLabel = attempt.label;
+    await route.fulfill({ response });
+    markCompleted();
+  });
+
+  await page.getByRole('button', { name: 'START PRACTICE' }).click();
+  await createStarted;
+  await page.getByRole('link', { name: 'History', exact: true }).click();
+  await expect(page).toHaveURL(/\/ucat\/qbank\/history$/);
+  releaseCreate();
+  await createCompleted;
+  await page.waitForTimeout(150);
+  await expect(page).toHaveURL(/\/ucat\/qbank\/history$/);
+  await expect(page.locator('.history-row', { hasText: createdLabel })).toBeVisible();
+});
+
+test('a delayed stale Practice clear cannot replace a newer client route', async ({ page, request }) => {
+  const created = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' },
+  });
+  expect(created.status()).toBe(201);
+  const attempt = await created.json() as { id: string; label: string };
+  expect((await request.post(`http://127.0.0.1:4173/api/test/stale/${attempt.id}`)).ok()).toBeTruthy();
+
+  let releaseDelete!: () => void;
+  let markStarted!: () => void;
+  let markCompleted!: () => void;
+  let releaseRefresh!: () => void;
+  let markRefreshStarted!: () => void;
+  let markRefreshCompleted!: () => void;
+  const deleteGate = new Promise<void>((resolve) => { releaseDelete = resolve; });
+  const deleteStarted = new Promise<void>((resolve) => { markStarted = resolve; });
+  const deleteCompleted = new Promise<void>((resolve) => { markCompleted = resolve; });
+  const refreshGate = new Promise<void>((resolve) => { releaseRefresh = resolve; });
+  const refreshStarted = new Promise<void>((resolve) => { markRefreshStarted = resolve; });
+  const refreshCompleted = new Promise<void>((resolve) => { markRefreshCompleted = resolve; });
+  await page.route(`**/api/attempts/${attempt.id}`, async (route) => {
+    if (route.request().method() !== 'DELETE') return route.continue();
+    markStarted();
+    await deleteGate;
+    await route.fulfill({ response: await route.fetch() });
+    markCompleted();
+  });
+
+  try {
+    await page.goto('/ucat/qbank/practice/subtest');
+    let delayedRefresh = false;
+    await page.route('**/api/bootstrap', async (route) => {
+      if (delayedRefresh) return route.continue();
+      delayedRefresh = true;
+      const response = await route.fetch();
+      markRefreshStarted();
+      await refreshGate;
+      try { await route.fulfill({ response }).catch(() => undefined); }
+      finally { markRefreshCompleted(); }
+    });
+    const banner = page.locator('.incomplete-banner');
+    await banner.getByRole('button', { name: 'CLEAR & RESTART' }).click();
+    await page.getByRole('dialog', { name: 'Restart with the updated question bank?' }).getByRole('button', { name: 'CLEAR & RESTART' }).click();
+    await deleteStarted;
+    releaseDelete();
+    await deleteCompleted;
+    await refreshStarted;
+    await page.getByRole('link', { name: 'History', exact: true }).click();
+    await expect(page).toHaveURL(/\/ucat\/qbank\/history$/);
+    releaseRefresh();
+    await refreshCompleted;
+    await expect(page).toHaveURL(/\/ucat\/qbank\/history$/);
+    await expect(page.locator('.history-row', { hasText: attempt.label })).toHaveCount(0);
+    expect((await request.get(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).status()).toBe(404);
+  } finally {
+    releaseDelete();
+    releaseRefresh();
+    await page.unroute(`**/api/attempts/${attempt.id}`).catch(() => undefined);
+    await page.unroute('**/api/bootstrap').catch(() => undefined);
+    await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`);
+  }
+});
+
+test('stale unfinished Practice attempts require a safe restart instead of Continue', async ({ page, request }) => {
+  const created = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' },
+  });
+  expect(created.status()).toBe(201);
+  const attempt = await created.json() as { id: string; label: string };
+  const markedStale = await request.post(`http://127.0.0.1:4173/api/test/stale/${attempt.id}`);
+  expect(markedStale.ok()).toBeTruthy();
+
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/ucat/qbank/practice/subtest');
+    const banner = page.locator('.incomplete-banner');
+    await expect(banner).toContainText('older question bank');
+    await expect(banner.getByRole('button', { name: 'CONTINUE' })).toHaveCount(0);
+    await expect(banner.getByRole('button', { name: 'CLEAR & RESTART' })).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectNoHorizontalOverflow(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await page.goto('/ucat/qbank/history');
+    const staleRow = page.locator('.history-row', { hasText: attempt.label });
+    await expect(staleRow).toContainText('restart required');
+    await expect(staleRow.getByRole('button', { name: 'CONTINUE' })).toHaveCount(0);
+    await staleRow.getByRole('button', { name: 'CLEAR & RESTART' }).click();
+    await expect(page).toHaveURL(/practice\/subtest$/);
+    await expect(page.locator('.incomplete-banner')).toHaveCount(0);
+    expect((await request.get(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).status()).toBe(404);
+  } finally {
+    await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`);
+  }
+});
+
+test('batch clear reconciles successful deletions before retrying a partial failure', async ({ page, request }) => {
+  const createAttempt = async () => {
+    const response = await request.post('http://127.0.0.1:4173/api/attempts', {
+      data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' },
+    });
+    expect(response.status()).toBe(201);
+    return response.json() as Promise<{ id: string }>;
+  };
+  const first = await createAttempt();
+  const second = await createAttempt();
+  const failFirstDelete = async (route: Route) => route.fulfill({
+    status: 503,
+    contentType: 'application/json',
+    body: JSON.stringify({ error: 'Temporary clear failure' }),
+  });
+  const failBootstrap = async (route: Route) => route.fulfill({
+    status: 503,
+    contentType: 'application/json',
+    body: JSON.stringify({ error: 'Temporary bootstrap failure' }),
+  });
+
+  try {
+    await page.route(`**/api/attempts/${first.id}`, failFirstDelete);
+    await page.goto('/ucat/qbank/practice/subtest');
+    const banner = page.locator('.incomplete-banner');
+    await expect(banner).toContainText('2 incomplete QBank practice attempts');
+    await banner.getByRole('button', { name: 'CLEAR', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Clear unfinished attempts?' });
+    await page.route('**/api/bootstrap', failBootstrap);
+    await dialog.getByRole('button', { name: 'CLEAR', exact: true }).click();
+
+    await expect(page.getByRole('alert')).toContainText('Temporary clear failure');
+    await expect(page.getByRole('alert')).toContainText('1 attempt was cleared; retry to clear the remaining 1.');
+    await expect(page.getByRole('alert')).toContainText('QBank refresh also failed');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('This removes 1 unfinished attempt.');
+    expect((await request.get(`http://127.0.0.1:4173/api/attempts/${first.id}`)).ok()).toBeTruthy();
+    expect((await request.get(`http://127.0.0.1:4173/api/attempts/${second.id}`)).status()).toBe(404);
+
+    await page.unroute(`**/api/attempts/${first.id}`, failFirstDelete);
+    await page.unroute('**/api/bootstrap', failBootstrap);
+    await dialog.getByRole('button', { name: 'CLEAR', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('.incomplete-banner')).toHaveCount(0);
+    expect((await request.get(`http://127.0.0.1:4173/api/attempts/${first.id}`)).status()).toBe(404);
+  } finally {
+    await page.unroute(`**/api/attempts/${first.id}`, failFirstDelete).catch(() => undefined);
+    await page.unroute('**/api/bootstrap', failBootstrap).catch(() => undefined);
+    await request.delete(`http://127.0.0.1:4173/api/attempts/${first.id}`);
+    await request.delete(`http://127.0.0.1:4173/api/attempts/${second.id}`);
+  }
+});
+
+test('private VR passage metadata disables impossible exact counts before Start', async ({ page }) => {
+  await page.route('**/api/bootstrap', async (route) => {
+    const response = await route.fetch();
+    const bootstrap = await response.json() as Record<string, unknown>;
+    bootstrap.practiceSelection = {
+      VR: {
+        all: { counts: [4, 12, 16], unitQuestionCounts: [4, 16] },
+        categories: {},
+      },
+    };
+    await route.fulfill({ response, json: bootstrap });
+  });
+  const startPayloads: Array<{ questionCount: number; mode: string }> = [];
+  await page.route('**/api/attempts', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    startPayloads.push(route.request().postDataJSON() as { questionCount: number; mode: string });
+    await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Synthetic start stopped before creation' }) });
+  });
+
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.evaluate(() => {
+    sessionStorage.setItem('practice-section', 'VR');
+    sessionStorage.setItem('practice-categories', JSON.stringify(['Reading Comprehension', 'T/F/CT']));
+    sessionStorage.setItem('practice-category-scope', 'all');
+  });
+  await page.goto('/ucat/qbank/practice/time');
+
+  const four = page.getByRole('button', { name: /— 4 Questions/ });
+  const eight = page.getByRole('button', { name: /— 8 Questions/ });
+  const twelve = page.getByRole('button', { name: /— 12 Questions/ });
+  await expect(four).toBeEnabled();
+  await expect(four).toHaveClass(/selected/);
+  await expect(eight).toBeDisabled();
+  await expect(twelve).toBeEnabled();
+  await twelve.click();
+  await page.getByRole('button', { name: 'START PRACTICE' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Synthetic start stopped before creation');
+  expect(startPayloads).toHaveLength(1);
+  expect(startPayloads[0]).toMatchObject({ questionCount: 12, mode: 'timed' });
+
+  await page.getByRole('tab', { name: 'UNTIMED', exact: true }).click();
+  await expect(page.getByText('4 Questions', { exact: true })).toBeVisible();
+  await page.getByRole('spinbutton', { name: 'Number of units' }).fill('2');
+  await expect(page.getByText('16 Questions', { exact: true })).toBeVisible();
+  await page.getByRole('spinbutton', { name: 'Number of units' }).fill('3');
+  await expect(page.getByText('Max questions limit is 16.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'START PRACTICE' })).toBeDisabled();
+});
+
+async function expectGridColumns(locator: Locator, count: number) {
+  await expect.poll(async () => locator.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(count);
+}
+
+async function expectInsidePracticePage(page: Page, locator: Locator) {
+  const [pageBox, elementBox] = await Promise.all([
+    page.locator('.practice-page').boundingBox(),
+    locator.boundingBox(),
+  ]);
+  expect(pageBox).not.toBeNull();
+  expect(elementBox).not.toBeNull();
+  expect(elementBox!.x).toBeGreaterThanOrEqual(pageBox!.x);
+  expect(elementBox!.x + elementBox!.width).toBeLessThanOrEqual(pageBox!.x + pageBox!.width + 0.5);
+}
+
+async function expectNoHorizontalOverflow(page: Page) {
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+}
+
+async function roundedBox(locator: Locator) {
+  const box = await locator.boundingBox();
+  return {
+    x: Math.round(box?.x ?? -1),
+    y: Math.round(box?.y ?? -1),
+    width: Math.round(box?.width ?? -1),
+    height: Math.round(box?.height ?? -1),
+  };
+}
+
+type StartedPractice = {
+  id: string;
+  request: {
+    activityType: string;
+    section: string;
+    categories: string[];
+    questionCount: number;
+    mode: string;
+  };
+  attempt: {
+    section: string;
+    mode: string;
+    deadline: number | null;
+    questionIds: Record<string, string[]>;
+  };
+};
+
+async function startAndReadAttempt(page: Page): Promise<StartedPractice> {
+  const requestPromise = page.waitForRequest((candidate) => candidate.url().endsWith('/api/attempts') && candidate.method() === 'POST');
+  const responsePromise = page.waitForResponse((candidate) => candidate.url().endsWith('/api/attempts') && candidate.request().method() === 'POST' && candidate.ok());
+  await page.getByRole('button', { name: 'START PRACTICE' }).click();
+  const [createRequest, createResponse] = await Promise.all([requestPromise, responsePromise]);
+  const attempt = await createResponse.json() as StartedPractice['attempt'] & { id: string };
+  await expect(page).toHaveURL(new RegExp(`/attempt/${attempt.id}$`));
+  return {
+    id: attempt.id,
+    request: createRequest.postDataJSON() as StartedPractice['request'],
+    attempt,
+  };
+}
+
+function formatDuration(durationSeconds: number) {
+  const minutes = Math.floor(durationSeconds / 60);
+  const seconds = durationSeconds % 60;
+  return `${minutes} ${minutes === 1 ? 'min' : 'mins'}, ${seconds} seconds`;
+}
+
+function timingChoices(section: 'VR' | 'DM' | 'QR' | 'SJT') {
+  const definitions = {
+    VR: { count: 11, step: 4, totalQuestions: 44, totalSeconds: 1320 },
+    DM: { count: 7, step: 5, totalQuestions: 35, totalSeconds: 2220 },
+    QR: { count: 9, step: 4, totalQuestions: 36, totalSeconds: 1560 },
+    SJT: { count: 7, step: 5, totalQuestions: 35, totalSeconds: 791 },
+  } as const;
+  const definition = definitions[section];
+  return Array.from({ length: definition.count }, (_, index) => {
+    const questions = (index + 1) * definition.step;
+    return { questions, durationSeconds: Math.round((questions * definition.totalSeconds) / definition.totalQuestions) };
+  });
+}
+
+function escapeRegex(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+async function removeAttempt(request: APIRequestContext, id: string) {
+  const response = await request.delete(`http://127.0.0.1:4173/api/attempts/${id}`);
+  expect(response.ok()).toBeTruthy();
+}

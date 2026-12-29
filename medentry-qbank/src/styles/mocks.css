@@ -1,0 +1,470 @@
+/* Mocks/History-owned overrides. See orchestration/roles/mocks.md. */
+
+.mocks-page,
+.mock-main,
+.mock-list,
+.mock-row > div:first-child,
+.mock-actions,
+.performance-panel,
+.performance-heading,
+.performance-subtabs,
+.performance-heading .segmented,
+.vue-row,
+.vue-actions {
+  min-width: 0;
+}
+
+.mock-bootstrap-state,
+.history-bootstrap-state {
+  min-height: 260px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #666;
+  text-align: center;
+}
+
+.mock-bootstrap-state strong,
+.history-bootstrap-state strong {
+  color: #252525;
+  font-size: 18px;
+}
+
+.mock-row strong,
+.mock-reference,
+.score-label,
+.chart-unavailable > span {
+  overflow-wrap: anywhere;
+}
+
+.mock-row.rehearsal {
+  border-color: #f2473a;
+  background: #fffafa;
+}
+
+.mock-reference {
+  flex-wrap: wrap;
+}
+
+.rehearsal-badge,
+.vue-status,
+.rehearsal-kicker {
+  color: #a7372f;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: .8px;
+  line-height: 16px;
+}
+
+.rehearsal-badge {
+  border: 1px solid #f4b6b1;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.rehearsal-kicker {
+  margin-bottom: -9px;
+}
+
+.mock-actions .catalog-attempt:disabled {
+  border-color: #c8c8c8;
+  color: #6f6f6f;
+}
+
+.mock-filter-empty {
+  min-height: 150px;
+  border: 1px dashed #d7d7d7;
+  border-radius: 7px;
+  margin-top: 16px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #737373;
+  text-align: center;
+}
+
+.mock-filter-empty strong {
+  color: #292929;
+  font-size: 16px;
+}
+
+.vue-status {
+  margin-left: auto;
+  color: #777;
+  white-space: nowrap;
+}
+
+.mock-instructions > .rehearsal-badge {
+  display: inline-flex;
+  margin-bottom: 14px;
+}
+
+.mock-instructions > h2 {
+  margin-bottom: 12px;
+}
+
+.stale-attempt-note {
+  color: #a7372f !important;
+  font-size: 12px !important;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+.mock-actions .stale-attempt-note {
+  max-width: 150px;
+  text-align: right;
+}
+
+/* Cohort performance data is not present in the isolated build. Keep the
+   observed chart footprint while removing the legacy fabricated numeric axis. */
+.performance-panel .chart-unavailable {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: #6f6f6f;
+  text-align: center;
+}
+
+.performance-panel.full .chart-unavailable::before,
+.performance-panel.full .chart-unavailable::after {
+  display: none;
+  content: none;
+}
+
+.chart-unavailable > span {
+  max-width: 390px;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+/* History measurements verified against the authorised 1280px reference. */
+.history-page {
+  padding-top: 24px;
+}
+
+.history-main,
+.history-title,
+.history-list,
+.history-row,
+.history-copy,
+.history-actions,
+.history-filter {
+  min-width: 0;
+}
+
+.history-copy strong,
+.history-copy > span {
+  overflow-wrap: anywhere;
+}
+
+.history-tabs {
+  gap: 16px;
+}
+
+.history-tabs button,
+.history-tabs a {
+  white-space: nowrap;
+}
+
+.history-tabs > :nth-child(1) {
+  width: 53.61px;
+}
+
+.history-tabs > :nth-child(2) {
+  width: 92.64px;
+}
+
+.history-tabs > :nth-child(3) {
+  width: 67.58px;
+}
+
+.history-layout {
+  grid-template-columns: minmax(0, 3fr) minmax(223px, 1fr);
+  padding-top: 23px;
+}
+
+.history-title h2 {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 32px;
+}
+
+.history-title .segmented button {
+  min-width: 0;
+  margin-left: 0;
+  border-color: transparent;
+  border-radius: 7px;
+  background: #f4f4f5;
+  color: #333;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .7px;
+  transition: background-color .18s ease, border-color .18s ease, color .18s ease;
+}
+
+.history-title .segmented button + button {
+  border-left: 0;
+}
+
+.history-title .segmented button.selected {
+  border: 1px solid var(--red);
+  border-radius: 7px;
+  background: #fff;
+  color: #333;
+}
+
+.history-title .segmented button:first-child {
+  width: 120.2px;
+}
+
+.history-title .segmented button:last-child {
+  width: 129.56px;
+}
+
+.history-filter h3 {
+  margin: 0;
+}
+
+.history-filter input[type="date"]:disabled {
+  border-color: #d2d2d2;
+  background: #f4f4f4;
+  color: #9a9a9a;
+  cursor: not-allowed;
+}
+
+.question-history-list {
+  gap: 0;
+  border-top: 1px solid #e6e6e6;
+}
+
+.question-history-row {
+  min-height: 88px;
+  padding: 18px 8px;
+  border: 0;
+  border-bottom: 1px solid #e6e6e6;
+  border-radius: 0;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 16px;
+  color: inherit;
+  text-decoration: none;
+  transition: background-color .18s ease;
+}
+
+.question-history-row:hover {
+  background: #fffafa;
+}
+
+.question-history-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #fee9e7;
+  color: #232323;
+}
+
+.question-history-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.question-history-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.question-history-heading strong {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attempt-pill {
+  min-height: 24px;
+  padding: 2px 9px;
+  border: 1px solid #cfcfcf;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  color: #4e4e4e;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.question-history-meta {
+  overflow: hidden;
+  color: #6f6f6f;
+  font-size: 13px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The desktop shell still reserves its full sidebar above 768px. Collapse the
+   content-heavy Mocks/History grids before their remaining workspace is too narrow. */
+@media (min-width: 769px) and (max-width: 1023px) {
+  .mocks-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .mock-section-rail {
+    display: flex;
+    overflow-x: auto;
+    border-right: 0;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .mock-section-rail button {
+    min-width: 185px;
+  }
+
+  .mock-list.offset {
+    margin-left: 0;
+  }
+
+  .mock-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .mock-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .performance-panel.full .chart-placeholder {
+    height: 300px;
+    margin-left: 0;
+  }
+
+  .performance-panel.full .chart-placeholder::before,
+  .performance-panel.full .chart-placeholder::after {
+    display: none;
+  }
+
+  .launch-panel {
+    margin: -240px 0 54px;
+  }
+
+  .vue-row {
+    align-items: flex-start;
+    flex-direction: column;
+    padding-left: 24px;
+  }
+
+  .vue-status {
+    margin-left: 0;
+  }
+
+  .vue-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .history-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .history-filter {
+    border-top: 1px solid #eee;
+    border-left: 0;
+  }
+}
+
+@media (max-width: 768px) {
+  .history-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .history-filter {
+    border-top: 1px solid #eee;
+    border-left: 0;
+  }
+
+  .vue-row {
+    padding-left: 24px;
+  }
+
+  .vue-status {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 639px) {
+  .mock-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .mock-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .performance-heading .segmented,
+  .performance-subtabs,
+  .filter-tabs {
+    max-width: 100%;
+    overscroll-behavior-x: contain;
+  }
+}
+
+@media (max-width: 560px) {
+  .history-title .segmented button:first-child,
+  .history-title .segmented button:last-child {
+    width: auto;
+    flex: 1;
+  }
+
+  .question-history-row {
+    grid-template-columns: 40px minmax(0, 1fr);
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .question-history-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .question-history-meta {
+    white-space: normal;
+  }
+
+  .mock-row {
+    flex-direction: column;
+  }
+
+  .mock-actions {
+    width: 100%;
+    align-items: stretch;
+  }
+
+  .mock-actions .button {
+    width: 100%;
+  }
+
+  .vue-status {
+    white-space: normal;
+  }
+}

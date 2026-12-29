@@ -4,14 +4,73 @@ import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ActivityType, Attempt, ResponseValue, Section } from '../src/types.js';
-import { db, resetForTests } from './db.js';
-import { BANK_VERSION, definitions, publicQuestion, questionById, questionIds, responseScore } from './fixtures.js';
+import { assertValidQuestionResponse } from './response-validation.js';
+import { databaseIdentity, db, resetForTests } from './db.js';
+import { authorizeAttemptAsset, BANK_VERSION, definitions, publicQuestion, QUESTION_SOURCE, questionById, questionIds, rehearsalQuestionIds, resolveImportedAsset, responseScore, scopeImportedAssets } from './question-source.js';
 import { scoreAttempt } from './scoring.js';
+import { completePassageGroups, passageUnitQuestionCounts, reachablePassageQuestionCounts, selectExactPassageQuestions } from './practice-selection.js';
 
 type Row = Record<string, any>;
 const sections: Section[] = ['VR', 'DM', 'QR', 'SJT'];
+const testForcedExpiryMutationCutoffs = new Map<string, number>();
 const sectionNames: Record<Section, string> = { VR: 'Verbal Reasoning', DM: 'Decision Making', QR: 'Quantitative Reasoning', SJT: 'Situational Judgement' };
 const sectionDurations: Record<Section, number> = { VR: 180, DM: 180, QR: 180, SJT: 180 };
+const practiceTiming: Record<Section, { questions: number; seconds: number }> = {
+  VR: { questions: 44, seconds: 1320 },
+  DM: { questions: 35, seconds: 2220 },
+  QR: { questions: 36, seconds: 1560 },
+  SJT: { questions: 35, seconds: 791 },
+};
+
+type StartInput = {
+  activityType: ActivityType;
+  section?: Section;
+  categories?: string[];
+  questionCount?: number;
+  mode?: 'timed' | 'untimed';
+  definitionId?: string;
+  retryQuestionIds?: string[];
+};
+
+function practiceDurationSeconds(section: Section, questionCount: number) {
+  const timing = practiceTiming[section];
+  return Math.max(1, Math.round((questionCount * timing.seconds) / timing.questions));
+}
+
+function categoryCounts(section: Section) {
+  const sectionIds = questionIds(section);
+  const raw = sectionIds.reduce<Record<string, number>>((counts, id) => {
+    const category = questionById(id)?.category;
+    if (category) counts[category] = (counts[category] ?? 0) + 1;
+    return counts;
+  }, {});
+  if (section !== 'VR' || QUESTION_SOURCE !== 'private-local-import') return raw;
+  return Object.fromEntries(Object.keys(raw).map((category) => {
+    const eligible = sectionIds.filter((id) => questionById(id)?.category === category);
+    const count = completePassageGroups(sectionIds, eligible, questionById).flat().length;
+    return [category, count];
+  }));
+}
+
+function privatePracticeSelection() {
+  if (QUESTION_SOURCE !== 'private-local-import') return undefined;
+  const section: Section = 'VR';
+  const sectionIds = questionIds(section);
+  const contract = (eligibleIds: string[]) => {
+    const groups = completePassageGroups(sectionIds, eligibleIds, questionById);
+    return {
+      counts: reachablePassageQuestionCounts(groups),
+      unitQuestionCounts: passageUnitQuestionCounts(groups),
+    };
+  };
+  const categories = [...new Set(sectionIds.map((id) => questionById(id)?.category).filter((value): value is string => Boolean(value)))];
+  return {
+    VR: {
+      all: contract(sectionIds),
+      categories: Object.fromEntries(categories.map((category) => [category, contract(sectionIds.filter((id) => questionById(id)?.category === category))])),
+    },
+  };
+}
 
 function emptyQuestionMap(): Record<Section, string[]> {
   return { VR: [], DM: [], QR: [], SJT: [] };
@@ -22,10 +81,70 @@ function parse<T>(value: unknown, fallback: T): T {
   try { return JSON.parse(value) as T; } catch { return fallback; }
 }
 
+const loopbackAuthority = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::([0-9]{1,5}))?$/i;
+
+function isLoopbackHost(value: string | undefined) {
+  if (!value) return false;
+  const match = value.match(loopbackAuthority);
+  if (!match) return false;
+  if (match[1] === undefined) return true;
+  const port = Number(match[1]);
+  return Number.isInteger(port) && port >= 1 && port <= 65_535;
+}
+
+function hasSafeForwardedHost(value: string | string[] | undefined) {
+  if (!value) return true;
+  const values = (Array.isArray(value) ? value : [value]).flatMap((entry) => entry.split(','));
+  return values.every((host) => isLoopbackHost(host.trim()));
+}
+
+function isSafeOrigin(value: string | undefined) {
+  if (!value) return true;
+  const match = value.match(/^https?:\/\/(.+)$/i);
+  return Boolean(match && isLoopbackHost(match[1]));
+}
+
+function allAttemptQuestionIds(attempt: Attempt) {
+  return sections.flatMap((section) => attempt.questionIds[section] ?? []);
+}
+
+function activeAttemptQuestionIds(attempt: Attempt) {
+  const currentSection = attempt.activityType === 'full' ? sections[attempt.currentSection] : attempt.section;
+  return currentSection ? attempt.questionIds[currentSection] ?? [] : [];
+}
+
+function assertTimedPracticeMutationBoundary(row: Row, input: Row, receivedAt: number) {
+  const requestsActiveAttemptMutation = input.response?.questionId
+    || input.toggleFlag !== undefined
+    || input.currentIndex !== undefined;
+  if (!requestsActiveAttemptMutation
+    || row.activity_type !== 'practice'
+    || row.status !== 'active'
+    || row.mode !== 'timed'
+    || !row.deadline) return false;
+
+  const deadline = testForcedExpiryMutationCutoffs.get(String(row.id)) ?? Number(row.deadline);
+  if (receivedAt < deadline) return false;
+
+  const changesActiveAttempt = input.response?.questionId
+    || input.toggleFlag !== undefined
+    || (input.currentIndex !== undefined && input.currentIndex !== Number(row.current_index));
+  if (!changesActiveAttempt) return true;
+
+  const initiatedAt = input.mutationInitiatedAt;
+  if (!Number.isSafeInteger(initiatedAt)
+    || Number(initiatedAt) < activeStartFor(row)
+    || Number(initiatedAt) >= deadline) {
+    throw new Error('This timed Practice attempt has expired. Choose untimed mode or submit for grading before changing answers.');
+  }
+  return true;
+}
+
 function attemptFromRow(row: Row, includeReview = true): Attempt {
   const ids = parse<Record<Section, string[]>>(row.question_ids, emptyQuestionMap());
   const flat = sections.flatMap((section) => ids[section] ?? []);
   const review = parse<any[] | undefined>(row.review_json, undefined);
+  const clientReview = includeReview ? review?.map((question) => scopeImportedAssets(question, row.id, ['question', 'explanation'])) : undefined;
   return {
     id: row.id,
     activityType: row.activity_type,
@@ -39,6 +158,8 @@ function attemptFromRow(row: Row, includeReview = true): Attempt {
     updatedAt: row.updated_at,
     submittedAt: row.submitted_at,
     deadline: row.deadline,
+    activeStartedAt: row.active_started_at ?? null,
+    timingVersion: row.timing_version ?? null,
     elapsedSeconds: row.elapsed_seconds,
     currentIndex: row.current_index,
     currentSection: row.current_section,
@@ -48,9 +169,9 @@ function attemptFromRow(row: Row, includeReview = true): Attempt {
     flags: parse(row.flags, []),
     lockedSections: parse(row.locked_sections, []),
     score: parse(row.score_json, undefined),
-    review: includeReview ? review : undefined,
+    review: clientReview,
     reviewMeta: parse(row.review_meta, {}),
-    questions: flat.map(questionById).filter(Boolean).map((question) => publicQuestion(question!)),
+    questions: flat.map(questionById).filter(Boolean).map((question) => scopeImportedAssets(publicQuestion(question!), row.id, ['question'])),
   };
 }
 
@@ -58,33 +179,64 @@ function getRow(id: string) {
   return db.prepare('SELECT * FROM attempts WHERE id = ?').get(id) as Row | undefined;
 }
 
-function finalize(id: string) {
+function assertCurrentBank(row: Row) {
+  if (row.status !== 'submitted' && row.bank_version !== BANK_VERSION) {
+    throw new Error('This unfinished attempt belongs to a different question-bank version. Clear it and start a new attempt.');
+  }
+}
+
+function activeStartFor(row: Row) {
+  const persistedStart = Number(row.active_started_at);
+  const currentSection = sections[Math.max(0, Math.min(sections.length - 1, Number(row.current_section) || 0))];
+  const inferredStart = row.activity_type === 'full' && Number(row.current_section) > 0 && row.deadline
+    ? Number(row.deadline) - sectionDurations[currentSection] * 1000
+    : new Date(row.created_at).getTime();
+  return Number.isFinite(persistedStart) && persistedStart > 0 ? persistedStart : inferredStart;
+}
+
+function elapsedAtEnd(row: Row, endedAt: number) {
+  if (row.status !== 'active' || row.mode !== 'timed') return Number(row.elapsed_seconds) || 0;
+  const startedAt = activeStartFor(row);
+  const cappedEnd = row.deadline ? Math.min(endedAt, Number(row.deadline)) : endedAt;
+  const segmentSeconds = Math.max(1, Math.ceil(Math.max(0, cappedEnd - startedAt) / 1000));
+  return (Number(row.elapsed_seconds) || 0) + segmentSeconds;
+}
+
+function finalize(id: string, submittedAt = new Date().toISOString()) {
   const row = getRow(id);
   if (!row) throw new Error('Attempt not found');
   if (row.status === 'submitted') return attemptFromRow(row);
+  assertCurrentBank(row);
   const ids = parse<Record<Section, string[]>>(row.question_ids, emptyQuestionMap());
   const responses = parse<Record<string, ResponseValue>>(row.responses, {});
   const score = scoreAttempt(ids, responses);
   const review = sections.flatMap((section) => ids[section] ?? []).map(questionById).filter(Boolean);
-  const now = new Date().toISOString();
+  const elapsedSeconds = elapsedAtEnd(row, new Date(submittedAt).getTime());
   db.prepare(`UPDATE attempts SET status='submitted', submitted_at=?, updated_at=?, deadline=NULL,
-    transition_pending=0, score_json=?, review_json=? WHERE id=? AND status!='submitted'`)
-    .run(now, now, JSON.stringify(score), JSON.stringify(review), id);
+    active_started_at=NULL, elapsed_seconds=?, transition_pending=0, score_json=?, review_json=? WHERE id=? AND status!='submitted'`)
+    .run(submittedAt, submittedAt, elapsedSeconds, JSON.stringify(score), JSON.stringify(review), id);
   return attemptFromRow(getRow(id)!);
 }
 
 function expireIfNeeded(row: Row) {
+  if (row.status !== 'submitted' && row.bank_version !== BANK_VERSION) return row;
   if (row.status !== 'active' || row.mode !== 'timed' || !row.deadline || row.deadline > Date.now()) return row;
+  // Ordinary Practice follows the reference decision boundary: reaching zero
+  // exposes an overtime modal, but does not grade or discard the active attempt.
+  // The learner must explicitly switch to untimed mode or submit for grading.
+  if (row.activity_type === 'practice') return row;
   if (row.activity_type === 'full' && row.current_section < sections.length - 1) {
     const locked = parse<Section[]>(row.locked_sections, []);
     const current = sections[row.current_section];
     if (!locked.includes(current)) locked.push(current);
     const now = new Date().toISOString();
-    db.prepare(`UPDATE attempts SET status='transition', transition_pending=1, deadline=NULL, locked_sections=?, updated_at=? WHERE id=? AND status='active'`)
-      .run(JSON.stringify(locked), now, row.id);
+    const elapsedSeconds = elapsedAtEnd(row, Number(row.deadline));
+    db.prepare(`UPDATE attempts SET status='transition', transition_pending=1, deadline=NULL, active_started_at=NULL,
+      elapsed_seconds=?, locked_sections=?, updated_at=? WHERE id=? AND status='active'`)
+      .run(elapsedSeconds, JSON.stringify(locked), now, row.id);
     return getRow(row.id)!;
   }
-  finalize(row.id);
+  finalize(row.id, new Date(row.deadline).toISOString());
   return getRow(row.id)!;
 }
 
@@ -93,9 +245,38 @@ function attemptCount(activityType: ActivityType, section: Section | null) {
   return Number(result.count) + 1;
 }
 
-function createAttempt(input: { activityType: ActivityType; section?: Section; categories?: string[]; questionCount?: number; mode?: 'timed' | 'untimed'; definitionId?: string; retryQuestionIds?: string[] }) {
+function assertValidStartInput(input: StartInput) {
+  if (!input || typeof input !== 'object' || !['practice', 'subtest', 'full'].includes(input.activityType)) {
+    throw new Error('Choose a valid activity type');
+  }
+  if (input.mode !== undefined && input.mode !== 'timed' && input.mode !== 'untimed') throw new Error('Choose a valid timing mode');
+  if (input.activityType === 'practice') {
+    if (input.definitionId !== undefined) throw new Error('Practice attempts cannot use a mock definition');
+    if (input.categories !== undefined && (!Array.isArray(input.categories) || input.categories.some((value) => typeof value !== 'string'))) {
+      throw new Error('Choose valid Practice categories');
+    }
+    if (input.retryQuestionIds !== undefined && (!Array.isArray(input.retryQuestionIds) || input.retryQuestionIds.some((value) => typeof value !== 'string'))) {
+      throw new Error('Choose valid retry questions');
+    }
+    return;
+  }
+  if (typeof input.definitionId !== 'string' || !input.definitionId) throw new Error('Choose a valid mock definition');
+  if (input.categories !== undefined || input.questionCount !== undefined || input.retryQuestionIds !== undefined) {
+    throw new Error('Mock attempts cannot use Practice question selection');
+  }
+  if (input.mode !== undefined && input.mode !== 'timed') throw new Error('Mock attempts must be timed');
+  const definition = definitions.find((item) => item.id === input.definitionId && item.type === input.activityType);
+  if (!definition?.available) throw new Error(input.activityType === 'full' ? 'This full mock definition is unavailable' : 'This mock definition is unavailable');
+  if (input.activityType === 'subtest' && input.section !== undefined && input.section !== definition.section) {
+    throw new Error('The selected subtest does not match its mock definition');
+  }
+  if (input.activityType === 'full' && input.section !== undefined) throw new Error('Full mocks cannot select a single subtest');
+}
+
+function createAttempt(input: StartInput) {
+  assertValidStartInput(input);
   if (input.activityType !== 'practice' && input.definitionId) {
-    const existingRow = db.prepare("SELECT * FROM attempts WHERE definition_id=? AND status!='submitted' ORDER BY datetime(updated_at) DESC LIMIT 1").get(input.definitionId) as Row | undefined;
+    const existingRow = db.prepare("SELECT * FROM attempts WHERE definition_id=? AND activity_type=? AND bank_version=? AND status!='submitted' ORDER BY datetime(updated_at) DESC LIMIT 1").get(input.definitionId, input.activityType, BANK_VERSION) as Row | undefined;
     if (existingRow) {
       const current = expireIfNeeded(existingRow);
       if (current.status !== 'submitted') return attemptFromRow(current);
@@ -112,25 +293,36 @@ function createAttempt(input: { activityType: ActivityType; section?: Section; c
 
   if (input.activityType === 'practice') {
     if (!section || !sections.includes(section)) throw new Error('Choose a valid subtest');
-    const sectionQuestions = input.retryQuestionIds?.length ? input.retryQuestionIds.filter((id) => questionById(id)?.section === section) : questionIds(section);
-    const available = input.categories?.length ? sectionQuestions.filter((id) => input.categories?.includes(questionById(id)?.category ?? '')) : sectionQuestions;
-    const count = Math.max(1, Math.min(input.questionCount ?? available.length, available.length));
-    if (!available.length) throw new Error('No eligible Phase 1 fixture questions are available');
-    ids[section] = available.slice(0, count);
+    const sectionQuestions = Array.isArray(input.retryQuestionIds)
+      ? [...new Set(input.retryQuestionIds)].filter((id) => questionById(id)?.section === section)
+      : questionIds(section);
+    const filtered = input.categories?.length ? sectionQuestions.filter((id) => input.categories?.includes(questionById(id)?.category ?? '')) : sectionQuestions;
+    const preserveVrPassages = section === 'VR' && QUESTION_SOURCE === 'private-local-import' && !Array.isArray(input.retryQuestionIds);
+    const passageGroups = preserveVrPassages ? completePassageGroups(questionIds(section), filtered, questionById) : [];
+    const available = preserveVrPassages ? passageGroups.flat() : filtered;
+    if (!available.length) throw new Error('No eligible questions are available');
+    if (input.questionCount !== undefined && (!Number.isInteger(input.questionCount) || input.questionCount < 1)) throw new Error('Choose a valid question count');
+    if (input.questionCount !== undefined && input.questionCount > available.length) {
+      throw new Error(`Only ${available.length} eligible ${available.length === 1 ? 'question is' : 'questions are'} available for this selection.`);
+    }
+    const count = input.questionCount ?? available.length;
+    const selected = preserveVrPassages ? selectExactPassageQuestions(passageGroups, count) : available.slice(0, count);
+    if (!selected) throw new Error(`No complete Verbal Reasoning passage set contains exactly ${count} eligible questions.`);
+    ids[section] = selected;
     label = `${sectionNames[section]} #${attemptCount('practice', section)}`;
-    durationSeconds = Math.max(60, Math.round(count * 30));
+    durationSeconds = practiceDurationSeconds(section, count);
   } else if (input.activityType === 'subtest') {
     const definition = definitions.find((item) => item.id === definitionId && item.type === 'subtest');
     if (!definition?.available || !definition.section) throw new Error('This mock definition is unavailable');
     section = definition.section;
-    ids[section] = questionIds(section);
+    ids[section] = rehearsalQuestionIds(section);
     label = definition.label;
     durationSeconds = Math.min(definition.durationSeconds, Math.max(120, ids[section].length * 45));
     mode = 'timed';
   } else {
     const definition = definitions.find((item) => item.id === definitionId && item.type === 'full');
     if (!definition?.available) throw new Error('This full mock definition is unavailable');
-    for (const value of sections) ids[value] = questionIds(value);
+    for (const value of sections) ids[value] = rehearsalQuestionIds(value);
     label = definition.label;
     durationSeconds = sectionDurations.VR;
     mode = 'timed';
@@ -140,14 +332,20 @@ function createAttempt(input: { activityType: ActivityType; section?: Section; c
   const deadline = mode === 'timed' ? now.getTime() + durationSeconds * 1000 : null;
   db.prepare(`INSERT INTO attempts (
     id, activity_type, label, definition_id, section, mode, status, bank_version, created_at, updated_at,
-    deadline, question_ids, responses, flags, locked_sections, review_meta
-  ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, '{}', '[]', '[]', '{}')`)
-    .run(id, input.activityType, label, definitionId, section, mode, BANK_VERSION, created, created, deadline, JSON.stringify(ids));
+    deadline, active_started_at, timing_version, question_ids, responses, flags, locked_sections, review_meta
+  ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, 1, ?, '{}', '[]', '[]', '{}')`)
+    .run(id, input.activityType, label, definitionId, section, mode, BANK_VERSION, created, created, deadline, now.getTime(), JSON.stringify(ids));
   return attemptFromRow(getRow(id)!);
 }
 
 const app = express();
 app.disable('x-powered-by');
+app.use((req, res, next) => {
+  if (!isLoopbackHost(req.headers.host) || !hasSafeForwardedHost(req.headers['x-forwarded-host']) || !isSafeOrigin(req.headers.origin)) {
+    return res.status(403).json({ error: 'The local evaluation API accepts loopback requests only' });
+  }
+  next();
+});
 app.use(express.json({ limit: '256kb' }));
 app.use((_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -156,27 +354,109 @@ app.use((_req, res, next) => {
   next();
 });
 
-app.get('/api/health', (_req, res) => res.json({ ok: true, bankVersion: BANK_VERSION }));
+app.get('/api/health', (_req, res) => res.json({
+  ok: true,
+  bankVersion: BANK_VERSION,
+  questionSource: QUESTION_SOURCE,
+  runtimeMode: process.env.NODE_ENV ?? 'development',
+  databaseIdentity,
+}));
+app.get('/api/attempts/:attemptId/imported-assets/:role/:section/:file', (req, res, next) => {
+  try {
+    if (QUESTION_SOURCE !== 'private-local-import') return res.status(404).end();
+    const row = getRow(String(req.params.attemptId));
+    if (!row) return res.status(404).end();
+    const questionSet = row.status === 'submitted'
+      ? parse<any[]>(row.review_json, [])
+      : sections.flatMap((section) => parse<Record<Section, string[]>>(row.question_ids, emptyQuestionMap())[section] ?? []).map(questionById).filter(Boolean);
+    const authorized = authorizeAttemptAsset(
+      { id: row.id, status: row.status, bankVersion: row.bank_version },
+      BANK_VERSION,
+      {
+        attemptId: String(req.params.attemptId),
+        role: String(req.params.role),
+        section: String(req.params.section),
+        file: String(req.params.file),
+      },
+      questionSet,
+    );
+    if (!authorized) return res.status(404).end();
+    const realCandidate = resolveImportedAsset(authorized.section, authorized.file);
+    if (!realCandidate) return res.status(404).end();
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.sendFile(realCandidate);
+  } catch (error) { next(error); }
+});
 if (process.env.NODE_ENV === 'test') {
-  app.post('/api/test/reset', (_req, res) => { resetForTests(); res.status(204).end(); });
+  app.post('/api/test/reset', (_req, res) => {
+    resetForTests();
+    testForcedExpiryMutationCutoffs.clear();
+    res.status(204).end();
+  });
   app.post('/api/test/expire/:id', (req, res) => {
-    const result = db.prepare('UPDATE attempts SET deadline=? WHERE id=?').run(Date.now() - 1000, req.params.id);
+    const row = getRow(req.params.id);
+    if (!row) return res.status(404).json({ error: 'Attempt not found' });
+    const allocated = row.deadline ? Math.max(1, Number(row.deadline) - activeStartFor(row)) : 1000;
+    const mutationCutoff = Date.now();
+    const deadline = Date.now() - 1000;
+    testForcedExpiryMutationCutoffs.set(row.id, mutationCutoff);
+    if (row.active_started_at) {
+      db.prepare('UPDATE attempts SET deadline=?, active_started_at=? WHERE id=?').run(deadline, deadline - allocated, req.params.id);
+    } else if (row.activity_type === 'full' && Number(row.current_section) > 0) {
+      db.prepare('UPDATE attempts SET deadline=? WHERE id=?').run(deadline, req.params.id);
+    } else {
+      db.prepare('UPDATE attempts SET deadline=?, created_at=? WHERE id=?').run(deadline, new Date(deadline - allocated).toISOString(), req.params.id);
+    }
+    res.json({ deadline, mutationCutoff });
+  });
+  app.post('/api/test/legacy-timing/:id', (req, res) => {
+    const row = getRow(req.params.id);
+    if (!row) return res.status(404).json({ error: 'Attempt not found' });
+    db.prepare(`UPDATE attempts SET active_started_at=NULL, timing_version=NULL,
+      elapsed_seconds=CASE WHEN ? THEN 0 ELSE elapsed_seconds END WHERE id=?`)
+      .run(req.body.resetElapsed === true ? 1 : 0, row.id);
+    res.status(204).end();
+  });
+  app.post('/api/test/stale/:id', (req, res) => {
+    const row = getRow(req.params.id);
+    if (!row) return res.status(404).json({ error: 'Attempt not found' });
+    if (row.status === 'submitted') return res.status(409).json({ error: 'Completed attempts keep their original bank version' });
+    const result = db.prepare('UPDATE attempts SET bank_version=? WHERE id=?').run(`${BANK_VERSION}-stale-test`, row.id);
     if (!result.changes) return res.status(404).json({ error: 'Attempt not found' });
+    res.status(204).end();
+  });
+  app.post('/api/test/review-correct/:id', (req, res) => {
+    const row = getRow(req.params.id);
+    if (!row) return res.status(404).json({ error: 'Attempt not found' });
+    if (row.status !== 'submitted') return res.status(409).json({ error: 'Only completed review snapshots can be changed by this test helper' });
+    const questionId = String(req.body.questionId ?? '');
+    const review = parse<any[]>(row.review_json, []);
+    const index = review.findIndex((question) => question.id === questionId);
+    if (index < 0) return res.status(404).json({ error: 'Question is not in this review snapshot' });
+    review[index] = { ...review[index], correct: req.body.correct };
+    db.prepare('UPDATE attempts SET review_json=? WHERE id=?').run(JSON.stringify(review), row.id);
     res.status(204).end();
   });
 }
 
 app.get('/api/bootstrap', (_req, res) => {
-  const rows = db.prepare('SELECT * FROM attempts ORDER BY datetime(updated_at) DESC').all() as Row[];
+  const rows = db.prepare('SELECT * FROM attempts').all() as Row[];
   const attempts = rows.map((raw) => {
     const attempt = attemptFromRow(expireIfNeeded(raw), false) as Partial<Attempt>;
     delete attempt.questions;
     delete attempt.review;
     return attempt;
+  }).sort((left, right) => {
+    const leftTime = left.status === 'submitted' ? left.submittedAt ?? left.createdAt ?? '' : left.updatedAt ?? '';
+    const rightTime = right.status === 'submitted' ? right.submittedAt ?? right.createdAt ?? '' : right.updatedAt ?? '';
+    return rightTime.localeCompare(leftTime);
   });
   res.json({
     bankVersion: BANK_VERSION,
     fixtureCounts: Object.fromEntries(sections.map((section) => [section, questionIds(section).length])),
+    categories: Object.fromEntries(sections.map((section) => [section, [...new Set(questionIds(section).map((id) => questionById(id)?.category).filter((value): value is string => Boolean(value)))] ])),
+    categoryCounts: Object.fromEntries(sections.map((section) => [section, categoryCounts(section)])),
+    practiceSelection: privatePracticeSelection(),
     definitions,
     attempts,
   });
@@ -191,38 +471,63 @@ app.get('/api/attempts/:id', (req, res, next) => {
     let row = getRow(req.params.id);
     if (!row) return res.status(404).json({ error: 'Attempt not found' });
     row = expireIfNeeded(row);
+    assertCurrentBank(row);
     res.json(attemptFromRow(row));
   } catch (error) { next(error); }
 });
 
 app.patch('/api/attempts/:id', (req, res, next) => {
   try {
+    const receivedAt = Date.now();
     let row = getRow(req.params.id);
     if (!row) return res.status(404).json({ error: 'Attempt not found' });
     row = expireIfNeeded(row);
+    assertCurrentBank(row);
+    const reachedTimedPracticeBoundary = assertTimedPracticeMutationBoundary(row, req.body, receivedAt);
     const attempt = attemptFromRow(row);
+    if (reachedTimedPracticeBoundary
+      && !req.body.response?.questionId
+      && req.body.toggleFlag === undefined
+      && req.body.currentIndex === attempt.currentIndex
+      && !req.body.reviewMeta?.questionId) {
+      return res.json(attempt);
+    }
     const responses = { ...attempt.responses };
     const flags = [...attempt.flags];
     const reviewMeta = { ...(attempt.reviewMeta ?? {}) };
+    const allQuestionIds = new Set(allAttemptQuestionIds(attempt));
+    const activeQuestionIds = activeAttemptQuestionIds(attempt);
 
     if (req.body.reviewMeta?.questionId) {
-      const { questionId, ...metadata } = req.body.reviewMeta;
+      const questionId = String(req.body.reviewMeta.questionId);
+      if (!allQuestionIds.has(questionId)) throw new Error('Question is not in this attempt');
+      const { questionId: _questionId, ...metadata } = req.body.reviewMeta;
+      void _questionId;
       reviewMeta[questionId] = { ...(reviewMeta[questionId] ?? {}), ...metadata };
     }
     if (attempt.status === 'active' && req.body.response?.questionId) {
       const questionId = String(req.body.response.questionId);
       const currentSection = attempt.activityType === 'full' ? sections[attempt.currentSection] : attempt.section;
       if (!currentSection || !attempt.questionIds[currentSection].includes(questionId)) throw new Error('Question is not in the active section');
+      const question = questionById(questionId);
+      if (!question) throw new Error('Question is not in the active section');
+      assertValidQuestionResponse(question, req.body.response.value);
       responses[questionId] = req.body.response.value;
     }
     if (attempt.status === 'active' && req.body.toggleFlag) {
       const questionId = String(req.body.toggleFlag);
+      if (!activeQuestionIds.includes(questionId)) throw new Error('Question is not in the active section');
       const index = flags.indexOf(questionId);
       if (index >= 0) flags.splice(index, 1); else flags.push(questionId);
     }
-    const currentIndex = attempt.status === 'active' && Number.isInteger(req.body.currentIndex)
-      ? Math.max(0, Number(req.body.currentIndex)) : attempt.currentIndex;
-    const elapsedSeconds = attempt.mode === 'untimed' && Number.isFinite(req.body.elapsedSeconds)
+    let currentIndex = attempt.currentIndex;
+    if (attempt.status === 'active' && req.body.currentIndex !== undefined) {
+      if (!Number.isInteger(req.body.currentIndex) || req.body.currentIndex < 0 || req.body.currentIndex >= activeQuestionIds.length) {
+        throw new Error('Question index is outside the active section');
+      }
+      currentIndex = Number(req.body.currentIndex);
+    }
+    const elapsedSeconds = attempt.status === 'active' && attempt.mode === 'untimed' && Number.isFinite(req.body.elapsedSeconds)
       ? Math.max(attempt.elapsedSeconds, Number(req.body.elapsedSeconds)) : attempt.elapsedSeconds;
     const updated = new Date().toISOString();
     db.prepare('UPDATE attempts SET responses=?, flags=?, current_index=?, elapsed_seconds=?, review_meta=?, updated_at=? WHERE id=?')
@@ -235,10 +540,34 @@ app.post('/api/attempts/:id/submit', (req, res, next) => {
   try {
     const row = getRow(req.params.id);
     if (!row) return res.status(404).json({ error: 'Attempt not found' });
+    assertCurrentBank(row);
     if (row.activity_type === 'full' && row.current_section < sections.length - 1 && row.status !== 'submitted') {
       return res.status(409).json({ error: 'Complete each full-mock section before final submission' });
     }
     res.json(finalize(row.id));
+  } catch (error) { next(error); }
+});
+
+app.post('/api/attempts/:id/switch-to-untimed', (req, res, next) => {
+  try {
+    const row = getRow(req.params.id);
+    if (!row) return res.status(404).json({ error: 'Attempt not found' });
+    assertCurrentBank(row);
+    if (row.activity_type !== 'practice' || row.status !== 'active' || row.mode !== 'timed') {
+      throw new Error('Only an active timed Practice attempt can switch to untimed mode');
+    }
+    if (!row.deadline || Number(row.deadline) > Date.now()) {
+      throw new Error('Timed mode can only be changed after time expires');
+    }
+    const switchedAt = Date.now();
+    const startedAt = activeStartFor(row);
+    const elapsedSeconds = (Number(row.elapsed_seconds) || 0)
+      + Math.max(1, Math.ceil(Math.max(0, switchedAt - startedAt) / 1000));
+    const updatedAt = new Date(switchedAt).toISOString();
+    db.prepare(`UPDATE attempts SET mode='untimed', deadline=NULL, active_started_at=NULL,
+      elapsed_seconds=?, updated_at=? WHERE id=? AND status='active' AND mode='timed'`)
+      .run(elapsedSeconds, updatedAt, row.id);
+    res.json(attemptFromRow(getRow(row.id)!));
   } catch (error) { next(error); }
 });
 
@@ -248,14 +577,17 @@ app.post('/api/attempts/:id/section/submit', (req, res, next) => {
     if (!row) return res.status(404).json({ error: 'Attempt not found' });
     if (row.activity_type !== 'full') throw new Error('Only full mocks have section handoffs');
     if (row.status === 'submitted') return res.json(attemptFromRow(row));
+    assertCurrentBank(row);
     if (row.status === 'transition') return res.json(attemptFromRow(row));
     if (row.current_section >= sections.length - 1) return res.json(finalize(row.id));
     const locked = parse<Section[]>(row.locked_sections, []);
     const current = sections[row.current_section];
     if (!locked.includes(current)) locked.push(current);
     const now = new Date().toISOString();
-    db.prepare(`UPDATE attempts SET status='transition', transition_pending=1, deadline=NULL, locked_sections=?, updated_at=? WHERE id=?`)
-      .run(JSON.stringify(locked), now, row.id);
+    const elapsedSeconds = elapsedAtEnd(row, Date.now());
+    db.prepare(`UPDATE attempts SET status='transition', transition_pending=1, deadline=NULL, active_started_at=NULL,
+      elapsed_seconds=?, locked_sections=?, updated_at=? WHERE id=?`)
+      .run(elapsedSeconds, JSON.stringify(locked), now, row.id);
     res.json(attemptFromRow(getRow(row.id)!));
   } catch (error) { next(error); }
 });
@@ -264,12 +596,15 @@ app.post('/api/attempts/:id/section/begin', (req, res, next) => {
   try {
     const row = getRow(req.params.id);
     if (!row) return res.status(404).json({ error: 'Attempt not found' });
+    assertCurrentBank(row);
     if (row.activity_type !== 'full' || row.status !== 'transition') throw new Error('No section transition is pending');
     const nextSection = Math.min(row.current_section + 1, sections.length - 1);
-    const deadline = Date.now() + sectionDurations[sections[nextSection]] * 1000;
+    const activeStartedAt = Date.now();
+    const deadline = activeStartedAt + sectionDurations[sections[nextSection]] * 1000;
     const now = new Date().toISOString();
-    db.prepare(`UPDATE attempts SET status='active', transition_pending=0, current_section=?, current_index=0, deadline=?, updated_at=? WHERE id=?`)
-      .run(nextSection, deadline, now, row.id);
+    db.prepare(`UPDATE attempts SET status='active', transition_pending=0, current_section=?, current_index=0,
+      deadline=?, active_started_at=?, updated_at=? WHERE id=?`)
+      .run(nextSection, deadline, activeStartedAt, now, row.id);
     res.json(attemptFromRow(getRow(row.id)!));
   } catch (error) { next(error); }
 });
@@ -280,12 +615,13 @@ app.post('/api/attempts/:id/retry', (req, res, next) => {
     if (!row) return res.status(404).json({ error: 'Attempt not found' });
     const attempt = attemptFromRow(row);
     if (attempt.status !== 'submitted') throw new Error('Submit the original attempt before retrying');
+    const reviewed = new Map((attempt.review ?? []).map((question) => [question.id, question]));
     const allIds = sections.flatMap((section) => attempt.questionIds[section] ?? []);
     const incorrect = allIds.filter((id) => {
-      const question = questionById(id);
+      const question = reviewed.get(id);
       return question && responseScore(question.correct, attempt.responses[id]).earned < 1;
     });
-    const section = attempt.section ?? questionById(incorrect[0] ?? '')?.section;
+    const section = attempt.section ?? reviewed.get(incorrect[0] ?? '')?.section;
     if (!section || !incorrect.length) throw new Error('There are no incorrect questions to retry');
     res.status(201).json(createAttempt({ activityType: 'practice', section, mode: 'untimed', retryQuestionIds: incorrect }));
   } catch (error) { next(error); }

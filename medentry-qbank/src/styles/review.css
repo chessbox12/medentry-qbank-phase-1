@@ -1,0 +1,512 @@
+/* Results/Review-owned overrides. See orchestration/roles/review.md. */
+
+/* Authorised live measurements use 24/32 Museo Sans and 42px controls. */
+.attempt-summary h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.review-heading h1 {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 600;
+}
+
+.review-controls > button,
+.toggle-control {
+  height: 42px;
+  border-color: #a0a0a0;
+}
+
+.review-controls > button:last-child {
+  border-radius: 6px;
+}
+
+.review-session-mark > .review-session-chevron {
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+}
+
+/* Unconnected reference-header actions remain visibly identical but are
+   explicit unavailable controls rather than dead decorative glyphs. */
+.review-top-actions > button {
+  min-width: 17px;
+  min-height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: inherit;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.review-top-actions > .review-account-control {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  text-align: left;
+}
+
+.review-account-control > span {
+  display: flex;
+  flex-direction: column;
+  line-height: 18px;
+}
+
+.review-account-control b {
+  font-weight: 400;
+}
+
+.review-account-control small {
+  color: #999;
+}
+
+/* Completed Review measurements: answer-state badges are 12/16 white with
+   4px padding and a 6px radius. */
+.review-option-copy b,
+.review-statement b {
+  padding: 4px;
+  border-radius: 6px;
+  background: rgb(138, 195, 74);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+}
+
+.review-option-copy > .correct-answer-badge,
+.review-option-copy > .your-answer-badge {
+  max-width: 100%;
+  align-self: flex-start;
+}
+
+.review-option-copy > .your-answer-badge {
+  background: rgb(242, 71, 58);
+}
+
+/* An unanswered five-statement DM review repeats the observed feedback for
+   each statement, inset 24px from the answer edge. */
+.review-statement > .unanswered-statement-feedback {
+  margin: 0 0 0 24px;
+  color: rgb(242, 71, 58);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+/* The observed unanswered state is inset from the answer edge, 16/24 and
+   medium weight rather than the heavier generic error treatment. */
+.explanation-block > .incorrect-feedback {
+  margin: 8px 0 0 16px;
+  color: rgb(242, 71, 58);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+/* The measured 1280 control group reserves exactly 135px for Hide Answers. */
+.review-controls > button:nth-child(2) {
+  width: 135px;
+  padding-right: 10px;
+  padding-left: 10px;
+  justify-content: center;
+}
+
+/* Keep the fixture chart categorical: unequal heights would imply timing data. */
+.result-detail > .timing-unavailable {
+  position: absolute;
+  z-index: 1;
+  top: 68px;
+  right: 0;
+  margin: 0;
+  color: #777;
+}
+
+.result-detail {
+  min-width: 0;
+}
+
+.result-unavailable {
+  color: #777;
+  line-height: 24px;
+}
+
+.result-detail > .timing-chart span.correct,
+.result-detail > .timing-chart span.partial,
+.result-detail > .timing-chart span.incorrect,
+.result-detail > .timing-chart span.unanswered {
+  height: 10px;
+}
+
+/*
+ * The retained 1440px result plots inside the detail panel rather than from
+ * its edge: its visible axes occupy x=657..1369 and y=268..495. Keep the
+ * categorical fixture chart on that same 713x228 plot without fabricating a
+ * seconds scale for timing data we do not have.
+ */
+.result-detail > .timing-chart {
+  height: 228px;
+  margin-right: 14px;
+  margin-left: 59px;
+}
+
+.result-detail > .chart-legend {
+  margin-top: 73px;
+  margin-bottom: 63px;
+}
+
+/* Reference performance tracks start at x=843 and use 52px row spacing. */
+.result-detail > .performance-row {
+  grid-template-columns: 245px minmax(0, 1fr);
+  margin: 28px 0;
+}
+
+.result-detail > h2 + .performance-row {
+  margin-top: 35px;
+}
+
+/*
+ * Between the full desktop canvas and the 768px mobile shell, the persistent
+ * 256px sidebar leaves too little room for the 260px summary plus the chart.
+ * Stack only the Results columns in that band; the shell itself still changes
+ * at its observed 768px breakpoint.
+ */
+@media (min-width: 769px) and (max-width: 959px) {
+  .results-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .attempt-summary {
+    padding-right: 0;
+    padding-bottom: 20px;
+    border-right: 0;
+    border-bottom: 1px solid #e5e5e5;
+  }
+
+  .result-detail > .performance-row {
+    grid-template-columns: minmax(150px, 42%) minmax(0, 1fr);
+  }
+}
+
+/* The retained 1440px review keeps both the prompt and ASK MAI on one line. */
+.mai-card strong {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.mai-card {
+  min-width: 0;
+  gap: 12px;
+}
+
+.mai-card > div {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.mai-card button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.mai-avatar svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.8;
+}
+
+.review-answer {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.review-assets {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  max-width: 720px;
+  margin: 18px 0;
+}
+
+.review-asset {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+.review-asset img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: min(48vh, 520px);
+  object-fit: contain;
+}
+
+.review-asset-fallback {
+  display: grid;
+  min-height: 96px;
+  place-items: center;
+  padding: 16px;
+  border: 1px dashed #9aa4b2;
+  background: #f7f8fa;
+  color: #4b5563;
+  text-align: center;
+}
+
+/* The retained review uses 16/20 passage copy and a bordered 16x24 drag affordance. */
+.review-stimulus {
+  font-size: 16px;
+  line-height: 20px;
+}
+
+.review-divider {
+  display: grid;
+  place-items: center;
+}
+
+.review-divider > span {
+  width: 16px;
+  height: 24px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border: 1px solid #4b5563;
+  border-radius: 4px;
+  background: #fff;
+  color: #4b5563;
+  font-size: 9px;
+  line-height: 1;
+}
+
+/* Reference pagination keeps the directional controls against the surface edges. */
+.review-pagination {
+  justify-content: stretch;
+}
+
+.review-pagination > button {
+  flex: 0 0 auto;
+}
+
+.review-pagination > div {
+  flex: 1 1 auto;
+}
+
+.review-pagination > div button:first-child {
+  margin-left: auto;
+}
+
+.review-pagination > div button:last-child {
+  margin-right: auto;
+}
+
+@media (max-width: 1100px) {
+  .mai-card strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .mai-card button {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  .review-metadata > div {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .review-metadata > div span {
+    min-width: 0;
+  }
+}
+
+/*
+ * At 1280, 1024 and 768 the reference retains the 48px compact rail and both
+ * review panes. The content surface is flush below/right of that chrome; its
+ * heading keeps a 56px inset (x=104 at a 1280px viewport).
+ */
+@media (min-width: 601px) and (max-width: 1280px) {
+  .review-screen {
+    padding: 56px 0 0 48px;
+  }
+
+  .review-main {
+    width: 100%;
+    max-width: none;
+    height: calc(100vh - 56px);
+    grid-template-rows: 140px 40px minmax(0, 1fr) 54px;
+  }
+
+  .review-heading {
+    padding-top: 39px;
+    padding-right: 56px;
+    padding-bottom: 0;
+    padding-left: 56px;
+  }
+}
+
+/* Between the observed 600 and 768 states the complete desktop control group
+   no longer fits beside the title. Remove it before it can overlap content;
+   the split review panes remain in place until the observed 600px stack. */
+@media (min-width: 601px) and (max-width: 700px) {
+  .review-controls,
+  .review-filter-popover {
+    display: none;
+  }
+}
+
+/*
+ * The retained mobile shell begins at 600px: controls disappear, the rail is
+ * removed, and passage/question panes become one scroll region while the
+ * navigator remains pinned to the bottom of the review card.
+ */
+@media (max-width: 600px) {
+  .review-screen {
+    padding: 56px 16px 0;
+  }
+
+  .review-icon-rail {
+    display: none;
+  }
+
+  .review-main {
+    width: 100%;
+    max-width: none;
+    height: calc(100vh - 56px);
+    grid-template-rows: auto auto minmax(0, 1fr) 56px;
+  }
+
+  .review-heading {
+    display: block;
+    height: auto;
+    padding: 18px 16px;
+  }
+
+  .review-heading h1 {
+    overflow-wrap: anywhere;
+  }
+
+  .review-heading .breadcrumb {
+    display: none;
+  }
+
+  .review-mobile-back {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+    overflow: hidden;
+    color: #202020;
+    font-size: 14px;
+    line-height: 20px;
+    text-decoration: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .review-controls {
+    display: none;
+  }
+
+  .review-filter-popover {
+    display: none;
+  }
+
+  .review-questionbar {
+    min-width: 0;
+    min-height: 82px;
+    position: relative;
+    padding: 8px 12px;
+    align-items: flex-start;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .review-questionbar > div {
+    min-width: 0;
+    gap: 8px;
+    white-space: nowrap;
+  }
+
+  .review-questionbar > div:last-child span {
+    display: none;
+  }
+
+  .review-questionbar .report-button {
+    display: inline-flex;
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    color: #bd7c33;
+  }
+
+  .review-questionbar > div:last-child > button:last-child {
+    display: grid;
+  }
+
+  .review-content {
+    display: block;
+    overflow: auto;
+  }
+
+  .review-stimulus,
+  .review-answer {
+    width: 100% !important;
+    overflow: visible;
+  }
+
+  .review-divider {
+    display: none;
+  }
+
+  .review-pagination {
+    min-width: 0;
+    padding-right: 8px;
+    padding-left: 8px;
+    gap: 8px;
+  }
+
+  .review-pagination > div {
+    min-width: 0;
+    max-width: 62vw;
+  }
+}
+
+@media (max-width: 768px) {
+  .result-detail > .timing-unavailable {
+    position: static;
+    margin: 0 0 10px;
+  }
+
+  .result-detail > .timing-chart {
+    height: 270px;
+    margin-right: 0;
+    margin-left: 0;
+  }
+
+  .result-detail > .chart-legend {
+    margin-top: 22px;
+    margin-bottom: 54px;
+  }
+
+  .result-detail > .performance-row {
+    grid-template-columns: minmax(118px, 35%) minmax(0, 1fr);
+    margin: 20px 0;
+  }
+
+  .result-detail > h2 + .performance-row {
+    margin-top: 20px;
+  }
+
+}

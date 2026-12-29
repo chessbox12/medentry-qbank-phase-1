@@ -1,0 +1,1461 @@
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { expect, test, type Page, type Route } from '@playwright/test';
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(async ({ request }) => {
+  const response = await request.post('http://127.0.0.1:4173/api/test/reset');
+  expect(response.ok()).toBeTruthy();
+});
+
+test('DM unanswered renderers use the retained 1800 by 1100 canvas and statement geometry', async ({ page, request }, testInfo) => {
+  await page.setViewportSize({ width: 1800, height: 1100 });
+  const started = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'DM', categories: [], questionCount: 5, mode: 'timed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const attempt = await started.json() as { id: string };
+
+  try {
+    await page.goto(`/attempt/${attempt.id}`);
+    await expect(page.locator('.statement-row')).toHaveCount(5);
+    await expectExamChrome(page);
+    await expect(page.locator('.question-layout')).toHaveClass(/question-dm/);
+    await expect(page.locator('.question-layout')).not.toHaveClass(/split/);
+    await expect(page.locator('.question-divider')).toHaveCount(0);
+    await expect(page.getByText('All red tokens are wooden.')).toBeVisible();
+    const firstStatementGroup = page.getByRole('radiogroup', { name: 'No red token is transparent.' });
+    await expect(firstStatementGroup).toBeVisible();
+    await expect(firstStatementGroup.getByRole('radio')).toHaveCount(2);
+    await expect(firstStatementGroup.getByRole('radio', { name: 'Yes', exact: true })).toBeVisible();
+    await expect(firstStatementGroup.getByRole('radio', { name: 'No', exact: true })).toBeVisible();
+
+    const geometry = await page.evaluate(() => {
+      const box = (selector: string) => {
+        const bounds = document.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
+        return { x: Math.round(bounds.x), y: Math.round(bounds.y), width: Math.round(bounds.width), height: Math.round(bounds.height) };
+      };
+      const rows = Array.from(document.querySelectorAll<HTMLElement>('.statement-row')).map((row) => {
+        const bounds = row.getBoundingClientRect();
+        return { x: Math.round(bounds.x), y: Math.round(bounds.y), width: Math.round(bounds.width), height: Math.round(bounds.height) };
+      });
+      const copyStyle = getComputedStyle(document.querySelector<HTMLElement>('.statement-copy')!);
+      const targetStyle = getComputedStyle(document.querySelector<HTMLElement>('.yesno-options')!);
+      return {
+        answer: box('.answer-pane'),
+        firstCopy: box('.statement-copy'),
+        firstTarget: box('.yesno-options'),
+        copyLineHeight: copyStyle.lineHeight,
+        copyPaddingBlock: `${copyStyle.paddingTop} ${copyStyle.paddingBottom}`,
+        targetFill: targetStyle.backgroundColor,
+        rows,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+
+    expect(geometry.answer).toEqual({ x: 0, y: 87, width: 1800, height: 978 });
+    expect(geometry.firstCopy.x).toBe(20);
+    expect(geometry.firstCopy.width).toBe(510);
+    expect(geometry.firstCopy.height).toBe(45);
+    expect(geometry.firstTarget.x).toBe(546);
+    expect(geometry.firstTarget.width).toBe(82);
+    expect(geometry.firstTarget.height).toBe(45);
+    expect(geometry.copyLineHeight).toBe('22.5px');
+    expect(geometry.copyPaddingBlock).toBe('10px 10px');
+    expect(geometry.targetFill).toBe('rgb(186, 177, 177)');
+    expect(geometry.rows[1].y - geometry.rows[0].y).toBe(61);
+    expect(geometry.overflow).toBeLessThanOrEqual(1);
+    await captureVisualAudit(page, 'local-dm-five-statement-1800.png');
+    const next = page.getByRole('button', { name: /Next/i });
+    await expect(next).toBeVisible();
+
+    await testInfo.attach('dm-five-statement-unanswered', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    });
+
+    await next.click();
+    await expect(page.locator('.option-row')).toHaveCount(4);
+    await expect(page.locator('.question-layout')).not.toHaveClass(/split/);
+    const single = await page.locator('.answer-pane').boundingBox();
+    expect(single && { x: Math.round(single.x), width: Math.round(single.width) }).toEqual({ x: 0, width: 1800 });
+    await expect(page.locator('.option-row').first()).toHaveCSS('min-height', '43px');
+    const optionGeometry = await page.locator('.option-row').first().evaluate((row) => {
+      const bounds = (element: Element) => {
+        const box = element.getBoundingClientRect();
+        return { x: Math.round(box.x), width: Math.round(box.width) };
+      };
+      return {
+        row: bounds(row),
+        input: bounds(row.querySelector('input')!),
+        letter: bounds(row.querySelector('.option-letter')!),
+        copyX: bounds(row.querySelector('.option-letter + span')!).x,
+      };
+    });
+    expect(optionGeometry).toEqual({
+      row: { x: 20, width: 1760 },
+      input: { x: 20, width: 17 },
+      letter: { x: 42, width: 38 },
+      copyX: 85,
+    });
+    await captureVisualAudit(page, 'local-dm-single-choice-1800.png');
+    await testInfo.attach('dm-single-choice-unanswered', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    });
+
+    const movedToFinal = await request.patch(`http://127.0.0.1:4173/api/attempts/${attempt.id}`, {
+      data: { currentIndex: 4 },
+    });
+    expect(movedToFinal.ok()).toBeTruthy();
+    await page.reload();
+    await expect(page.getByText('5 of 5', { exact: true })).toBeVisible();
+    const finalNext = page.locator('.terminal-next');
+    await expect(finalNext).toBeVisible();
+    await expect(finalNext).toHaveText(/Next/);
+    await expect(finalNext.locator('[data-exam-icon="next"]')).toBeVisible();
+    await finalNext.click();
+    await expect(page.getByRole('heading', { name: 'Decision Making Review Prescore' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Instructions' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Decision Making \(5 Unseen\/Incomplete\)/ })).toHaveAttribute('aria-expanded', 'true');
+    const prescoreFilters = page.getByRole('group', { name: 'Prescore question filter' });
+    await expect(prescoreFilters).toBeVisible();
+    await prescoreFilters.getByRole('button', { name: 'Review Flagged' }).click();
+    await expect(page.getByRole('status')).toHaveText('No flagged questions.');
+    await prescoreFilters.getByRole('button', { name: 'Review All' }).click();
+    await expect(page.getByRole('button', { name: 'End Review' })).toBeVisible();
+    for (const width of [1024, 768, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    }
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await page.getByRole('button', { name: 'Question 1', exact: true }).click();
+    await expect(page.locator('.exam-status')).toContainText('1 of 5');
+    await page.getByRole('button', { name: /Quit Question Bank/i }).click();
+    const quitDialog = page.getByRole('dialog', { name: 'Quit QBank Attempt' });
+    await expect(quitDialog).toContainText('If you quit this attempt without grading, it will be marked as "In Progress" on the QBank practice history page. These questions will not re-appear in future attempts.');
+    await expect(quitDialog).toContainText('Are you sure you would like to quit?');
+    await quitDialog.getByRole('button', { name: 'Continue attempt' }).click();
+    await expect(quitDialog).toBeHidden();
+  } finally {
+    expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).ok()).toBeTruthy();
+  }
+});
+
+test('DM response correction remains functional and narrow resizing contains content', async ({ page, request }) => {
+  const started = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'DM', categories: [], questionCount: 5, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const attempt = await started.json() as { id: string };
+
+  try {
+    await page.setViewportSize({ width: 1800, height: 1100 });
+    await page.goto(`/attempt/${attempt.id}`);
+    const first = page.locator('.statement-row').first();
+    await first.getByText('Yes', { exact: true }).click();
+    await first.getByText('No', { exact: true }).click();
+    await page.locator('.statement-row').nth(1).getByText('Yes', { exact: true }).click();
+    await expect(first.locator('input').nth(1)).toBeChecked();
+    await page.getByRole('button', { name: /Navigator/i }).click();
+    const navigator = page.getByRole('dialog', { name: 'Navigator' });
+    await expect(navigator.locator('tbody tr').first()).toContainText('Incomplete');
+    await navigator.getByRole('button', { name: 'Close' }).click();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    await expect(page.locator('.statement-row').first()).toBeVisible();
+    await page.reload();
+    await expect(first.locator('input').nth(1)).toBeChecked();
+  } finally {
+    expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).ok()).toBeTruthy();
+  }
+});
+
+test('ordinary Practice quit confirmation preserves the in-progress attempt', async ({ page, request }) => {
+  const started = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const attempt = await started.json() as { id: string };
+  let releaseResponseSave!: () => void;
+  const responseSaveGate = new Promise<void>((resolve) => { releaseResponseSave = resolve; });
+  let markResponseStarted!: () => void;
+  const responseStarted = new Promise<void>((resolve) => { markResponseStarted = resolve; });
+  let savedResponse: Record<string, unknown> | undefined;
+
+  try {
+    await page.goto(`/attempt/${attempt.id}`);
+    await page.getByRole('button', { name: /Quit Question Bank/i }).click();
+    const dialog = page.getByRole('dialog', { name: 'Quit QBank Attempt' });
+    await dialog.getByRole('button', { name: 'Continue attempt' }).click();
+    await expect(page).toHaveURL(new RegExp(`/attempt/${attempt.id}$`));
+    await expect(page.locator('.exam-status')).toContainText('1 of 4');
+
+    await page.route(`**/api/attempts/${attempt.id}`, async (route) => {
+      if (route.request().method() !== 'PATCH') return route.continue();
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      if (!body.response) return route.continue();
+      savedResponse = body.response as Record<string, unknown>;
+      markResponseStarted();
+      await responseSaveGate;
+      await route.fulfill({ response: await route.fetch() });
+    });
+    await page.locator('.option-row').first().click();
+    await responseStarted;
+    await page.getByRole('button', { name: /Quit Question Bank/i }).click();
+    const quit = dialog.getByRole('button', { name: 'Quit', exact: true });
+    await quit.click();
+    await expect(quit).toBeDisabled();
+    await expect(page).toHaveURL(new RegExp(`/attempt/${attempt.id}$`));
+    releaseResponseSave();
+    await expect(page).toHaveURL(/\/ucat\/qbank\/history$/);
+    await expect(page.getByRole('heading', { name: 'History', exact: true })).toBeVisible();
+    const persisted = await request.get(`http://127.0.0.1:4173/api/attempts/${attempt.id}`);
+    expect(persisted.ok()).toBeTruthy();
+    const persistedAttempt = await persisted.json() as { responses: Record<string, unknown>; status: string; submittedAt: string | null };
+    expect(persistedAttempt).toMatchObject({ status: 'active', submittedAt: null });
+    expect(Object.values(persistedAttempt.responses)).toContain(savedResponse?.value);
+  } finally {
+    releaseResponseSave();
+    expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).ok()).toBeTruthy();
+  }
+});
+
+test('Practice Prescore keeps submission failures visible and permits a safe retry', async ({ page, request }) => {
+  const started = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const attempt = await started.json() as { id: string };
+  const failSubmit = async (route: Route) => route.fulfill({
+    status: 503,
+    contentType: 'application/json',
+    body: JSON.stringify({ error: 'Temporary submission failure' }),
+  });
+
+  try {
+    await page.route(`**/api/attempts/${attempt.id}/submit`, failSubmit);
+    await page.goto(`/attempt/${attempt.id}`);
+    await page.getByRole('button', { name: /Navigator/i }).click();
+    await page.getByRole('dialog', { name: 'Navigator' }).getByRole('button', { name: 'Question 4', exact: true }).click();
+    await page.getByRole('button', { name: /Next/i }).click();
+    await page.getByRole('button', { name: 'End Review' }).click();
+    const endReview = page.getByRole('dialog', { name: 'End Review' });
+    await endReview.getByRole('button', { name: 'Yes', exact: true }).click();
+    await expect(endReview.getByRole('alert')).toHaveText('Temporary submission failure');
+
+    await endReview.getByRole('button', { name: 'No', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Verbal Reasoning Review Prescore' })).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveText('Temporary submission failure');
+
+    await page.unroute(`**/api/attempts/${attempt.id}/submit`, failSubmit);
+    await page.getByRole('button', { name: 'End Review' }).click();
+    await endReview.getByRole('button', { name: 'Yes', exact: true }).click();
+    await page.waitForURL(new RegExp(`/results/${attempt.id}$`));
+  } finally {
+    await page.unroute(`**/api/attempts/${attempt.id}/submit`, failSubmit).catch(() => undefined);
+    expect((await request.post('http://127.0.0.1:4173/api/test/reset')).ok()).toBeTruthy();
+  }
+});
+
+test('response, navigation and submission lifecycle stays ordered and single-flight', async ({ page, request }) => {
+  const started = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const attempt = await started.json() as { id: string };
+  const patchBodies: Array<Record<string, unknown>> = [];
+  let completedPatches = 0;
+  let releaseResponseSave!: () => void;
+  const responseSaveGate = new Promise<void>((resolve) => { releaseResponseSave = resolve; });
+  let markResponseStarted!: () => void;
+  const responseStarted = new Promise<void>((resolve) => { markResponseStarted = resolve; });
+  let releaseSubmit!: () => void;
+  const submitGate = new Promise<void>((resolve) => { releaseSubmit = resolve; });
+  let markSubmitStarted!: () => void;
+  const submitStarted = new Promise<void>((resolve) => { markSubmitStarted = resolve; });
+  let submitRequests = 0;
+
+  await page.route(`**/api/attempts/${attempt.id}`, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.continue();
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    patchBodies.push(body);
+    if (body.response) {
+      markResponseStarted();
+      await responseSaveGate;
+    }
+    const response = await route.fetch();
+    await route.fulfill({ response });
+    completedPatches += 1;
+  });
+  await page.route(`**/api/attempts/${attempt.id}/submit`, async (route) => {
+    submitRequests += 1;
+    markSubmitStarted();
+    await submitGate;
+    await route.fulfill({ response: await route.fetch() });
+  });
+
+  try {
+    await page.goto(`/attempt/${attempt.id}`);
+    await page.locator('.option-row').first().click();
+    await responseStarted;
+    await page.getByRole('button', { name: /Next/i }).click();
+    await expect(page.locator('.exam-status')).toContainText('2 of 4');
+    expect(patchBodies).toHaveLength(1);
+    expect(patchBodies[0]).toHaveProperty('response');
+
+    releaseResponseSave();
+    await expect.poll(() => patchBodies.length).toBe(2);
+    expect(patchBodies[1]).toMatchObject({ currentIndex: 1 });
+    await expect.poll(() => completedPatches).toBe(2);
+
+    await page.reload();
+    await expect(page.locator('.exam-status')).toContainText('2 of 4');
+    await page.getByRole('button', { name: /Previous/i }).click();
+    await expect(page.locator('.option-row').first().locator('input')).toBeChecked();
+
+    await page.getByRole('button', { name: /Navigator/i }).click();
+    const navigator = page.getByRole('dialog', { name: 'Navigator' });
+    await expect(navigator.getByText('- select a question to go to it')).toBeVisible();
+    await expect(navigator.getByRole('columnheader', { name: 'Question #' })).toBeVisible();
+    await expect(navigator.getByRole('columnheader', { name: 'Status' })).toBeVisible();
+    await expect(navigator.getByRole('columnheader', { name: 'Flagged - Review' })).toBeVisible();
+    await expect(navigator.getByRole('button', { name: 'END REVIEW' })).toHaveCount(0);
+    await navigator.getByRole('button', { name: 'Question 4', exact: true }).click();
+    await expect(page.locator('.exam-status')).toContainText('4 of 4');
+    await page.getByRole('button', { name: /Next/i }).click();
+    await expect(page.getByRole('heading', { name: 'Verbal Reasoning Review Prescore' })).toBeVisible();
+    await page.getByRole('button', { name: 'End Review' }).click();
+    const endReview = page.getByRole('dialog', { name: 'End Review' });
+    await expect(endReview).toContainText('You have chosen to end the current review, but have 3 incomplete questions. If you click Yes, you will NOT be able to return to this review.');
+    await expect(endReview).toContainText('Are you sure you want to end this review?');
+    await endReview.getByRole('button', { name: 'No', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Verbal Reasoning Review Prescore' })).toBeVisible();
+    await page.getByRole('button', { name: 'End Review' }).click();
+    await expect(endReview).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    const submit = endReview.getByRole('button', { name: 'Yes', exact: true });
+    await submit.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+    await submitStarted;
+    await expect(submit).toBeDisabled();
+    expect(submitRequests).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: /End review/i })).toBeVisible();
+
+    releaseSubmit();
+    await page.waitForURL(new RegExp(`/results/${attempt.id}$`));
+    expect(submitRequests).toBe(1);
+  } finally {
+    releaseResponseSave();
+    releaseSubmit();
+    // The successful path deliberately submits this attempt, and completed
+    // attempts are immutable. Use the isolated test reset rather than asking
+    // the production DELETE contract to remove submitted history.
+    expect((await request.post('http://127.0.0.1:4173/api/test/reset')).ok()).toBeTruthy();
+  }
+});
+
+test('a late attempt load cannot replace a newer route', async ({ page, request }) => {
+  const firstResponse = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'untimed' },
+  });
+  const secondResponse = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'QR', categories: [], questionCount: 4, mode: 'untimed' },
+  });
+  expect(firstResponse.ok()).toBeTruthy();
+  expect(secondResponse.ok()).toBeTruthy();
+  const first = await firstResponse.json() as { id: string };
+  const second = await secondResponse.json() as { id: string };
+  let releaseFirst!: () => void;
+  const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+
+  await page.route(`**/api/attempts/${first.id}`, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    await firstGate;
+    const response = await route.fetch();
+    const body = await response.json() as Record<string, unknown>;
+    await route.fulfill({ response, json: { ...body, label: 'Stale lifecycle attempt' } });
+  });
+  await page.route(`**/api/attempts/${second.id}`, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const body = await response.json() as Record<string, unknown>;
+    await route.fulfill({ response, json: { ...body, label: 'Current lifecycle attempt' } });
+  });
+
+  try {
+    await page.goto(`/attempt/${first.id}`);
+    await page.evaluate((nextId) => {
+      window.history.pushState({}, '', `/attempt/${nextId}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }, second.id);
+    await expect(page.locator('.exam-title')).toContainText('Current lifecycle attempt');
+    releaseFirst();
+    await expect(page.locator('.exam-title')).toContainText('Current lifecycle attempt');
+    await expect(page.locator('.exam-title')).not.toContainText('Stale lifecycle attempt');
+  } finally {
+    releaseFirst();
+    expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${first.id}`)).ok()).toBeTruthy();
+    expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${second.id}`)).ok()).toBeTruthy();
+  }
+});
+
+test('VR split divider is centred on the retained 60 percent boundary and tracks dragging', async ({ page, request }) => {
+  const started = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const attempt = await started.json() as { id: string };
+
+  try {
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await page.goto(`/attempt/${attempt.id}`);
+    await expect(page.locator('.question-layout')).toHaveClass(/split/);
+    await captureVisualAudit(page, 'local-vr-1600.png');
+    const initial = await page.locator('.question-divider').boundingBox();
+    expect(initial && {
+      x: Math.round(initial.x),
+      y: Math.round(initial.y),
+      width: Math.round(initial.width),
+      height: Math.round(initial.height),
+      centre: Math.round(initial.x + initial.width / 2),
+    }).toEqual({ x: 956, y: 89, width: 8, height: 875, centre: 960 });
+    await expect(page.locator('.question-divider')).toHaveCSS('background-color', 'rgb(0, 109, 170)');
+    const divider = page.getByRole('separator', { name: 'Resize question panels' });
+    await expect(divider).toHaveAttribute('aria-orientation', 'vertical');
+    await expect(divider).toHaveAttribute('aria-valuemin', '35');
+    await expect(divider).toHaveAttribute('aria-valuemax', '75');
+    await expect(divider).toHaveAttribute('aria-valuenow', '60');
+    await divider.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(divider).toHaveAttribute('aria-valuenow', '55');
+    await expect.poll(async () => {
+      const moved = await divider.boundingBox();
+      return Math.round((moved?.x ?? 0) + (moved?.width ?? 0) / 2);
+    }).toBe(880);
+    await page.keyboard.press('ArrowRight');
+    await expect(divider).toHaveAttribute('aria-valuenow', '60');
+
+    await page.mouse.move(initial!.x + initial!.width / 2, initial!.y + 120);
+    await page.mouse.down();
+    await page.mouse.move(880, initial!.y + 120);
+    await page.mouse.up();
+    await expect.poll(async () => {
+      const moved = await page.locator('.question-divider').boundingBox();
+      return Math.round((moved?.x ?? 0) + (moved?.width ?? 0) / 2);
+    }).toBe(880);
+
+    const beforeCancel = await page.locator('.question-divider').boundingBox();
+    await page.mouse.move(beforeCancel!.x + beforeCancel!.width / 2, beforeCancel!.y + 120);
+    await page.mouse.down();
+    await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel')));
+    await page.mouse.move(720, beforeCancel!.y + 120);
+    await expect.poll(async () => {
+      const cancelled = await page.locator('.question-divider').boundingBox();
+      return Math.round((cancelled?.x ?? 0) + (cancelled?.width ?? 0) / 2);
+    }).toBe(880);
+    await page.mouse.up();
+
+    for (const width of [1440, 1024]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(page.locator('.question-divider')).toBeVisible();
+      await expect.poll(async () => {
+        const resized = await page.locator('.question-divider').boundingBox();
+        return Math.round((resized?.x ?? 0) + (resized?.width ?? 0) / 2);
+      }).toBe(Math.round(width * .55));
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    }
+
+    for (const width of [768, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(page.locator('.question-divider')).toBeHidden();
+      await expect(page.locator('.stimulus-pane')).toBeVisible();
+      await expect(page.locator('.answer-pane')).toBeVisible();
+      const mobile = await page.locator('.question-layout').evaluate((element) => ({
+        columns: getComputedStyle(element).gridTemplateColumns.split(' ').length,
+        width: element.getBoundingClientRect().width,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      }));
+      expect(mobile.columns).toBe(1);
+      expect(Math.round(mobile.width)).toBe(width);
+      expect(mobile.overflow).toBeLessThanOrEqual(1);
+    }
+
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await expect(page.locator('.question-divider')).toBeVisible();
+    await expect.poll(async () => {
+      const restored = await page.locator('.question-divider').boundingBox();
+      return Math.round((restored?.x ?? 0) + (restored?.width ?? 0) / 2);
+    }).toBe(Math.round(1024 * .55));
+  } finally {
+    expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).ok()).toBeTruthy();
+  }
+});
+
+test('QR retained canvas keeps the observed single-pane table and control geometry', async ({ page, request }) => {
+  const started = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'QR', categories: [], questionCount: 4, mode: 'timed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const attempt = await started.json() as { id: string };
+
+  try {
+    await page.setViewportSize({ width: 1800, height: 1100 });
+    await page.goto(`/attempt/${attempt.id}`);
+    await expectExamChrome(page);
+    await expect(page.locator('.question-layout')).toHaveClass(/question-qr/);
+    await expect(page.locator('.question-layout')).not.toHaveClass(/split/);
+    await expect(page.locator('.question-divider')).toHaveCount(0);
+    await expect(page.getByRole('table', { name: 'Journeys by transport mode (thousands)' })).toBeVisible();
+    await expect(page.locator('.option-row')).toHaveCount(4);
+    const geometry = await page.evaluate(() => {
+      const answer = document.querySelector<HTMLElement>('.answer-pane')!.getBoundingClientRect();
+      const table = document.querySelector<HTMLElement>('.question-table')!.getBoundingClientRect();
+      const answerStyle = getComputedStyle(document.querySelector<HTMLElement>('.answer-pane')!);
+      const promptStyle = getComputedStyle(document.querySelector<HTMLElement>('.answer-pane h2')!);
+      const optionStyle = getComputedStyle(document.querySelector<HTMLElement>('.option-row')!);
+      return {
+        answer: { x: Math.round(answer.x), y: Math.round(answer.y), width: Math.round(answer.width), height: Math.round(answer.height) },
+        table: { x: Math.round(table.x), width: Math.round(table.width) },
+        answerFont: answerStyle.fontSize,
+        promptFont: promptStyle.fontSize,
+        optionMinHeight: optionStyle.minHeight,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    expect(geometry.answer).toEqual({ x: 0, y: 87, width: 1800, height: 978 });
+    expect(geometry.table.x).toBe(24);
+    expect(geometry.table.width).toBeGreaterThanOrEqual(400);
+    expect(geometry.table.width).toBeLessThanOrEqual(700);
+    expect(geometry.answerFont).toBe('18px');
+    expect(geometry.promptFont).toBe('18px');
+    expect(geometry.optionMinHeight).toBe('43px');
+    expect(geometry.overflow).toBeLessThanOrEqual(1);
+    await captureVisualAudit(page, 'local-qr-table-1800.png');
+  } finally {
+    expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).ok()).toBeTruthy();
+  }
+});
+
+test('calculator supports native keyboard activation and restores focus without inventing question shortcuts', async ({ page, request }) => {
+  const started = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'QR', categories: [], questionCount: 4, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const attempt = await started.json() as { id: string };
+
+  try {
+    await page.goto(`/attempt/${attempt.id}`);
+    await expect(page.getByRole('timer')).toContainText('Time elapsed 00:00');
+    await page.evaluate(() => {
+      const actualNow = Date.now.bind(Date);
+      Date.now = () => actualNow() + 5_000;
+    });
+    await expect(page.getByRole('timer')).toContainText('Time elapsed 00:05');
+    const trigger = page.getByRole('button', { name: 'Open calculator' });
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    const calculator = page.getByRole('dialog', { name: 'Calculator' });
+    await expect(calculator).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Close calculator' })).toBeFocused();
+
+    for (const value of ['4', '+', '4', '=']) {
+      const button = calculator.getByRole('button', { name: value, exact: true });
+      await button.focus();
+      await page.keyboard.press('Enter');
+    }
+    await expect(page.locator('.calculator-display')).toHaveText('8');
+    for (const value of ['+', '2', '×', '3', '=']) await calculator.getByRole('button', { name: value, exact: true }).click();
+    await expect(page.locator('.calculator-display')).toHaveText('30');
+    for (const value of ['CLEAR', '1', '.', '.', '5']) await calculator.getByRole('button', { name: value, exact: true }).click();
+    await expect(page.locator('.calculator-display')).toHaveText('1.5');
+    for (const value of ['÷', '0', '=']) await calculator.getByRole('button', { name: value, exact: true }).click();
+    await expect(page.locator('.calculator-display')).toHaveText('Error');
+    await calculator.getByRole('button', { name: '7', exact: true }).click();
+    await expect(page.locator('.calculator-display')).toHaveText('7');
+    const close = page.getByRole('button', { name: 'Close calculator' });
+    await close.focus();
+    await page.keyboard.press('Enter');
+    await expect(calculator).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    await trigger.click();
+    await expect(calculator).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(calculator).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    await page.setViewportSize({ width: 320, height: 700 });
+    await trigger.click();
+    const calculatorBounds = await calculator.boundingBox();
+    expect(calculatorBounds).not.toBeNull();
+    expect(calculatorBounds!.x).toBeGreaterThanOrEqual(0);
+    expect(calculatorBounds!.x + calculatorBounds!.width).toBeLessThanOrEqual(320);
+    await page.keyboard.press('Escape');
+
+    for (const key of ['f', '1', 'ArrowRight']) await page.keyboard.press(key);
+    await expect(page.locator('.exam-status')).toContainText('1 of 4');
+    const flag = page.getByRole('button', { name: 'Flag for review' });
+    await expect(flag).not.toHaveClass(/active/);
+    await expect(flag).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('.option-row input:checked')).toHaveCount(0);
+    await expect(calculator).toBeHidden();
+    await flag.click();
+    await expect(flag).toHaveAttribute('aria-pressed', 'true');
+    await flag.click();
+    await expect(flag).toHaveAttribute('aria-pressed', 'false');
+
+    const navigatorTrigger = page.getByRole('button', { name: /Navigator/i });
+    await navigatorTrigger.focus();
+    await page.keyboard.press('Enter');
+    const navigator = page.getByRole('dialog', { name: 'Navigator' });
+    await expect(navigator).toBeVisible();
+    await expect(navigator.getByRole('button', { name: 'Question 1', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(navigator.getByRole('columnheader', { name: 'Question #' })).toBeVisible();
+    await expect(navigator.getByRole('columnheader', { name: 'Status' })).toBeVisible();
+    await expect(navigator.getByRole('columnheader', { name: 'Flagged - Review' })).toBeVisible();
+    await expect(navigator).toContainText('4 Unseen/Incomplete');
+    await expect(navigator.getByRole('group', { name: 'Question navigator filter' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(navigator).toBeHidden();
+    await expect(navigatorTrigger).toBeFocused();
+  } finally {
+    expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).ok()).toBeTruthy();
+  }
+});
+
+test('active save and section-transition failures are announced as alerts', async ({ page, request }) => {
+  const practiceResponse = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'untimed' },
+  });
+  expect(practiceResponse.ok()).toBeTruthy();
+  const practice = await practiceResponse.json() as { id: string };
+  const failSave = async (route: Route) => {
+    if (route.request().method() !== 'PATCH') return route.continue();
+    await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Temporary answer save failure' }) });
+  };
+
+  try {
+    await page.route(`**/api/attempts/${practice.id}`, failSave);
+    await page.goto(`/attempt/${practice.id}`);
+    await page.locator('.option-row').first().click();
+    await expect(page.getByRole('alert')).toHaveText('Temporary answer save failure');
+  } finally {
+    await page.unroute(`**/api/attempts/${practice.id}`, failSave).catch(() => undefined);
+    expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${practice.id}`)).ok()).toBeTruthy();
+  }
+
+  const fullResponse = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'full', definitionId: 'phase1-full-rehearsal' },
+  });
+  expect(fullResponse.ok()).toBeTruthy();
+  const full = await fullResponse.json() as { id: string };
+  expect((await request.post(`http://127.0.0.1:4173/api/attempts/${full.id}/section/submit`)).ok()).toBeTruthy();
+  const failTransition = async (route: Route) => route.fulfill({
+    status: 503,
+    contentType: 'application/json',
+    body: JSON.stringify({ error: 'Temporary section start failure' }),
+  });
+
+  try {
+    await page.route(`**/api/attempts/${full.id}/section/begin`, failTransition);
+    await page.goto(`/attempt/${full.id}`);
+    await page.getByRole('button', { name: 'START NEXT SECTION' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Temporary section start failure');
+  } finally {
+    await page.unroute(`**/api/attempts/${full.id}/section/begin`, failTransition).catch(() => undefined);
+    expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${full.id}`)).ok()).toBeTruthy();
+  }
+});
+
+test('isolated Full Mock handoffs survive reload and catalogue round trips without duplicate transitions', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const started = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'full', definitionId: 'phase1-full-rehearsal' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const attempt = await started.json() as { id: string };
+  let sectionSubmits = 0;
+  let sectionBegins = 0;
+  const countSectionSubmit = async (route: Route) => {
+    sectionSubmits += 1;
+    await route.continue();
+  };
+  const countSectionBegin = async (route: Route) => {
+    sectionBegins += 1;
+    await route.continue();
+  };
+  await page.route(`**/api/attempts/${attempt.id}/section/submit`, countSectionSubmit);
+  await page.route(`**/api/attempts/${attempt.id}/section/begin`, countSectionBegin);
+
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/attempt/${attempt.id}`);
+    await expect(page.locator('.exam-screen')).toBeVisible();
+    await page.getByRole('button', { name: 'Navigator' }).click();
+    const navigator = page.getByRole('dialog', { name: 'Question Navigator' });
+    const endReview = navigator.getByRole('button', { name: 'END REVIEW' });
+    await endReview.click();
+    const endDialog = page.getByRole('dialog', { name: 'End this section?' });
+    await expect(endDialog).toContainText('This section will be locked and cannot be reopened.');
+    await endDialog.getByRole('button', { name: 'CANCEL' }).click();
+    await expect(navigator).toBeVisible();
+    await expect(endReview).toBeFocused();
+
+    await endReview.click();
+    const endSection = endDialog.getByRole('button', { name: 'END SECTION' });
+    await endSection.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+    await expect(page.locator('.transition-screen')).toHaveAttribute('data-evidence-state', 'isolated-rehearsal');
+    expect(sectionSubmits).toBe(1);
+    await expect(page.getByRole('heading', { name: 'Verbal Reasoning' })).toBeVisible();
+    const startNext = page.getByRole('button', { name: 'START NEXT SECTION' });
+    await expect(startNext).toBeFocused();
+
+    for (const viewport of [
+      { width: 1024, height: 768 },
+      { width: 600, height: 800 },
+      { width: 390, height: 844 },
+      { width: 320, height: 700 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await expect.poll(() => page.locator('.transition-card').evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        return box.left >= 0 && box.right <= window.innerWidth;
+      })).toBe(true);
+    }
+
+    await page.reload();
+    await expect(page.locator('.transition-screen')).toBeVisible();
+    await expect(startNext).toBeFocused();
+    await page.goto('/ucat/qbank/full-exam-mocks');
+    const rehearsal = page.locator('.mock-row.rehearsal');
+    await expect(rehearsal.getByRole('button', { name: 'CONTINUE' })).toBeVisible();
+    await rehearsal.getByRole('button', { name: 'CONTINUE' }).click();
+    await expect(page.locator('.transition-screen')).toBeVisible();
+    await expect(startNext).toBeFocused();
+
+    await startNext.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+    await expect(page.locator('.exam-screen')).toBeVisible();
+    await expect(page.locator('.question-layout.question-dm')).toBeVisible();
+    expect(sectionBegins).toBe(1);
+    const active = await (await request.get(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).json() as {
+      status: string;
+      currentSection: number;
+      lockedSections: string[];
+    };
+    expect(active).toMatchObject({ status: 'active', currentSection: 1 });
+    expect(active.lockedSections).toContain('VR');
+
+    for (let section = 1; section < 3; section += 1) {
+      const ended = await request.post(`http://127.0.0.1:4173/api/attempts/${attempt.id}/section/submit`);
+      expect(ended.ok()).toBeTruthy();
+      expect((await ended.json() as { status: string }).status).toBe('transition');
+      const begun = await request.post(`http://127.0.0.1:4173/api/attempts/${attempt.id}/section/begin`);
+      expect(begun.ok()).toBeTruthy();
+      expect(await begun.json()).toMatchObject({ status: 'active', currentSection: section + 1 });
+    }
+
+    await page.reload();
+    await expect(page.locator('.question-layout.question-sjt')).toBeVisible();
+    await page.getByRole('button', { name: 'Navigator' }).click();
+    await page.getByRole('dialog', { name: 'Question Navigator' }).getByRole('button', { name: 'END REVIEW' }).click();
+    const submitDialog = page.getByRole('dialog', { name: 'Submit full mock?' });
+    await expect(submitDialog).toContainText('All sections will remain locked and the final result will be created once.');
+    const submit = submitDialog.getByRole('button', { name: 'SUBMIT' });
+    await submit.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+    await expect(page).toHaveURL(new RegExp(`/results/${attempt.id}$`));
+    expect(sectionSubmits).toBe(2);
+    const submitted = await (await request.get(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).json() as {
+      status: string;
+      submittedAt: string | null;
+    };
+    expect(submitted.status).toBe('submitted');
+    expect(submitted.submittedAt).toBeTruthy();
+
+    await page.goto('/ucat/qbank/history/full-exam');
+    const completed = page.locator('.history-row', { hasText: 'Full Diagnostic Mock — Phase 1 Rehearsal' });
+    await expect(completed.getByRole('button', { name: 'REVIEW' })).toBeVisible();
+    await expect(completed.getByRole('button', { name: 'RETRY' })).toHaveCount(0);
+  } finally {
+    await page.unroute(`**/api/attempts/${attempt.id}/section/submit`, countSectionSubmit).catch(() => undefined);
+    await page.unroute(`**/api/attempts/${attempt.id}/section/begin`, countSectionBegin).catch(() => undefined);
+    await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`);
+  }
+});
+
+test('VR scrolling and responsive reflow remain contained through no-refresh resizing', async ({ page, request }) => {
+  const started = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const attempt = await started.json() as { id: string };
+  let navigations = 0;
+  page.on('request', (candidate) => { if (candidate.isNavigationRequest()) navigations += 1; });
+  await page.route(`**/api/attempts/${attempt.id}`, async (route) => {
+    const response = await route.fetch();
+    if (route.request().method() !== 'GET') return route.fulfill({ response });
+    const body = await response.json() as {
+      currentIndex: number;
+      questionIds: Record<'VR', string[]>;
+      questions: Array<{ id: string; stimulus?: string }>;
+    };
+    const currentId = body.questionIds.VR[body.currentIndex];
+    const current = body.questions.find((question) => question.id === currentId)!;
+    current.stimulus = Array.from({ length: 18 }, (_, index) => `Synthetic passage paragraph ${index + 1}. This generated text verifies local scrolling without using a source bank.`).join('\n\n');
+    await route.fulfill({ response, json: body });
+  });
+
+  try {
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await page.goto(`/attempt/${attempt.id}`);
+    const stimulus = page.locator('.stimulus-pane');
+    await expect.poll(() => stimulus.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+    await stimulus.evaluate((element) => { element.scrollTop = 180; });
+    await expect.poll(() => stimulus.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+
+    await page.setViewportSize({ width: 1024, height: 700 });
+    await expect(page.locator('.question-divider')).toBeVisible();
+    await expect.poll(() => stimulus.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+
+    for (const width of [768, 390]) {
+      await page.setViewportSize({ width, height: 700 });
+      await expect(page.locator('.question-divider')).toBeHidden();
+      const mobileScroll = page.locator('.question-layout');
+      const bodyMetrics = await mobileScroll.evaluate((element) => ({
+        scrollable: element.scrollHeight > element.clientHeight,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      }));
+      expect(bodyMetrics.scrollable).toBe(true);
+      expect(bodyMetrics.overflow).toBeLessThanOrEqual(1);
+      await mobileScroll.evaluate((element) => { element.scrollTop = Math.min(240, element.scrollHeight - element.clientHeight); });
+      await expect.poll(() => mobileScroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    }
+
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await expect(page.locator('.question-divider')).toBeVisible();
+    await expect(page.locator('.option-row').first()).toBeVisible();
+    expect(navigations).toBe(1);
+  } finally {
+    expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).ok()).toBeTruthy();
+  }
+});
+
+test('active question chrome and overlays stay usable through canonical no-refresh resizing', async ({ page, request }) => {
+  const started = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const attempt = await started.json() as { id: string };
+  let navigations = 0;
+  page.on('request', (candidate) => { if (candidate.isNavigationRequest()) navigations += 1; });
+
+  try {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto(`/attempt/${attempt.id}`);
+    await expect(page.locator('.question-layout')).toHaveClass(/split/);
+
+    const motion = await page.locator('.exam-toolbar button').first().evaluate((element) => getComputedStyle(element).transitionDuration);
+    expect(motion).toContain('0.16s');
+
+    for (const viewport of [
+      { width: 1920, height: 1080 },
+      { width: 1440, height: 900 },
+      { width: 1280, height: 800 },
+      { width: 1024, height: 768 },
+      { width: 768, height: 720 },
+      { width: 600, height: 760 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+      const geometry = await page.evaluate(() => {
+        const bounds = (selector: string) => {
+          const rect = document.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
+          return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height };
+        };
+        const visibleFooterControls = Array.from(document.querySelectorAll<HTMLElement>('.exam-footer button'))
+          .filter((control) => {
+            const styles = getComputedStyle(control);
+            return styles.display !== 'none' && styles.visibility !== 'hidden';
+          })
+          .map((control) => {
+            const rect = control.getBoundingClientRect();
+            return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+          });
+        return {
+          screen: bounds('.exam-screen'),
+          header: bounds('.exam-header'),
+          toolbar: bounds('.exam-toolbar'),
+          body: bounds('.exam-body'),
+          footer: bounds('.exam-footer'),
+          visibleFooterControls,
+          documentOverflow: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      });
+
+      expect(geometry.documentOverflow).toBeLessThanOrEqual(1);
+      expect(geometry.screen.left).toBeGreaterThanOrEqual(-0.5);
+      expect(geometry.screen.right).toBeLessThanOrEqual(viewport.width + 0.5);
+      expect(Math.round(geometry.header.top)).toBe(0);
+      expect(Math.round(geometry.header.bottom)).toBe(52);
+      expect(Math.round(geometry.toolbar.top)).toBe(52);
+      expect(Math.round(geometry.toolbar.bottom)).toBe(87);
+      expect(Math.round(geometry.body.top)).toBe(87);
+      expect(Math.round(geometry.body.bottom)).toBe(viewport.height - 35);
+      expect(Math.round(geometry.footer.top)).toBe(viewport.height - 35);
+      expect(Math.round(geometry.footer.bottom)).toBe(viewport.height);
+      expect(geometry.visibleFooterControls.length).toBeGreaterThanOrEqual(2);
+      for (const control of geometry.visibleFooterControls) {
+        expect(control.left).toBeGreaterThanOrEqual(-0.5);
+        expect(control.right).toBeLessThanOrEqual(viewport.width + 0.5);
+        expect(control.top).toBeGreaterThanOrEqual(viewport.height - 35 - 0.5);
+        expect(control.bottom).toBeLessThanOrEqual(viewport.height + 0.5);
+      }
+
+      if (viewport.width <= 768) {
+        await expect(page.locator('.exam-title')).toBeHidden();
+        await expect(page.locator('.question-divider')).toBeHidden();
+      } else {
+        await expect(page.locator('.exam-title')).toBeVisible();
+        await expect(page.locator('.question-divider')).toBeVisible();
+      }
+      await expect(page.getByRole('timer')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Flag for review' })).toBeVisible();
+
+      await page.getByRole('button', { name: 'Open calculator' }).click();
+      const calculator = page.getByRole('dialog', { name: 'Calculator' });
+      await expect(calculator).toBeVisible();
+      const calculatorBox = await calculator.boundingBox();
+      expect(calculatorBox?.x ?? -1).toBeGreaterThanOrEqual(0);
+      expect((calculatorBox?.x ?? viewport.width) + (calculatorBox?.width ?? 0)).toBeLessThanOrEqual(viewport.width + 0.5);
+      expect(calculatorBox?.y ?? -1).toBeGreaterThanOrEqual(0);
+      expect((calculatorBox?.y ?? viewport.height) + (calculatorBox?.height ?? 0)).toBeLessThanOrEqual(viewport.height + 0.5);
+      await calculator.getByRole('button', { name: 'Close calculator' }).click();
+
+      await page.getByRole('button', { name: /Navigator/i }).click();
+      const navigator = page.getByRole('dialog', { name: 'Navigator' });
+      await expect(navigator).toBeVisible();
+      const navigatorPanel = navigator.locator('.navigator-panel');
+      const navigatorBox = await navigatorPanel.boundingBox();
+      expect(navigatorBox?.x ?? -1).toBeGreaterThanOrEqual(0);
+      expect((navigatorBox?.x ?? viewport.width) + (navigatorBox?.width ?? 0)).toBeLessThanOrEqual(viewport.width + 0.5);
+      expect(navigatorBox?.y ?? -1).toBeGreaterThanOrEqual(0);
+      expect((navigatorBox?.y ?? viewport.height) + (navigatorBox?.height ?? 0)).toBeLessThanOrEqual(viewport.height + 0.5);
+      await navigator.getByRole('button', { name: 'Close' }).click();
+    }
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect.poll(() => page.locator('.exam-toolbar button').first().evaluate((element) => getComputedStyle(element).transitionDuration)).toBe('0s');
+    await page.getByRole('button', { name: 'Open calculator' }).click();
+    await expect(page.getByRole('dialog', { name: 'Calculator' })).toHaveCSS('animation-duration', '0s');
+    await page.getByRole('dialog', { name: 'Calculator' }).getByRole('button', { name: 'Close calculator' }).click();
+
+    expect(navigations).toBe(1);
+  } finally {
+    expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).ok()).toBeTruthy();
+  }
+});
+
+test('active questions render only safe question-role media with accessible contained fallbacks', async ({ page, request }) => {
+  const started = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'DM', categories: [], questionCount: 5, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const attempt = await started.json() as { id: string };
+  const otherAttempt = '22222222-2222-4222-8222-222222222222';
+  const assetRoot = `/api/attempts/${attempt.id}/imported-assets/question/dm`;
+  const requestedUrls: string[] = [];
+  page.on('request', (candidate) => {
+    const url = new URL(candidate.url());
+    requestedUrls.push(`${url.pathname}${url.search}`);
+  });
+
+  await page.route(`**${assetRoot}/synthetic-question.png`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z8wAAAABJRU5ErkJggg==', 'base64'),
+    });
+  });
+  await page.route(`**/api/attempts/${attempt.id}`, async (route) => {
+    const response = await route.fetch();
+    if (route.request().method() !== 'GET') return route.fulfill({ response });
+    const body = await response.json() as {
+      currentIndex: number;
+      questionIds: Record<'DM', string[]>;
+      questions: Array<{ id: string; assets?: Array<{ path: string; role: string; view?: string }> }>;
+    };
+    const currentId = body.questionIds.DM[body.currentIndex];
+    const current = body.questions.find((question) => question.id === currentId)!;
+    current.assets = [
+      { path: `${assetRoot}/synthetic-question.png`, role: 'question', view: 'Synthetic chart' },
+      { path: `${assetRoot}/synthetic-missing.png`, role: 'question' },
+      { path: '/api/imported-assets/dm/unscoped.png', role: 'question', view: 'Unscoped image' },
+      { path: `/api/attempts/${otherAttempt}/imported-assets/question/dm/wrong-attempt.png`, role: 'question', view: 'Other attempt image' },
+      { path: `${assetRoot}/extra/segment.png`, role: 'question', view: 'Extra segment image' },
+      { path: `${assetRoot}/query.png?download=1`, role: 'question', view: 'Query image' },
+      { path: `${assetRoot}/fragment.png#unsafe`, role: 'question', view: 'Fragment image' },
+      { path: `/api/attempts/${attempt.id}/imported-assets/explanation/dm/explanation.png`, role: 'question', view: 'Wrong route role' },
+      { path: `/api/attempts/${attempt.id}/imported-assets/QUESTION/dm/upper-role.png`, role: 'question', view: 'Upper route role' },
+      { path: `/api/attempts/${attempt.id}/imported-assets/question/DM/upper-section.png`, role: 'question', view: 'Upper route section' },
+      { path: `${assetRoot}/synthetic-source.png`, role: 'source-capture', view: 'Source capture' },
+      { path: `${assetRoot}/synthetic-explanation.png`, role: 'explanation', view: 'Explanation image' },
+      { path: 'https://example.invalid/unsafe.png', role: 'question', view: 'External image' },
+      { path: 'data:image/png;base64,iVBORw0KGgo=', role: 'question', view: 'Data image' },
+    ];
+    await route.fulfill({ response, json: body });
+  });
+
+  try {
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await page.goto(`/attempt/${attempt.id}`);
+    const media = page.getByRole('group', { name: 'Question images' });
+    await expect(media).toBeVisible();
+    await expect(media.getByRole('img', { name: 'Question image: Synthetic chart' })).toBeVisible();
+    await expect(media.getByRole('img', { name: 'Question image 2 unavailable' })).toBeVisible();
+    await expect(media.getByText('Question image unavailable')).toBeVisible();
+    await expect(page.getByRole('img', { name: /Unscoped image|Other attempt image|Extra segment image|Query image|Fragment image|Wrong route role|Upper route role|Upper route section|Source capture|Explanation image|External image|Data image/ })).toHaveCount(0);
+
+    for (const width of [1280, 768, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const containment = await media.evaluate((element) => {
+        const group = element.getBoundingClientRect();
+        const answer = element.closest<HTMLElement>('.answer-pane')!.getBoundingClientRect();
+        const rendered = Array.from(element.querySelectorAll<HTMLElement>('img, [role="img"]')).map((item) => item.getBoundingClientRect());
+        return {
+          groupLeft: group.left,
+          groupRight: group.right,
+          answerLeft: answer.left,
+          answerRight: answer.right,
+          childOverflow: rendered.some((item) => item.left < group.left - 0.5 || item.right > group.right + 0.5),
+          documentOverflow: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      });
+      expect(containment.groupLeft).toBeGreaterThanOrEqual(containment.answerLeft);
+      expect(containment.groupRight).toBeLessThanOrEqual(containment.answerRight + 0.5);
+      expect(containment.childOverflow).toBe(false);
+      expect(containment.documentOverflow).toBeLessThanOrEqual(1);
+    }
+
+    expect(requestedUrls).toContain(`${assetRoot}/synthetic-question.png`);
+    expect(requestedUrls).toContain(`${assetRoot}/synthetic-missing.png`);
+    for (const rejected of [
+      '/api/imported-assets/dm/unscoped.png',
+      `/api/attempts/${otherAttempt}/imported-assets/question/dm/wrong-attempt.png`,
+      `${assetRoot}/extra/segment.png`,
+      `${assetRoot}/query.png?download=1`,
+      `${assetRoot}/fragment.png`,
+      `/api/attempts/${attempt.id}/imported-assets/explanation/dm/explanation.png`,
+      `/api/attempts/${attempt.id}/imported-assets/QUESTION/dm/upper-role.png`,
+      `/api/attempts/${attempt.id}/imported-assets/question/DM/upper-section.png`,
+      `${assetRoot}/synthetic-source.png`,
+      `${assetRoot}/synthetic-explanation.png`,
+      '/unsafe.png',
+    ]) expect(requestedUrls).not.toContain(rejected);
+  } finally {
+    expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).ok()).toBeTruthy();
+  }
+});
+
+test('timed Practice expiry keeps the question visible until an explicit durable decision', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const switchedStart = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'timed' },
+  });
+  expect(switchedStart.ok()).toBeTruthy();
+  const switchedAttempt = await switchedStart.json() as { id: string; questionIds: { VR: string[] } };
+  let releaseResponseSave!: () => void;
+  const responseSaveGate = new Promise<void>((resolve) => { releaseResponseSave = resolve; });
+  let markResponseStarted!: () => void;
+  const responseStarted = new Promise<void>((resolve) => { markResponseStarted = resolve; });
+  let switchRequests = 0;
+  let markSwitchCompleted!: () => void;
+  const switchCompleted = new Promise<void>((resolve) => { markSwitchCompleted = resolve; });
+
+  await page.route(`**/api/attempts/${switchedAttempt.id}`, async (route) => {
+    if (route.request().method() !== 'PATCH' || !(route.request().postDataJSON() as Record<string, unknown>).response) return route.continue();
+    markResponseStarted();
+    await responseSaveGate;
+    await route.fulfill({ response: await route.fetch() });
+  });
+  await page.route(`**/api/attempts/${switchedAttempt.id}/switch-to-untimed`, async (route) => {
+    switchRequests += 1;
+    await route.fulfill({ response: await route.fetch() });
+    markSwitchCompleted();
+  });
+
+  try {
+    await page.goto(`/attempt/${switchedAttempt.id}`);
+    await page.locator('.option-row').first().click();
+    await responseStarted;
+    const queuedFlag = page.getByRole('button', { name: 'Flag for review' });
+    await queuedFlag.click();
+    await expect(queuedFlag).toHaveAttribute('aria-pressed', 'true');
+    expect((await request.post(`http://127.0.0.1:4173/api/test/expire/${switchedAttempt.id}`)).ok()).toBeTruthy();
+    await page.evaluate(() => {
+      const actualNow = Date.now.bind(Date);
+      Date.now = () => actualNow() + 60 * 60 * 1000;
+    });
+
+    const dialog = page.getByRole('dialog', { name: 'Time Expired' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('Your time has been reached.');
+    await expect(dialog).toContainText('You have chosen to complete this QBank attempt under timed conditions, which allows you to receive accurate feedback and percentile rankings. Please choose how you would like to proceed.');
+    await expect(page.locator('.question-layout')).toBeVisible();
+    await expect(page.getByRole('timer')).toContainText(/^Overtime \d{2}:\d{2}$/);
+    const switchButton = dialog.getByRole('button', { name: 'Switch to untimed mode' });
+    const submitButton = dialog.getByRole('button', { name: 'Submit for grading' });
+    await expect(switchButton).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+
+    for (const viewport of [
+      { width: 1920, height: 1080 },
+      { width: 1440, height: 900 },
+      { width: 1280, height: 800 },
+      { width: 1024, height: 768 },
+      { width: 768, height: 800 },
+      { width: 600, height: 800 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await expect(dialog).toBeVisible();
+      await expect(switchButton).toBeVisible();
+      await expect(submitButton).toBeVisible();
+      const geometry = await page.evaluate(() => {
+        const bounds = (selector: string) => {
+          const box = document.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
+          return { left: box.left, top: box.top, right: box.right, bottom: box.bottom, width: box.width, height: box.height };
+        };
+        const modal = bounds('.time-expired-modal');
+        const question = bounds('.question-layout');
+        const actions = Array.from(document.querySelectorAll<HTMLElement>('.time-expired-actions button')).map((button) => {
+          const box = button.getBoundingClientRect();
+          return { left: box.left, top: box.top, right: box.right, bottom: box.bottom };
+        });
+        return {
+          modal,
+          question,
+          actions,
+          actionDirection: getComputedStyle(document.querySelector<HTMLElement>('.time-expired-actions')!).flexDirection,
+          documentOverflow: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      });
+      expect(Math.round(geometry.modal.width)).toBe(viewport.width >= 612 ? 580 : viewport.width - 32);
+      expect(geometry.modal.left).toBeGreaterThanOrEqual(15);
+      expect(geometry.modal.top).toBeGreaterThanOrEqual(15);
+      expect(geometry.modal.right).toBeLessThanOrEqual(viewport.width - 15);
+      expect(geometry.modal.bottom).toBeLessThanOrEqual(viewport.height - 15);
+      expect(geometry.modal.height).toBeLessThanOrEqual(viewport.height - 32);
+      expect(geometry.actions).toHaveLength(2);
+      for (const action of geometry.actions) {
+        expect(action.left).toBeGreaterThanOrEqual(geometry.modal.left);
+        expect(action.top).toBeGreaterThanOrEqual(geometry.modal.top);
+        expect(action.right).toBeLessThanOrEqual(geometry.modal.right);
+        expect(action.bottom).toBeLessThanOrEqual(geometry.modal.bottom);
+      }
+      expect(geometry.actionDirection).toBe(viewport.width <= 600 ? 'column' : 'row');
+      expect(geometry.question.left).toBeGreaterThanOrEqual(0);
+      expect(geometry.question.right).toBeLessThanOrEqual(viewport.width + .5);
+      expect(geometry.documentOverflow).toBeLessThanOrEqual(1);
+    }
+
+    await switchButton.click();
+    await expect(switchButton).toBeDisabled();
+    await expect(submitButton).toBeDisabled();
+    expect(switchRequests).toBe(0);
+    releaseResponseSave();
+    await expect.poll(() => switchRequests).toBe(1);
+    await switchCompleted;
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('timer')).toContainText(/^Time elapsed \d{2}:\d{2}$/);
+    await expect(page.locator('.option-row').first().locator('input')).toBeChecked();
+    await page.reload();
+    await expect(page.locator('.option-row').first().locator('input')).toBeChecked();
+    await expect(page.getByRole('button', { name: 'Flag for review' })).toHaveAttribute('aria-pressed', 'true');
+    const persisted = await request.get(`http://127.0.0.1:4173/api/attempts/${switchedAttempt.id}`);
+    expect(persisted.ok()).toBeTruthy();
+    expect(await persisted.json()).toMatchObject({
+      status: 'active',
+      mode: 'untimed',
+      deadline: null,
+      flags: [switchedAttempt.questionIds.VR[0]],
+    });
+  } finally {
+    releaseResponseSave();
+    await page.unroute(`**/api/attempts/${switchedAttempt.id}`).catch(() => undefined);
+    await page.unroute(`**/api/attempts/${switchedAttempt.id}/switch-to-untimed`).catch(() => undefined);
+    expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${switchedAttempt.id}`)).ok()).toBeTruthy();
+  }
+
+  const submittedStart = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'timed' },
+  });
+  expect(submittedStart.ok()).toBeTruthy();
+  const submittedAttempt = await submittedStart.json() as { id: string };
+  expect((await request.post(`http://127.0.0.1:4173/api/test/expire/${submittedAttempt.id}`)).ok()).toBeTruthy();
+  let releaseSubmit!: () => void;
+  const submitGate = new Promise<void>((resolve) => { releaseSubmit = resolve; });
+  let markSubmitStarted!: () => void;
+  const submitStarted = new Promise<void>((resolve) => { markSubmitStarted = resolve; });
+  let submitRequests = 0;
+
+  await page.route(`**/api/attempts/${submittedAttempt.id}/submit`, async (route) => {
+    submitRequests += 1;
+    markSubmitStarted();
+    await submitGate;
+    await route.fulfill({ response: await route.fetch() });
+  });
+
+  try {
+    await page.goto(`/attempt/${submittedAttempt.id}`);
+    const dialog = page.getByRole('dialog', { name: 'Time Expired' });
+    await expect(dialog).toBeVisible();
+    const submitButton = dialog.getByRole('button', { name: 'Submit for grading' });
+    await submitButton.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+    await submitStarted;
+    expect(submitRequests).toBe(1);
+    await expect(submitButton).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Switch to untimed mode' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+    releaseSubmit();
+    await page.waitForURL(new RegExp(`/results/${submittedAttempt.id}$`));
+    expect(submitRequests).toBe(1);
+  } finally {
+    releaseSubmit();
+    await page.unroute(`**/api/attempts/${submittedAttempt.id}/submit`).catch(() => undefined);
+    expect((await request.post('http://127.0.0.1:4173/api/test/reset')).ok()).toBeTruthy();
+  }
+});
+
+test('timed Practice expiry decisions retain focus and retry once after transient failures', async ({ page, request }) => {
+  const switchStart = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'timed' },
+  });
+  expect(switchStart.ok()).toBeTruthy();
+  const switchAttempt = await switchStart.json() as { id: string };
+  expect((await request.post(`http://127.0.0.1:4173/api/test/expire/${switchAttempt.id}`)).ok()).toBeTruthy();
+  let switchRequests = 0;
+
+  await page.route(`**/api/attempts/${switchAttempt.id}/switch-to-untimed`, async (route) => {
+    switchRequests += 1;
+    if (switchRequests === 1) {
+      await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Temporary timing-mode failure' }) });
+      return;
+    }
+    await route.fulfill({ response: await route.fetch() });
+  });
+
+  try {
+    await page.goto(`/attempt/${switchAttempt.id}`);
+    const dialog = page.getByRole('dialog', { name: 'Time Expired' });
+    const switchButton = dialog.getByRole('button', { name: 'Switch to untimed mode' });
+    await expect(dialog).toBeVisible();
+    await switchButton.click();
+    await expect(dialog.getByRole('alert')).toHaveText('Temporary timing-mode failure');
+    await expect(dialog).toBeVisible();
+    await expect(switchButton).toBeEnabled();
+    await expect(switchButton).toBeFocused();
+    expect(switchRequests).toBe(1);
+
+    await switchButton.click();
+    await expect(dialog).toBeHidden();
+    expect(switchRequests).toBe(2);
+    const switched = await request.get(`http://127.0.0.1:4173/api/attempts/${switchAttempt.id}`);
+    expect(switched.ok()).toBeTruthy();
+    expect(await switched.json()).toMatchObject({ status: 'active', mode: 'untimed', deadline: null });
+  } finally {
+    await page.unroute(`**/api/attempts/${switchAttempt.id}/switch-to-untimed`).catch(() => undefined);
+    expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${switchAttempt.id}`)).ok()).toBeTruthy();
+  }
+
+  const submitStart = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'timed' },
+  });
+  expect(submitStart.ok()).toBeTruthy();
+  const submitAttempt = await submitStart.json() as { id: string };
+  expect((await request.post(`http://127.0.0.1:4173/api/test/expire/${submitAttempt.id}`)).ok()).toBeTruthy();
+  let submitRequests = 0;
+
+  await page.route(`**/api/attempts/${submitAttempt.id}/submit`, async (route) => {
+    submitRequests += 1;
+    if (submitRequests === 1) {
+      await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Temporary grading failure' }) });
+      return;
+    }
+    await route.fulfill({ response: await route.fetch() });
+  });
+
+  try {
+    await page.goto(`/attempt/${submitAttempt.id}`);
+    const dialog = page.getByRole('dialog', { name: 'Time Expired' });
+    const submitButton = dialog.getByRole('button', { name: 'Submit for grading' });
+    await expect(dialog).toBeVisible();
+    await submitButton.click();
+    await expect(dialog.getByRole('alert')).toHaveText('Temporary grading failure');
+    await expect(dialog).toBeVisible();
+    await expect(submitButton).toBeEnabled();
+    await expect(submitButton).toBeFocused();
+    expect(submitRequests).toBe(1);
+
+    await submitButton.click();
+    await page.waitForURL(new RegExp(`/results/${submitAttempt.id}$`));
+    expect(submitRequests).toBe(2);
+  } finally {
+    await page.unroute(`**/api/attempts/${submitAttempt.id}/submit`).catch(() => undefined);
+    expect((await request.post('http://127.0.0.1:4173/api/test/reset')).ok()).toBeTruthy();
+  }
+});
+
+test('browser demo adapter persists both timed Practice expiry decisions across reload', async ({ page }) => {
+  await page.goto('/ucat/qbank/practice/subtest');
+  const switchSeed = await page.evaluate(async () => {
+    localStorage.clear();
+    const modulePath = '/src/demoApi.ts';
+    const { demoApi } = await import(/* @vite-ignore */ modulePath);
+    const attempt = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 4, mode: 'timed' });
+    const key = 'medentry-qbank-phase1-attempts';
+    const stored = JSON.parse(localStorage.getItem(key) ?? '[]') as Array<{ id: string; deadline: number | null; activeStartedAt: number | null }>;
+    const expired = stored.find((candidate) => candidate.id === attempt.id)!;
+    expired.activeStartedAt = Date.now() - 122_000;
+    expired.deadline = Date.now() - 2_000;
+    localStorage.setItem(key, JSON.stringify(stored));
+    return demoApi.attempt(attempt.id);
+  });
+  expect(switchSeed).toMatchObject({ status: 'active', mode: 'timed' });
+  expect(switchSeed.deadline).not.toBeNull();
+
+  const switched = await page.evaluate(async (attemptId) => {
+    const modulePath = '/src/demoApi.ts';
+    const { demoApi } = await import(/* @vite-ignore */ modulePath);
+    return demoApi.switchToUntimed(attemptId);
+  }, switchSeed.id);
+  expect(switched).toMatchObject({ status: 'active', mode: 'untimed', deadline: null });
+  expect(switched.elapsedSeconds).toBeGreaterThanOrEqual(122);
+
+  await page.reload();
+  const restoredSwitch = await page.evaluate(async (attemptId) => {
+    const modulePath = '/src/demoApi.ts';
+    const { demoApi } = await import(/* @vite-ignore */ modulePath);
+    return demoApi.attempt(attemptId);
+  }, switchSeed.id);
+  expect(restoredSwitch).toMatchObject({ status: 'active', mode: 'untimed', deadline: null });
+  expect(restoredSwitch.elapsedSeconds).toBe(switched.elapsedSeconds);
+
+  const submitSeed = await page.evaluate(async () => {
+    const modulePath = '/src/demoApi.ts';
+    const { demoApi } = await import(/* @vite-ignore */ modulePath);
+    const attempt = await demoApi.start({ activityType: 'practice', section: 'DM', questionCount: 5, mode: 'timed' });
+    const key = 'medentry-qbank-phase1-attempts';
+    const stored = JSON.parse(localStorage.getItem(key) ?? '[]') as Array<{ id: string; deadline: number | null; activeStartedAt: number | null }>;
+    const expired = stored.find((candidate) => candidate.id === attempt.id)!;
+    expired.activeStartedAt = Date.now() - 122_000;
+    expired.deadline = Date.now() - 2_000;
+    localStorage.setItem(key, JSON.stringify(stored));
+    return demoApi.attempt(attempt.id);
+  });
+  expect(submitSeed).toMatchObject({ status: 'active', mode: 'timed' });
+
+  const submitted = await page.evaluate(async (attemptId) => {
+    const modulePath = '/src/demoApi.ts';
+    const { demoApi } = await import(/* @vite-ignore */ modulePath);
+    const first = await demoApi.submit(attemptId);
+    const repeated = await demoApi.submit(attemptId);
+    const stored = JSON.parse(localStorage.getItem('medentry-qbank-phase1-attempts') ?? '[]') as Array<{ id: string }>;
+    return { first, repeated, recordCount: stored.filter((attempt) => attempt.id === attemptId).length };
+  }, submitSeed.id);
+  expect(submitted.first).toMatchObject({ status: 'submitted', mode: 'timed', deadline: null });
+  expect(submitted.repeated).toEqual(submitted.first);
+  expect(submitted.recordCount).toBe(1);
+
+  await page.reload();
+  const restoredSubmit = await page.evaluate(async (attemptId) => {
+    const modulePath = '/src/demoApi.ts';
+    const { demoApi } = await import(/* @vite-ignore */ modulePath);
+    return demoApi.attempt(attemptId);
+  }, submitSeed.id);
+  expect(restoredSubmit).toEqual(submitted.first);
+});
+
+async function expectExamChrome(page: Page) {
+  for (const [selector, expected] of [['.exam-header', 52], ['.exam-toolbar', 35], ['.exam-footer', 35]] as const) {
+    await expect.poll(async () => Math.round((await page.locator(selector).boundingBox())?.height ?? 0)).toBe(expected);
+  }
+  const toolbar = await page.locator('.exam-toolbar').evaluate((element) => {
+    const styles = getComputedStyle(element);
+    return {
+      backgroundColor: styles.backgroundColor,
+      borderTopWidth: styles.borderTopWidth,
+      paddingLeft: styles.paddingLeft,
+      paddingRight: styles.paddingRight,
+    };
+  });
+  expect(toolbar).toEqual({
+    backgroundColor: 'rgb(128, 174, 225)',
+    borderTopWidth: '1px',
+    paddingLeft: '12px',
+    paddingRight: '12px',
+  });
+  const body = await page.locator('.exam-body').boundingBox();
+  expect(Math.round(body?.y ?? 0)).toBe(87);
+  expect(Math.round(body?.height ?? 0)).toBe(978);
+
+  const expectedIcons = [
+    ['position', 30, 19],
+    ['calculator', 19, 20],
+    ['flag', 19, 20],
+    ['quit', 18, 18],
+    ['navigator', 20, 20],
+    ['next', 18, 18],
+    ['mai', 27, 27],
+  ] as const;
+  for (const [name, width, height] of expectedIcons) {
+    const icon = page.locator(`[data-exam-icon="${name}"]`).first();
+    await expect(icon).toHaveAttribute('aria-hidden', 'true');
+    const geometry = await icon.evaluate((element) => {
+      const iconBox = element.getBoundingClientRect();
+      const control = element.closest<HTMLElement>('button, span')!.getBoundingClientRect();
+      return {
+        width: Math.round(iconBox.width),
+        height: Math.round(iconBox.height),
+        centreOffset: Math.round((iconBox.top + iconBox.height / 2) - (control.top + control.height / 2)),
+      };
+    });
+    expect(geometry).toEqual({ width, height, centreOffset: name === 'mai' ? -2 : 0 });
+  }
+
+  await expect(page.locator('[data-exam-icon="navigator"] rect')).toHaveCount(12);
+  await expect(page.locator('[data-exam-icon="mai"] circle')).toHaveAttribute('fill', '#ff443d');
+
+  const headerAndFooter = await page.evaluate(() => {
+    const clock = document.querySelector<HTMLElement>('.exam-clock-icon')!.getBoundingClientRect();
+    const timer = document.querySelector<HTMLElement>('.exam-timer')!.getBoundingClientRect();
+    const footerButton = document.querySelector<HTMLElement>('.exam-footer button')!;
+    const exit = document.querySelector<HTMLElement>('.exam-footer .exit-button')!;
+    return {
+      clock: { width: Math.round(clock.width), height: Math.round(clock.height) },
+      timerTop: Math.round(timer.top),
+      footerFontSize: getComputedStyle(footerButton).fontSize,
+      footerLineHeight: getComputedStyle(footerButton).lineHeight,
+      exitGap: getComputedStyle(exit).gap,
+    };
+  });
+  expect(headerAndFooter).toEqual({
+    clock: { width: 20, height: 20 },
+    timerTop: 1,
+    footerFontSize: '20px',
+    footerLineHeight: '28px',
+    exitGap: '8px',
+  });
+}
+
+async function captureVisualAudit(page: Page, filename: string) {
+  const directory = process.env.QUESTION_VISUAL_AUDIT_DIR;
+  if (!directory) return;
+  const target = resolve(directory);
+  mkdirSync(target, { recursive: true });
+  await page.screenshot({ path: resolve(target, filename), animations: 'disabled' });
+}

@@ -1,9 +1,15 @@
 node_modules/
 dist/
 data/*.sqlite*
+data/imported/
+public/imported-question-assets/
 test-results/
 playwright-report/
 evaluation/local/*.png
+evaluation/reference/*.png
 evaluation/diffs/*.png
+evaluation/diffs/generated/
+evaluation/diffs/latest-run.json
+.orchestrator/
 *.tsbuildinfo
 .DS_Store

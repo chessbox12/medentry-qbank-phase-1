@@ -1,6 +1,6 @@
 import type { Definition, PublicQuestion, ResponseValue, ReviewQuestion, Section } from '../src/types.js';
 
-export const BANK_VERSION = 'phase1-fixtures-2026.12.23';
+export const BANK_VERSION = 'phase1-fixtures-2026.12.27-timing';
 
 type PrivateQuestion = ReviewQuestion;
 
@@ -168,6 +168,20 @@ export const questions: PrivateQuestion[] = [
     options: [{ id: 'A', text: 'A very appropriate thing to do' }, { id: 'B', text: 'Appropriate, but not ideal' }, { id: 'C', text: 'Inappropriate, but not awful' }, { id: 'D', text: 'A very inappropriate thing to do' }],
     correct: 'A', explanation: 'Supportive, discreet action protects both the colleague and the quality of work.', polls: { A: 85, B: 12, C: 2, D: 1 },
   },
+  {
+    id: 'fx-sjt-04', section: 'SJT', category: 'Importance', renderer: 'sjt',
+    stimulus: 'Temporary Phase 1 fixture: a study group realises that its shared schedule has an incorrect room number for tomorrow’s session.',
+    prompt: 'How important is it to correct the shared schedule before the session?',
+    options: [{ id: 'A', text: 'Very important' }, { id: 'B', text: 'Important' }, { id: 'C', text: 'Of minor importance' }, { id: 'D', text: 'Not important at all' }],
+    correct: 'A', explanation: 'Correcting the shared information promptly helps everyone reach the agreed place.', polls: { A: 82, B: 15, C: 2, D: 1 },
+  },
+  {
+    id: 'fx-sjt-05', section: 'SJT', category: 'Appropriateness', renderer: 'sjt',
+    stimulus: 'Temporary Phase 1 fixture: a volunteer notices an unlabeled box blocking a frequently used corridor.',
+    prompt: 'Move the box to a safe nearby position and tell the coordinator where it was placed.',
+    options: [{ id: 'A', text: 'A very appropriate thing to do' }, { id: 'B', text: 'Appropriate, but not ideal' }, { id: 'C', text: 'Inappropriate, but not awful' }, { id: 'D', text: 'A very inappropriate thing to do' }],
+    correct: 'A', explanation: 'The action removes an immediate obstruction while keeping the responsible person informed.', polls: { A: 84, B: 13, C: 2, D: 1 },
+  },
 ];
 
 export const definitions: Definition[] = [
@@ -196,6 +210,7 @@ export function publicQuestion(question: PrivateQuestion) {
   delete safe.explanation;
   delete safe.statementExplanations;
   delete safe.polls;
+  safe.assets = safe.assets?.filter((asset) => asset.role === 'question');
   return safe as PublicQuestion;
 }
 

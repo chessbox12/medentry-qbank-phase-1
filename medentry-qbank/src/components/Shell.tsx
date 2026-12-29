@@ -1,54 +1,213 @@
-import { useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 import {
-  BarChart3, Bell, BookOpen, Bookmark, CalendarDays, ChevronDown, ChevronLeft,
-  CircleHelp, GraduationCap, Home, MessageCircle, MessagesSquare,
-  SlidersHorizontal, Users, Video, Archive, Clock3, Menu, X,
+  Bell, Bookmark, ChevronDown, ChevronLeft, CircleHelp, Clock3, Menu, X,
 } from 'lucide-react';
 import { Brand } from './Brand';
+import {
+  ShellAnalyticsIcon, ShellCalendarIcon, ShellChatIcon, ShellCommunityIcon,
+  ShellHomeIcon, ShellInterviewsIcon, ShellLearnIcon, ShellLiveTeachingIcon,
+  ShellQBankIcon, ShellSkillTrainersIcon, ShellUniversityIcon,
+} from './ShellIcons';
 
 const main = [
-  [CalendarDays, 'Calendar'], [MessageCircle, 'Chat with Mai'], [Video, 'Live Teaching'], [BookOpen, 'Learn'],
+  [ShellCalendarIcon, 'Calendar'], [ShellChatIcon, 'Chat with Mai'], [ShellLiveTeachingIcon, 'Live Teaching'], [ShellLearnIcon, 'Learn'],
 ] as const;
 const bottom = [
-  [BarChart3, 'Analytics'], [SlidersHorizontal, 'Skill Trainers'], [MessagesSquare, 'Interviews'], [GraduationCap, 'University Admissions'], [Users, 'Community'],
+  [ShellAnalyticsIcon, 'Analytics'], [ShellSkillTrainersIcon, 'Skill Trainers'], [ShellInterviewsIcon, 'Interviews'], [ShellUniversityIcon, 'University Admissions'], [ShellCommunityIcon, 'Community'],
 ] as const;
 
-function StaticItem({ item, tag }: { item: readonly [React.ComponentType<{ size?: number }>, string]; tag?: string }) {
+const observedRoutes: Partial<Record<(typeof main)[number][1] | (typeof bottom)[number][1], string>> = {
+  Calendar: '/ucat/calendar',
+  'Chat with Mai': '/ucat/chatbot',
+  Learn: '/ucat/learn',
+  'Skill Trainers': '/ucat/skill-trainers',
+  Community: '/community',
+};
+
+function StaticItem({ item, tag }: { item: readonly [React.ComponentType<{ size?: number; className?: string }>, string]; tag?: string }) {
   const [Icon, label] = item;
-  return <button className="nav-static" type="button" disabled aria-label={`${label} unavailable in this QBank evaluation`}><Icon size={16} /><span>{label}</span>{tag && <small>{tag}</small>}{['Live Teaching', 'Analytics', 'Interviews', 'University Admissions'].includes(label) && <ChevronDown size={12} className="nav-chevron" />}</button>;
+  const route = observedRoutes[label as keyof typeof observedRoutes];
+  const content = <><Icon size={16} /><span>{label}</span>{tag && <small>{tag}</small>}{['Live Teaching', 'Analytics', 'Interviews', 'University Admissions'].includes(label) && <ChevronDown size={12} className="nav-chevron" />}</>;
+  if (route) return <NavLink className="nav-static" to={route}>{content}</NavLink>;
+  return <button className="nav-static" type="button" disabled aria-label={`${label} unavailable in this QBank evaluation`}>{content}</button>;
+}
+
+function AnalyticsNavigation() {
+  const location = useLocation();
+  const selected = location.pathname.startsWith('/ucat/analytics/');
+  const [expanded, setExpanded] = useState(selected);
+  useEffect(() => {
+    if (selected) setExpanded(true);
+  }, [selected]);
+  const open = expanded;
+  return <div className={`analytics-nav-group ${selected ? 'selected' : ''}`}>
+    <button className={`nav-static ${selected ? 'active' : ''}`} type="button" aria-controls="analytics-navigation-links" aria-expanded={open} onClick={() => setExpanded((value) => !value)}><ShellAnalyticsIcon size={16} /><span>Analytics</span><ChevronDown size={12} className={`nav-chevron ${open ? 'rotate' : ''}`} /></button>
+    {open && <div id="analytics-navigation-links" className="analytics-nav-links"><NavLink to="/ucat/analytics/performance">Performance</NavLink><NavLink to="/ucat/analytics/error-log">Errors</NavLink></div>}
+  </div>;
+}
+
+function LiveTeachingNavigation() {
+  const location = useLocation();
+  const selectedClasses = location.pathname.startsWith('/teaching/classes/');
+  const selectedWorkshop = location.pathname.startsWith('/teaching/workshop/');
+  const selected = selectedClasses || selectedWorkshop;
+  const [expanded, setExpanded] = useState(selected);
+  useEffect(() => {
+    if (selected) setExpanded(true);
+  }, [selected]);
+  const open = expanded;
+  return <div className={`teaching-nav-group ${selected ? 'selected' : ''}`}>
+    <button className={`nav-static ${selected ? 'active' : ''}`} type="button" aria-controls="teaching-navigation-links" aria-expanded={open} onClick={() => setExpanded((value) => !value)}><ShellLiveTeachingIcon size={16} /><span>Live Teaching</span><ChevronDown size={12} className={`nav-chevron ${open ? 'rotate' : ''}`} /></button>
+    {open && <div id="teaching-navigation-links" className="teaching-nav-links">
+      <NavLink className={selectedWorkshop ? 'active' : ''} to="/teaching/workshop/bookings">Dr. Ray&apos;s Workshop</NavLink>
+      <NavLink className={selectedClasses ? 'active' : ''} to="/teaching/classes/bookings">Classes</NavLink>
+      <button type="button" disabled aria-label="Simulated Exam unavailable until inspected">Simulated Exam</button>
+      <button type="button" disabled aria-label="UCAT Tutoring unavailable until inspected">UCAT Tutoring</button>
+    </div>}
+  </div>;
+}
+
+function InterviewsNavigation() {
+  const location = useLocation();
+  const selected = location.pathname === '/interviews';
+  const [expanded, setExpanded] = useState(selected);
+  useEffect(() => {
+    if (selected) setExpanded(true);
+  }, [selected]);
+  return <div className={`interviews-nav-group ${selected ? 'selected' : ''}`}>
+    <button className={`nav-static ${selected ? 'active' : ''}`} type="button" aria-controls="interviews-navigation-links" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}><ShellInterviewsIcon size={16} /><span>Interviews</span><small>Free Trial</small><ChevronDown size={12} className={`nav-chevron ${expanded ? 'rotate' : ''}`} /></button>
+    {expanded && <div id="interviews-navigation-links" className="interviews-nav-links">
+      <NavLink to="/interviews">Home</NavLink>
+      <button type="button" disabled>Curriculum</button>
+      <button type="button" disabled>Interview Practice Bank</button>
+      <button type="button" disabled>Live Teaching</button>
+      <button type="button" disabled>Interview Tutoring</button>
+    </div>}
+  </div>;
 }
 
 export function Shell({ children }: { children: React.ReactNode }) {
+  const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
+  const mobileMenuRef = useRef<HTMLElement>(null);
+  const qbankSelected = location.pathname.startsWith('/ucat/qbank/') || location.pathname.startsWith('/results/');
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 769px)');
+    let wasDesktop = desktop.matches;
+    const closeOnBreakpointChange = () => {
+      const isDesktop = window.innerWidth >= 769;
+      if (isDesktop === wasDesktop) return;
+      wasDesktop = isDesktop;
+      setMobileMenuOpen(false);
+    };
+    const closeOnMediaChange = () => {
+      wasDesktop = desktop.matches;
+      setMobileMenuOpen(false);
+    };
+    desktop.addEventListener('change', closeOnMediaChange);
+    window.addEventListener('resize', closeOnBreakpointChange);
+    return () => {
+      desktop.removeEventListener('change', closeOnMediaChange);
+      window.removeEventListener('resize', closeOnBreakpointChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const frame = window.requestAnimationFrame(() => {
+      mobileMenuRef.current?.querySelector<HTMLElement>('a[href]')?.focus();
+    });
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setMobileMenuOpen(false);
+      mobileMenuButtonRef.current?.focus();
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('keydown', closeOnEscape);
+      document.body.style.overflow = previousBodyOverflow;
+    };
+  }, [mobileMenuOpen]);
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location.pathname]);
+
   return (
     <div className={`app-shell ${collapsed ? 'sidebar-collapsed' : ''}`}>
       <header className="topbar">
         <div className="topbar-brand"><Brand compact={collapsed} /></div>
-        <button className="collapse-button" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed((value) => !value)}><ChevronLeft size={14} /></button>
-        <button className="mobile-menu-button" aria-label={mobileMenuOpen ? 'Close QBank navigation' : 'Open QBank navigation'} onClick={() => setMobileMenuOpen((value) => !value)}>{mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}</button>
-        <div className="topbar-actions"><CircleHelp size={17} /><Bookmark size={17} /><Bell size={17} className="red-icon" /><div className="local-user"><span>Evaluation User</span><small>Student</small></div><ChevronDown size={13} /></div>
+        <button type="button" className="collapse-button" aria-controls="desktop-navigation" aria-expanded={!collapsed} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed((value) => !value)}><ChevronLeft size={14} /></button>
+        <button ref={mobileMenuButtonRef} className="mobile-menu-button" aria-controls="mobile-qbank-navigation" aria-expanded={mobileMenuOpen} aria-label={mobileMenuOpen ? 'Close QBank navigation' : 'Open QBank navigation'} onClick={() => setMobileMenuOpen((value) => !value)}>{mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}</button>
+        <div className="topbar-actions">
+          <TopbarUnavailableControl label="Help unavailable in this local evaluation"><CircleHelp size={17} /></TopbarUnavailableControl>
+          <TopbarUnavailableControl label="Saved items unavailable in this local evaluation"><Bookmark size={17} /></TopbarUnavailableControl>
+          <TopbarUnavailableControl label="Notifications unavailable in this local evaluation"><Bell size={17} className="red-icon" /></TopbarUnavailableControl>
+          <button
+            type="button"
+            disabled
+            aria-label="Account menu unavailable in this local evaluation"
+            title="Account menu unavailable in this local evaluation"
+            style={{ border: 0, background: 'transparent', padding: 0, color: 'inherit', display: 'flex', alignItems: 'center', cursor: 'not-allowed' }}
+          ><span className="local-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="8.25" r="3.25" /><path d="M5.75 19c.55-3.35 2.65-5.25 6.25-5.25s5.7 1.9 6.25 5.25" /></svg></span><span className="local-user"><span>Evaluation User</span><small>Student</small></span><ChevronDown size={13} /></button>
+        </div>
       </header>
-      {mobileMenuOpen && <nav className="mobile-qbank-menu" aria-label="Mobile QBank navigation"><strong>QBank</strong><NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/qbank/practice/subtest">Practice</NavLink><NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/qbank/subtest-mocks">Subtest Mocks</NavLink><NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/qbank/full-exam-mocks">Full Mocks</NavLink><NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/qbank/history">History</NavLink></nav>}
-      <aside className="sidebar">
-        <div className="home-row"><Home size={16} /><span>Home</span></div>
+      {mobileMenuOpen && <nav ref={mobileMenuRef} id="mobile-qbank-navigation" className="mobile-qbank-menu" aria-label="Mobile QBank navigation">
+        <NavLink end onClick={() => setMobileMenuOpen(false)} to="/">Home</NavLink>
+        <strong>UCAT ANZ</strong>
+        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/calendar">Calendar</NavLink>
+        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/chatbot">Chat with Mai</NavLink>
+        <NavLink onClick={() => setMobileMenuOpen(false)} to="/teaching/classes/bookings">Live Teaching · Classes</NavLink>
+        <NavLink onClick={() => setMobileMenuOpen(false)} to="/teaching/workshop/bookings">Live Teaching · Workshop</NavLink>
+        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/learn">Learn</NavLink>
+        <strong>QBank</strong>
+        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/qbank/practice/subtest">Practice</NavLink>
+        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/qbank/subtest-mocks">Subtest Mocks</NavLink>
+        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/qbank/full-exam-mocks">Full Mocks</NavLink>
+        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/qbank/history">History</NavLink>
+        <strong>More</strong>
+        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/analytics/performance">Analytics · Performance</NavLink>
+        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/analytics/error-log">Analytics · Errors</NavLink>
+        <NavLink onClick={() => setMobileMenuOpen(false)} to="/ucat/skill-trainers">Skill Trainers</NavLink>
+        <NavLink onClick={() => setMobileMenuOpen(false)} to="/interviews">Interviews · Free Trial</NavLink>
+        <NavLink onClick={() => setMobileMenuOpen(false)} to="/community">Community</NavLink>
+      </nav>}
+      <aside id="desktop-navigation" className="sidebar" aria-label="Desktop navigation">
+        <NavLink end className="home-row nav-static" to="/"><ShellHomeIcon size={16} /><span>Home</span></NavLink>
         <div className="side-scroll">
           <div className="side-label">UCAT ANZ</div>
-          {main.map((item) => <StaticItem key={item[1]} item={item} />)}
-          <div className="qbank-heading"><Archive size={16} /><span>QBank</span><ChevronDown size={12} className="nav-chevron rotate" /></div>
+          {main.map((item) => item[1] === 'Live Teaching' ? <LiveTeachingNavigation key="Live Teaching" /> : <StaticItem key={item[1]} item={item} />)}
+          <div className={`qbank-heading ${qbankSelected ? 'active' : ''}`}><ShellQBankIcon size={16} /><span>QBank</span><ChevronDown size={12} className="nav-chevron rotate" /></div>
           <div className="qbank-links">
             <NavLink to="/ucat/qbank/practice/subtest">Practice</NavLink>
             <NavLink to="/ucat/qbank/subtest-mocks">Subtest Mocks</NavLink>
             <NavLink to="/ucat/qbank/full-exam-mocks">Full Mocks</NavLink>
             <NavLink to="/ucat/qbank/history">History</NavLink>
           </div>
-          {bottom.map((item) => <StaticItem key={item[1]} item={item} tag={item[1] === 'Interviews' ? 'Free Trial' : undefined} />)}
+          {bottom.map((item) => item[1] === 'Analytics' ? <AnalyticsNavigation key="Analytics" /> : item[1] === 'Interviews' ? <InterviewsNavigation key="Interviews" /> : <StaticItem key={item[1]} item={item} />)}
         </div>
       </aside>
       <main className="shell-workspace">{children}</main>
     </div>
   );
+}
+
+function TopbarUnavailableControl({ children, label }: { children: React.ReactNode; label: string }) {
+  return <button
+    type="button"
+    disabled
+    aria-label={label}
+    title={label}
+    style={{ border: 0, background: 'transparent', padding: 0, width: 17, height: 17, color: 'inherit', display: 'grid', placeItems: 'center', cursor: 'not-allowed' }}
+  >{children}</button>;
 }
 
 export function SectionIcon({ section, size = 22 }: { section: string; size?: number }) {

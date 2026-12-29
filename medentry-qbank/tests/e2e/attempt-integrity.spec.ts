@@ -1,0 +1,457 @@
+import { expect, test } from '@playwright/test';
+
+const api = 'http://127.0.0.1:4173/api';
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeEach(async ({ request }) => {
+  expect((await request.post(`${api}/test/reset`)).ok()).toBeTruthy();
+});
+
+test('API accepts only loopback authority and loopback or absent origins', async ({ request }) => {
+  const normal = await request.get(`${api}/health`);
+  expect(normal.ok()).toBeTruthy();
+
+  const loopbackOrigin = await request.get(`${api}/health`, { headers: { Origin: 'http://localhost:5173' } });
+  expect(loopbackOrigin.ok()).toBeTruthy();
+
+  const loopbackAuthority = await request.get(`${api}/health`, {
+    headers: { Host: '[::1]:4173', 'X-Forwarded-Host': 'localhost:5173, 127.0.0.1:4173', Origin: 'https://[::1]:5173' },
+  });
+  expect(loopbackAuthority.ok()).toBeTruthy();
+
+  const externalHost = await request.get(`${api}/health`, { headers: { Host: 'public-tunnel.example' } });
+  expect(externalHost.status()).toBe(403);
+
+  const forwardedExternalHost = await request.get(`${api}/health`, { headers: { 'X-Forwarded-Host': 'public-tunnel.example' } });
+  expect(forwardedExternalHost.status()).toBe(403);
+
+  const externalOrigin = await request.get(`${api}/health`, { headers: { Origin: 'https://public-tunnel.example' } });
+  expect(externalOrigin.status()).toBe(403);
+
+  const malformedOrigin = await request.get(`${api}/health`, { headers: { Origin: 'null' } });
+  expect(malformedOrigin.status()).toBe(403);
+
+  for (const host of [
+    'public-tunnel.example@127.0.0.1',
+    'localhost/path',
+    'localhost?forwarded=public-tunnel.example',
+    'localhost#public-tunnel.example',
+    'localhost:99999',
+    'localhost.',
+    '127.0.0.1.public-tunnel.example',
+  ]) {
+    expect((await request.get(`${api}/health`, { headers: { Host: host } })).status()).toBe(403);
+    expect((await request.get(`${api}/health`, { headers: { 'X-Forwarded-Host': host } })).status()).toBe(403);
+  }
+
+  for (const origin of [
+    'http://public-tunnel.example@localhost:5173',
+    'http://localhost:5173/path',
+    'http://localhost:5173?forwarded=public-tunnel.example',
+    'http://localhost:5173#public-tunnel.example',
+    'http://localhost:99999',
+    'https://localhost.public-tunnel.example',
+  ]) {
+    expect((await request.get(`${api}/health`, { headers: { Origin: origin } })).status()).toBe(403);
+  }
+});
+
+test('API rejects foreign attempt mutations and indices outside the active section', async ({ request }) => {
+  const created = await request.post(`${api}/attempts`, {
+    data: { activityType: 'practice', section: 'VR', questionCount: 2, mode: 'untimed' },
+  });
+  expect(created.status()).toBe(201);
+  const attempt = await created.json() as { id: string; questionIds: { VR: string[] } };
+  const foreignId = 'foreign-question-id';
+
+  for (const data of [
+    { response: { questionId: foreignId, value: 'A' } },
+    { toggleFlag: foreignId },
+    { reviewMeta: { questionId: foreignId, note: 'must not persist' } },
+    { currentIndex: -1 },
+    { currentIndex: 2 },
+    { currentIndex: 0.5 },
+  ]) {
+    const rejected = await request.patch(`${api}/attempts/${attempt.id}`, { data });
+    expect(rejected.status()).toBe(400);
+  }
+
+  const unchanged = await request.get(`${api}/attempts/${attempt.id}`);
+  expect(await unchanged.json()).toMatchObject({ currentIndex: 0, responses: {}, flags: [], reviewMeta: {} });
+
+  const validQuestionId = attempt.questionIds.VR[0];
+  const valid = await request.patch(`${api}/attempts/${attempt.id}`, {
+    data: {
+      currentIndex: 1,
+      response: { questionId: validQuestionId, value: 'A' },
+      toggleFlag: validQuestionId,
+      reviewMeta: { questionId: validQuestionId, note: 'in scope' },
+    },
+  });
+  expect(valid.ok()).toBeTruthy();
+  expect(await valid.json()).toMatchObject({
+    currentIndex: 1,
+    responses: { [validQuestionId]: 'A' },
+    flags: [validQuestionId],
+    reviewMeta: { [validQuestionId]: { note: 'in scope' } },
+  });
+});
+
+test('API rejects impossible answer payloads atomically while preserving valid partial DM progress', async ({ request }) => {
+  const created = await request.post(`${api}/attempts`, {
+    data: { activityType: 'practice', section: 'DM', questionCount: 2, mode: 'untimed' },
+  });
+  expect(created.status()).toBe(201);
+  const attempt = await created.json() as { id: string; questionIds: { DM: string[] } };
+  const [statementQuestionId, nextQuestionId] = attempt.questionIds.DM;
+
+  for (const value of [
+    'Yes',
+    {},
+    { s1: 'Maybe' },
+    { s1: 'Yes', unknown: 'No' },
+    ['Yes'],
+  ]) {
+    const rejected = await request.patch(`${api}/attempts/${attempt.id}`, {
+      data: {
+        response: { questionId: statementQuestionId, value },
+        toggleFlag: nextQuestionId,
+        currentIndex: 1,
+        reviewMeta: { questionId: statementQuestionId, note: 'must not persist' },
+      },
+    });
+    expect(rejected.status()).toBe(400);
+    expect(await rejected.json()).toEqual({ error: 'Choose a valid answer' });
+  }
+
+  const unchanged = await request.get(`${api}/attempts/${attempt.id}`);
+  expect(await unchanged.json()).toMatchObject({ currentIndex: 0, responses: {}, flags: [], reviewMeta: {} });
+
+  const partial = await request.patch(`${api}/attempts/${attempt.id}`, {
+    data: { response: { questionId: statementQuestionId, value: { s1: 'Yes', s2: 'No' } } },
+  });
+  expect(partial.ok()).toBeTruthy();
+  expect(await partial.json()).toMatchObject({ responses: { [statementQuestionId]: { s1: 'Yes', s2: 'No' } } });
+
+  const unknownOption = await request.patch(`${api}/attempts/${attempt.id}`, {
+    data: { response: { questionId: nextQuestionId, value: 'unknown-option' } },
+  });
+  expect(unknownOption.status()).toBe(400);
+  expect(await unknownOption.json()).toEqual({ error: 'Choose a valid answer' });
+});
+
+test('API derives retry correctness from the persisted historical review snapshot', async ({ request }) => {
+  const created = await request.post(`${api}/attempts`, {
+    data: { activityType: 'practice', section: 'VR', questionCount: 1, mode: 'untimed' },
+  });
+  expect(created.status()).toBe(201);
+  const attempt = await created.json() as {
+    id: string;
+    questionIds: { VR: string[] };
+  };
+  const questionId = attempt.questionIds.VR[0];
+
+  const submittedResponse = await request.patch(`${api}/attempts/${attempt.id}`, {
+    data: { response: { questionId, value: 'C' } },
+  });
+  expect(submittedResponse.ok()).toBeTruthy();
+  const submitted = await request.post(`${api}/attempts/${attempt.id}/submit`);
+  expect(submitted.ok()).toBeTruthy();
+  const completed = await submitted.json() as { review: Array<{ id: string; correct: unknown }> };
+  const historical = completed.review.find((question) => question.id === questionId);
+  expect(historical).toBeDefined();
+
+  const fixtureCorrect = historical!.correct;
+  const originalResponse = fixtureCorrect;
+  const resetResponse = await request.post(`${api}/test/reset`);
+  expect(resetResponse.ok()).toBeTruthy();
+
+  const recreated = await request.post(`${api}/attempts`, {
+    data: { activityType: 'practice', section: 'VR', questionCount: 1, mode: 'untimed' },
+  });
+  const historicalAttempt = await recreated.json() as { id: string; questionIds: { VR: string[] } };
+  const historicalQuestionId = historicalAttempt.questionIds.VR[0];
+  expect(historicalQuestionId).toBe(questionId);
+  expect((await request.patch(`${api}/attempts/${historicalAttempt.id}`, {
+    data: { response: { questionId, value: originalResponse } },
+  })).ok()).toBeTruthy();
+  expect((await request.post(`${api}/attempts/${historicalAttempt.id}/submit`)).ok()).toBeTruthy();
+
+  const changedCorrect = originalResponse === 'A' ? 'B' : 'A';
+  expect((await request.post(`${api}/test/review-correct/${historicalAttempt.id}`, {
+    data: { questionId, correct: changedCorrect },
+  })).ok()).toBeTruthy();
+
+  const retried = await request.post(`${api}/attempts/${historicalAttempt.id}/retry`);
+  expect(retried.status()).toBe(201);
+  const retryAttempt = await retried.json() as { mode: string; questionIds: { VR: string[] } };
+  expect(retryAttempt.mode).toBe('untimed');
+  expect(retryAttempt.questionIds.VR).toEqual([questionId]);
+});
+
+test('API does not change submitted untimed duration', async ({ request }) => {
+  const created = await request.post(`${api}/attempts`, {
+    data: { activityType: 'practice', section: 'VR', questionCount: 1, mode: 'untimed' },
+  });
+  expect(created.status()).toBe(201);
+  const attempt = await created.json() as { id: string };
+
+  const active = await request.patch(`${api}/attempts/${attempt.id}`, { data: { elapsedSeconds: 17 } });
+  expect(active.ok()).toBeTruthy();
+  expect((await active.json()).elapsedSeconds).toBe(17);
+
+  const submittedResponse = await request.post(`${api}/attempts/${attempt.id}/submit`);
+  expect(submittedResponse.ok()).toBeTruthy();
+  const submitted = await submittedResponse.json() as { elapsedSeconds: number; submittedAt: string; score: unknown };
+
+  const ignoredMutation = await request.patch(`${api}/attempts/${attempt.id}`, { data: { elapsedSeconds: 999 } });
+  expect(ignoredMutation.ok()).toBeTruthy();
+  expect((await ignoredMutation.json()).elapsedSeconds).toBe(17);
+
+  const persistedResponse = await request.get(`${api}/attempts/${attempt.id}`);
+  expect(persistedResponse.ok()).toBeTruthy();
+  const persisted = await persistedResponse.json() as { elapsedSeconds: number; submittedAt: string; score: unknown };
+  expect(persisted.elapsedSeconds).toBe(17);
+  expect(persisted.submittedAt).toBe(submitted.submittedAt);
+  expect(persisted.score).toEqual(submitted.score);
+});
+
+test('API rejects mismatched activity and mock-definition contracts', async ({ request }) => {
+  const invalid = [
+    { activityType: 'unknown', definitionId: 'phase1-full-rehearsal' },
+    { activityType: 'practice', section: 'VR', definitionId: 'phase1-full-rehearsal' },
+    { activityType: 'subtest', definitionId: 'phase1-full-rehearsal' },
+    { activityType: 'full', definitionId: 'phase1-vr-mock' },
+    { activityType: 'subtest', definitionId: 'phase1-vr-mock', section: 'DM' },
+    { activityType: 'full', definitionId: 'phase1-full-rehearsal', section: 'VR' },
+    { activityType: 'subtest', definitionId: 'phase1-vr-mock', mode: 'untimed' },
+    { activityType: 'practice', section: 'VR', categories: 'Reading Comprehension' },
+    { activityType: 'practice', section: 'VR', retryQuestionIds: 'fx-vr-01' },
+  ];
+
+  for (const data of invalid) expect((await request.post(`${api}/attempts`, { data })).status()).toBe(400);
+  const bootstrap = await request.get(`${api}/bootstrap`);
+  expect((await bootstrap.json()).attempts).toEqual([]);
+
+  const valid = await request.post(`${api}/attempts`, { data: { activityType: 'subtest', definitionId: 'phase1-vr-mock' } });
+  expect(valid.status()).toBe(201);
+  expect(await valid.json()).toMatchObject({ activityType: 'subtest', definitionId: 'phase1-vr-mock', section: 'VR', mode: 'timed' });
+});
+
+test('API records a lazily observed timed expiry at its deadline', async ({ request }) => {
+  const created = await request.post(`${api}/attempts`, { data: { activityType: 'subtest', definitionId: 'phase1-vr-mock' } });
+  expect(created.status()).toBe(201);
+  const active = await created.json() as { id: string };
+
+  const forcedExpiry = await request.post(`${api}/test/expire/${active.id}`);
+  expect(forcedExpiry.ok()).toBeTruthy();
+  const { deadline } = await forcedExpiry.json() as { deadline: number };
+  const expiredResponse = await request.get(`${api}/attempts/${active.id}`);
+  expect(expiredResponse.ok()).toBeTruthy();
+  const expired = await expiredResponse.json() as { status: string; submittedAt: string; updatedAt: string };
+
+  expect(expired.status).toBe('submitted');
+  expect(expired.submittedAt).toBe(new Date(deadline).toISOString());
+  expect(expired.updatedAt).toBe(expired.submittedAt);
+});
+
+test('expired timed Practice waits for an explicit switch or grading decision', async ({ request }) => {
+  const created = await request.post(`${api}/attempts`, {
+    data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'timed' },
+  });
+  expect(created.status()).toBe(201);
+  const active = await created.json() as { id: string };
+
+  expect((await request.post(`${api}/test/expire/${active.id}`)).ok()).toBeTruthy();
+  const expiredResponse = await request.get(`${api}/attempts/${active.id}`);
+  expect(expiredResponse.ok()).toBeTruthy();
+  const expired = await expiredResponse.json() as { status: string; mode: string; deadline: number; submittedAt: string | null };
+  expect(expired).toMatchObject({ status: 'active', mode: 'timed', submittedAt: null });
+  expect(expired.deadline).toBeLessThanOrEqual(Date.now());
+
+  const switchedResponse = await request.post(`${api}/attempts/${active.id}/switch-to-untimed`);
+  expect(switchedResponse.ok()).toBeTruthy();
+  const switched = await switchedResponse.json() as { status: string; mode: string; deadline: number | null; elapsedSeconds: number };
+  expect(switched).toMatchObject({ status: 'active', mode: 'untimed', deadline: null });
+  expect(switched.elapsedSeconds).toBeGreaterThan(0);
+  expect((await request.post(`${api}/attempts/${active.id}/switch-to-untimed`)).status()).toBe(400);
+});
+
+test('expired timed Practice accepts an in-flight mutation but rejects mutations initiated after its deadline', async ({ request }) => {
+  const created = await request.post(`${api}/attempts`, {
+    data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'timed' },
+  });
+  expect(created.status()).toBe(201);
+  const active = await created.json() as { id: string; questionIds: { VR: string[] } };
+  const [firstQuestionId, secondQuestionId, thirdQuestionId] = active.questionIds.VR;
+
+  const forcedExpiry = await request.post(`${api}/test/expire/${active.id}`);
+  expect(forcedExpiry.ok()).toBeTruthy();
+  const { mutationCutoff } = await forcedExpiry.json() as { mutationCutoff: number };
+
+  const initiatedBeforeExpiry = await request.patch(`${api}/attempts/${active.id}`, {
+    data: {
+      mutationInitiatedAt: mutationCutoff - 1,
+      response: { questionId: secondQuestionId, value: 'True' },
+      toggleFlag: secondQuestionId,
+      currentIndex: 1,
+    },
+  });
+  expect(initiatedBeforeExpiry.ok()).toBeTruthy();
+  expect(await initiatedBeforeExpiry.json()).toMatchObject({
+    status: 'active',
+    mode: 'timed',
+    currentIndex: 1,
+    responses: { [secondQuestionId]: 'True' },
+    flags: [secondQuestionId],
+  });
+
+  for (const data of [
+    {
+      mutationInitiatedAt: mutationCutoff + 1,
+      response: { questionId: thirdQuestionId, value: 'B' },
+      toggleFlag: thirdQuestionId,
+      currentIndex: 2,
+      reviewMeta: { questionId: firstQuestionId, note: 'must be rejected atomically' },
+    },
+    { currentIndex: 2 },
+  ]) {
+    const rejected = await request.patch(`${api}/attempts/${active.id}`, { data });
+    expect(rejected.status()).toBe(400);
+    expect(await rejected.json()).toEqual({
+      error: 'This timed Practice attempt has expired. Choose untimed mode or submit for grading before changing answers.',
+    });
+  }
+
+  const unchangedResponse = await request.get(`${api}/attempts/${active.id}`);
+  expect(unchangedResponse.ok()).toBeTruthy();
+  const unchanged = await unchangedResponse.json() as { updatedAt: string };
+  expect(unchanged).toMatchObject({
+    status: 'active',
+    mode: 'timed',
+    currentIndex: 1,
+    responses: { [secondQuestionId]: 'True' },
+    flags: [secondQuestionId],
+    reviewMeta: {},
+  });
+
+  const finalSubmissionSnapshot = await request.patch(`${api}/attempts/${active.id}`, {
+    data: { mutationInitiatedAt: mutationCutoff + 1, currentIndex: 1 },
+  });
+  expect(finalSubmissionSnapshot.ok()).toBeTruthy();
+  expect(await finalSubmissionSnapshot.json()).toMatchObject({ currentIndex: 1, updatedAt: unchanged.updatedAt });
+
+  const reviewOnly = await request.patch(`${api}/attempts/${active.id}`, {
+    data: {
+      mutationInitiatedAt: mutationCutoff + 1,
+      reviewMeta: { questionId: firstQuestionId, note: 'review metadata remains independent' },
+    },
+  });
+  expect(reviewOnly.ok()).toBeTruthy();
+  expect(await reviewOnly.json()).toMatchObject({
+    reviewMeta: { [firstQuestionId]: { note: 'review metadata remains independent' } },
+  });
+
+  const submitted = await request.post(`${api}/attempts/${active.id}/submit`);
+  expect(submitted.ok()).toBeTruthy();
+  expect(await submitted.json()).toMatchObject({ status: 'submitted' });
+});
+
+test('API deduplicates retry question IDs without changing their order', async ({ request }) => {
+  const created = await request.post(`${api}/attempts`, {
+    data: {
+      activityType: 'practice',
+      section: 'VR',
+      mode: 'untimed',
+      retryQuestionIds: ['fx-vr-02', 'fx-vr-01', 'fx-vr-02', 'fx-vr-01'],
+    },
+  });
+  expect(created.status()).toBe(201);
+  const attempt = await created.json() as { id: string; questionIds: { VR: string[] } };
+  expect(attempt.questionIds.VR).toEqual(['fx-vr-02', 'fx-vr-01']);
+
+  const submittedResponse = await request.post(`${api}/attempts/${attempt.id}/submit`);
+  expect(submittedResponse.ok()).toBeTruthy();
+  const submitted = await submittedResponse.json() as { score: { possible: number }; review: Array<{ id: string }> };
+  expect(submitted.score.possible).toBe(2);
+  expect(submitted.review.map((question) => question.id)).toEqual(['fx-vr-02', 'fx-vr-01']);
+});
+
+test('submitted Bootstrap chronology does not move after an older review edit', async ({ request }) => {
+  const olderResponse = await request.post(`${api}/attempts`, { data: { activityType: 'practice', section: 'VR', questionCount: 1, mode: 'untimed' } });
+  const older = await olderResponse.json() as { id: string; questionIds: { VR: string[] } };
+  expect((await request.post(`${api}/attempts/${older.id}/submit`)).ok()).toBeTruthy();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  const newerResponse = await request.post(`${api}/attempts`, { data: { activityType: 'practice', section: 'VR', questionCount: 1, mode: 'untimed' } });
+  const newer = await newerResponse.json() as { id: string };
+  expect((await request.post(`${api}/attempts/${newer.id}/submit`)).ok()).toBeTruthy();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  expect((await request.patch(`${api}/attempts/${older.id}`, {
+    data: { reviewMeta: { questionId: older.questionIds.VR[0], note: 'Edited after the newer result' } },
+  })).ok()).toBeTruthy();
+  const bootstrap = await (await request.get(`${api}/bootstrap`)).json() as { attempts: Array<{ id: string; updatedAt: string; submittedAt: string }> };
+
+  expect(bootstrap.attempts.slice(0, 2).map((attempt) => attempt.id)).toEqual([newer.id, older.id]);
+  const olderHistory = bootstrap.attempts.find((attempt) => attempt.id === older.id)!;
+  expect(olderHistory.updatedAt > olderHistory.submittedAt).toBeTruthy();
+});
+
+test('Full Mock Time Taken counts active sections and excludes transition waiting', async ({ page, request }) => {
+  const created = await request.post(`${api}/attempts`, { data: { activityType: 'full', definitionId: 'phase1-full-rehearsal' } });
+  expect(created.status()).toBe(201);
+  const attempt = await created.json() as { id: string };
+
+  for (let section = 0; section < 4; section += 1) {
+    expect((await request.post(`${api}/test/expire/${attempt.id}`)).ok()).toBeTruthy();
+    const observed = await (await request.get(`${api}/attempts/${attempt.id}`)).json() as { status: string; elapsedSeconds: number };
+    expect(observed.elapsedSeconds).toBe((section + 1) * 180);
+    if (section < 3) {
+      expect(observed.status).toBe('transition');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect((await request.post(`${api}/attempts/${attempt.id}/section/begin`)).ok()).toBeTruthy();
+    } else {
+      expect(observed.status).toBe('submitted');
+    }
+  }
+
+  await page.goto(`/results/${attempt.id}`);
+  await expect(page.locator('.attempt-summary > div', { hasText: 'Time Taken' }).locator('strong')).toHaveText('12 mins, 0 seconds');
+});
+
+test('migrated SQLite timing ignores mutable updatedAt when the legacy start field is absent', async ({ request }) => {
+  const created = await request.post(`${api}/attempts`, { data: { activityType: 'subtest', definitionId: 'phase1-vr-mock' } });
+  expect(created.status()).toBe(201);
+  const active = await created.json() as { id: string; questionIds: { VR: string[] } };
+  expect((await request.patch(`${api}/attempts/${active.id}`, {
+    data: { currentIndex: 1, response: { questionId: active.questionIds.VR[1], value: 'False' } },
+  })).ok()).toBeTruthy();
+  expect((await request.post(`${api}/test/legacy-timing/${active.id}`, { data: { resetElapsed: true } })).ok()).toBeTruthy();
+  expect((await request.post(`${api}/test/expire/${active.id}`)).ok()).toBeTruthy();
+
+  const expiredResponse = await request.get(`${api}/attempts/${active.id}`);
+  expect(expiredResponse.ok()).toBeTruthy();
+  const expired = await expiredResponse.json() as { status: string; elapsedSeconds: number; timingVersion: number | null };
+  expect(expired.status).toBe('submitted');
+  expect(expired.elapsedSeconds).toBe(360);
+  expect(expired.timingVersion).toBeNull();
+});
+
+test('legacy submitted Full Mocks show an honest unavailable timing state', async ({ page, request }) => {
+  const created = await request.post(`${api}/attempts`, { data: { activityType: 'full', definitionId: 'phase1-full-rehearsal' } });
+  const attempt = await created.json() as { id: string };
+  for (let section = 0; section < 3; section += 1) {
+    expect((await request.post(`${api}/attempts/${attempt.id}/section/submit`)).ok()).toBeTruthy();
+    expect((await request.post(`${api}/attempts/${attempt.id}/section/begin`)).ok()).toBeTruthy();
+  }
+  expect((await request.post(`${api}/attempts/${attempt.id}/section/submit`)).ok()).toBeTruthy();
+  expect((await request.post(`${api}/test/legacy-timing/${attempt.id}`, { data: { resetElapsed: true } })).ok()).toBeTruthy();
+
+  const legacy = await (await request.get(`${api}/attempts/${attempt.id}`)).json() as { elapsedSeconds: number; timingVersion: number | null };
+  expect(legacy.elapsedSeconds).toBe(0);
+  expect(legacy.timingVersion).toBeNull();
+  await page.goto(`/results/${attempt.id}`);
+  await expect(page.locator('.attempt-summary > div', { hasText: 'Time Taken' }).locator('strong')).toHaveText('Unavailable for this legacy attempt');
+});

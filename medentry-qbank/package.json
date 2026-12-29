@@ -12,7 +12,12 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:e2e:static": "playwright test --config playwright.static.config.ts",
-    "test:all": "npm run typecheck && npm run lint && npm run test && npm run build && npm run test:e2e && npm run test:e2e:static"
+    "test:all": "npm run typecheck && npm run lint && npm run test && npm run build && npm run test:e2e && npm run test:e2e:static",
+    "visual:compare": "node scripts/visual-compare.mjs",
+    "test:regression": "npm run test:all && npm run visual:compare",
+    "automation:status": "./status.sh",
+    "questions:audit": "tsx scripts/question-import/validate.ts",
+    "questions:import": "tsx scripts/question-import/import-bank.ts"
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",
@@ -28,6 +33,7 @@
     "@playwright/test": "latest",
     "@types/express": "latest",
     "@types/node": "latest",
+    "@types/pngjs": "latest",
     "@types/react": "latest",
     "@types/react-dom": "latest",
     "concurrently": "latest",
@@ -35,6 +41,7 @@
     "eslint-plugin-react-hooks": "latest",
     "eslint-plugin-react-refresh": "latest",
     "globals": "latest",
+    "pngjs": "latest",
     "tsx": "latest",
     "typescript": "latest",
     "typescript-eslint": "latest",

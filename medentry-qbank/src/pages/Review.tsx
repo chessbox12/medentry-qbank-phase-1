@@ -1,11 +1,25 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Archive, BarChart3, Bell, BookOpen, Bookmark, Calculator, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Eye, Flag, GraduationCap, Home, Maximize2, MessageCircle, MessagesSquare, SlidersHorizontal, Users, Video } from 'lucide-react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Bell, Bookmark, Calculator, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Eye, Flag, Maximize2, Sparkles } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { CalculatorPanel } from '../components/CalculatorPanel';
+import {
+  ShellAnalyticsIcon, ShellCalendarIcon, ShellChatIcon, ShellCommunityIcon,
+  ShellHomeIcon, ShellInterviewsIcon, ShellLearnIcon, ShellLiveTeachingIcon,
+  ShellQBankIcon, ShellSkillTrainersIcon, ShellUniversityIcon,
+} from '../components/ShellIcons';
+import { responseOutcome } from '../scoreIntegrity';
 import type { Attempt, ResponseValue, ReviewQuestion } from '../types';
 
-type ReviewFilter = 'all' | 'correct' | 'partial' | 'incorrect' | 'unanswered';
+type ReviewFilter = 'over-time' | 'incorrect' | 'flagged' | 'not-reviewed';
+type ReviewOutcome = 'correct' | 'partial' | 'incorrect' | 'unanswered';
+type ReviewMetaUpdate = { note?: string; bookmarked?: boolean; mistakeReason?: string; reviewed?: boolean };
+type BookmarkIntent = { desired: boolean; confirmed: boolean; revision: number };
+const reviewAssetPaths = {
+  question: /^\/api\/attempts\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})\/imported-assets\/question\/(?:vr|dm|qr)\/([^/?#]+)$/,
+  explanation: /^\/api\/attempts\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})\/imported-assets\/explanation\/(?:vr|dm|qr)\/([^/?#]+)$/,
+};
+const reviewAssetFile = /^[a-z0-9-]+\.(?:png|jpe?g|gif|webp)$/i;
 
 export function Review() {
   const { id, questionNumber } = useParams();
@@ -16,91 +30,338 @@ export function Review() {
   const [notesOpen, setNotesOpen] = useState(false);
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
-  const [filter, setFilter] = useState<ReviewFilter>('all');
+  const [filter, setFilter] = useState<ReviewFilter | null>(null);
+  const [notReviewedSnapshot, setNotReviewedSnapshot] = useState<number[] | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [maiOpen, setMaiOpen] = useState(false);
   const [leftWidth, setLeftWidth] = useState(61);
   const [error, setError] = useState('');
-  const index = Math.max(0, Number(questionNumber || '1') - 1);
-  const load = useCallback(async () => {
-    if (!id) return;
-    try { setError(''); setAttempt(await api.attempt(id)); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Answer review could not be loaded.'); }
+  const [loadRevision, setLoadRevision] = useState(0);
+  const [locallyReviewedIds, setLocallyReviewedIds] = useState<Set<string>>(() => new Set());
+  const saveQueue = useRef<Promise<void>>(Promise.resolve());
+  const bookmarkIntents = useRef<Map<string, BookmarkIntent>>(new Map());
+  const failedReviewMarks = useRef<Set<string>>(new Set());
+  const startedReviewMarks = useRef<Set<string>>(new Set());
+  const previousReviewMarkKey = useRef('');
+  const dragCleanup = useRef<() => void>(() => undefined);
+  const filterTriggerRef = useRef<HTMLButtonElement>(null);
+  const activeAttemptId = useRef(id);
+  const navigateRef = useRef(navigate);
+  const requestedQuestion = Number(questionNumber || '1');
+  const requestedIndex = Number.isFinite(requestedQuestion) ? Math.max(0, Math.floor(requestedQuestion) - 1) : 0;
+  useLayoutEffect(() => {
+    activeAttemptId.current = id;
+    return () => { if (activeAttemptId.current === id) activeAttemptId.current = undefined; };
   }, [id]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { navigateRef.current = navigate; }, [navigate]);
+  useLayoutEffect(() => {
+    let current = true;
+    setAttempt(null);
+    setError('');
+    setFilter(null);
+    setFilterOpen(false);
+    setNotReviewedSnapshot(null);
+    setHideAnswers(false);
+    setUcat(false);
+    setNotesOpen(false);
+    setCalculatorOpen(false);
+    setReportOpen(false);
+    setMaiOpen(false);
+    setLeftWidth(61);
+    setLocallyReviewedIds(new Set());
+    failedReviewMarks.current = new Set();
+    startedReviewMarks.current = new Set();
+    previousReviewMarkKey.current = '';
+    bookmarkIntents.current = new Map();
+    saveQueue.current = Promise.resolve();
+    if (!id) return () => { current = false; };
+    void api.attempt(id).then((value) => {
+      if (!current) return;
+      if (value.status !== 'submitted') {
+        navigateRef.current(`/attempt/${value.id}`, { replace: true });
+        return;
+      }
+      setAttempt(value);
+    }).catch((cause: unknown) => {
+      if (current) setError(cause instanceof Error ? cause.message : 'Answer review could not be loaded.');
+    });
+    return () => { current = false; };
+  }, [id, loadRevision]);
+  useEffect(() => () => dragCleanup.current(), []);
   const review = attempt?.review ?? [];
+  const index = review.length ? Math.min(review.length - 1, requestedIndex) : 0;
   const question = review[index];
   const response = question && attempt?.responses[question.id];
   const meta = question && attempt?.reviewMeta?.[question.id];
-  const filteredIndexes = review.map((item, itemIndex) => ({ item, itemIndex })).filter(({ item }) => filter === 'all' || reviewState(item, attempt?.responses[item.id]) === filter).map(({ itemIndex }) => itemIndex);
+  const isReviewed = (item: ReviewQuestion) => Boolean(attempt?.reviewMeta?.[item.id]?.reviewed || locallyReviewedIds.has(item.id));
+  useEffect(() => {
+    if (id && review.length && requestedIndex !== index) {
+      navigate(`/review/${id}/${index + 1}`, { replace: true });
+    }
+  }, [id, index, navigate, requestedIndex, review.length]);
+  const filteredIndexes = review.map((item, itemIndex) => ({ item, itemIndex })).filter(({ item, itemIndex }) => {
+    if (!filter || !attempt) return true;
+    if (filter === 'over-time') return false;
+    if (filter === 'incorrect') return reviewState(item, attempt.responses[item.id]) === 'incorrect';
+    if (filter === 'flagged') return attempt.flags.includes(item.id);
+    // The live site keeps the numeric rail stable while this filter is active,
+    // even after reviewed-state writes complete. Rebuild only when the filter
+    // is applied again so the rail does not jump under the user.
+    return notReviewedSnapshot?.includes(itemIndex) ?? !isReviewed(item);
+  }).map(({ itemIndex }) => itemIndex);
   const filteredPosition = filteredIndexes.indexOf(index);
-  const filterCounts = review.reduce((counts, item) => {
-    counts[reviewState(item, attempt?.responses[item.id])] += 1;
-    return counts;
-  }, { correct: 0, partial: 0, incorrect: 0, unanswered: 0 });
+  const filterCounts = {
+    'over-time': 0,
+    incorrect: review.filter((item) => reviewState(item, attempt?.responses[item.id]) === 'incorrect').length,
+    flagged: review.filter((item) => attempt?.flags.includes(item.id)).length,
+    'not-reviewed': filter === 'not-reviewed' && notReviewedSnapshot
+      ? notReviewedSnapshot.length
+      : review.filter((item) => !isReviewed(item)).length,
+  } satisfies Record<ReviewFilter, number>;
   const go = (next: number) => navigate(`/review/${id}/${Math.max(0, Math.min(review.length - 1, next)) + 1}`);
   const applyFilter = (value: ReviewFilter) => {
     setFilter(value);
     setFilterOpen(false);
-    if (value === 'all') return;
-    const first = review.findIndex((item) => reviewState(item, attempt?.responses[item.id]) === value);
-    if (first >= 0 && reviewState(question, response) !== value) go(first);
+    const unreviewed = value === 'not-reviewed'
+      ? review.map((item, itemIndex) => ({ item, itemIndex })).filter(({ item }) => !isReviewed(item)).map(({ itemIndex }) => itemIndex)
+      : null;
+    setNotReviewedSnapshot(unreviewed);
+    window.requestAnimationFrame(() => filterTriggerRef.current?.focus());
+    const first = value === 'not-reviewed' ? unreviewed?.[0] : review.map((item, itemIndex) => ({ item, itemIndex })).find(({ item }) => {
+      if (value === 'over-time') return false;
+      if (value === 'incorrect') return reviewState(item, attempt?.responses[item.id]) === 'incorrect';
+      if (value === 'flagged') return Boolean(attempt?.flags.includes(item.id));
+    })?.itemIndex;
+    if (first !== undefined && first !== index) go(first);
   };
-  const saveMeta = async (values: { note?: string; bookmarked?: boolean; mistakeReason?: string }) => {
+  const applyBookmarkState = (attemptId: string, questionId: string, bookmarked: boolean) => {
+    if (activeAttemptId.current !== attemptId) return;
+    setAttempt((current) => current?.id === attemptId ? {
+      ...current,
+      reviewMeta: {
+        ...current.reviewMeta,
+        [questionId]: { ...current.reviewMeta?.[questionId], bookmarked },
+      },
+    } : current);
+  };
+  const saveMeta = async (values: ReviewMetaUpdate) => {
+    if (!attempt || !question) return false;
+    const attemptId = attempt.id;
+    const questionId = question.id;
+    const request = saveQueue.current.catch(() => undefined).then(async () => {
+      const updated = await api.save(attemptId, { reviewMeta: { questionId, ...values } });
+      if (activeAttemptId.current === attemptId) setAttempt((current) => mergeAttemptUpdate(current, updated, bookmarkIntents.current));
+    });
+    saveQueue.current = request.catch(() => undefined);
+    try {
+      if (activeAttemptId.current === attemptId) setError('');
+      await request;
+      if (activeAttemptId.current === attemptId) setError('');
+      return true;
+    } catch (cause) {
+      if (activeAttemptId.current === attemptId) setError(cause instanceof Error ? cause.message : 'Review changes could not be saved.');
+      return false;
+    }
+  };
+  const toggleBookmark = async () => {
     if (!attempt || !question) return;
-    try { setError(''); setAttempt(await api.save(attempt.id, { reviewMeta: { questionId: question.id, ...values } })); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Review changes could not be saved.'); }
+    const attemptId = attempt.id;
+    const questionId = question.id;
+    const persisted = Boolean(attempt.reviewMeta?.[questionId]?.bookmarked);
+    const previous = bookmarkIntents.current.get(questionId) ?? { desired: persisted, confirmed: persisted, revision: 0 };
+    const operation = { ...previous, desired: !previous.desired, revision: previous.revision + 1 };
+    bookmarkIntents.current.set(questionId, operation);
+    applyBookmarkState(attemptId, questionId, operation.desired);
+
+    const saved = await saveMeta({ bookmarked: operation.desired });
+    const latest = bookmarkIntents.current.get(questionId);
+    if (!latest) return;
+    if (saved) latest.confirmed = operation.desired;
+    if (latest.revision !== operation.revision || saved) return;
+
+    // If the newest write failed, return to the last server-confirmed value.
+    // Superseded failures are left to the later queued operation to reconcile.
+    latest.desired = latest.confirmed;
+    applyBookmarkState(attemptId, questionId, latest.confirmed);
   };
+  const reviewAttemptId = attempt?.id;
+  const reviewQuestionId = question?.id;
+  const reviewMarked = Boolean(reviewQuestionId && attempt?.reviewMeta?.[reviewQuestionId]?.reviewed);
+  const reviewMarkKey = reviewAttemptId && reviewQuestionId ? `${reviewAttemptId}:${reviewQuestionId}` : '';
+  useEffect(() => {
+    if (reviewMarkKey && previousReviewMarkKey.current && previousReviewMarkKey.current !== reviewMarkKey) {
+      // A failed automatic mark remains failed while the user stays on that
+      // question, avoiding a retry loop. Returning after real navigation is a
+      // new user opportunity and may safely retry the persisted review mark.
+      failedReviewMarks.current.delete(reviewMarkKey);
+    }
+    previousReviewMarkKey.current = reviewMarkKey;
+  }, [reviewMarkKey]);
+  useEffect(() => {
+    if (!reviewAttemptId || !reviewQuestionId || reviewMarked || locallyReviewedIds.has(reviewQuestionId) || failedReviewMarks.current.has(reviewMarkKey) || startedReviewMarks.current.has(reviewMarkKey)) return;
+    // Keep a pending mark separate from persisted attempt data. This makes the
+    // not-yet-reviewed queue stable while the request is in flight without
+    // falsely retaining the reviewed state when persistence fails.
+    startedReviewMarks.current.add(reviewMarkKey);
+    setLocallyReviewedIds((current) => new Set(current).add(reviewQuestionId));
+    const request = saveQueue.current.catch(() => undefined).then(() => api.save(reviewAttemptId, {
+      reviewMeta: { questionId: reviewQuestionId, reviewed: true },
+    }));
+    saveQueue.current = request.then(() => undefined).catch(() => undefined);
+    void request.then((updated) => {
+      if (activeAttemptId.current === reviewAttemptId) {
+        setAttempt((current) => mergeAttemptUpdate(current, updated, bookmarkIntents.current));
+        setError((current) => current === 'Review status could not be saved.' ? '' : current);
+        setLocallyReviewedIds((current) => {
+          const next = new Set(current);
+          next.delete(reviewQuestionId);
+          return next;
+        });
+      }
+    }).catch(() => {
+      failedReviewMarks.current.add(reviewMarkKey);
+      startedReviewMarks.current.delete(reviewMarkKey);
+      if (activeAttemptId.current === reviewAttemptId) {
+        setLocallyReviewedIds((current) => {
+          const next = new Set(current);
+          next.delete(reviewQuestionId);
+          return next;
+        });
+        setError('Review status could not be saved.');
+      }
+    });
+  }, [locallyReviewedIds, reviewAttemptId, reviewMarkKey, reviewMarked, reviewQuestionId]);
   const drag = (event: React.PointerEvent) => {
+    dragCleanup.current();
     event.currentTarget.setPointerCapture(event.pointerId);
-    const move = (pointer: PointerEvent) => setLeftWidth(Math.max(32, Math.min(68, (pointer.clientX / window.innerWidth) * 100)));
-    const end = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); };
-    window.addEventListener('pointermove', move); window.addEventListener('pointerup', end);
+    const content = event.currentTarget.parentElement?.getBoundingClientRect();
+    const move = (pointer: PointerEvent) => {
+      if (!content) return;
+      const ratio = ((pointer.clientX - content.left) / content.width) * 100;
+      setLeftWidth(Math.max(32, Math.min(68, ratio)));
+    };
+    const end = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      dragCleanup.current = () => undefined;
+    };
+    dragCleanup.current = end;
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
   };
-  if (!attempt || !question) return <div className="center-message">{error || 'Loading answer review…'}</div>;
+  const resizeWithKeyboard = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    const next = event.key === 'Home' ? 32 : event.key === 'End' ? 68 : event.key === 'ArrowLeft' ? leftWidth - 2 : event.key === 'ArrowRight' ? leftWidth + 2 : null;
+    if (next === null) return;
+    event.preventDefault();
+    setLeftWidth(Math.max(32, Math.min(68, next)));
+  };
+  if (!attempt) return <div className="center-message">{error ? <><p className="error-text" role="alert">{error}</p><button className="button primary" onClick={() => setLoadRevision((value) => value + 1)}>TRY AGAIN</button></> : 'Loading answer review…'}</div>;
+  if (!question) return <div className="center-message">{error || 'Answer review is unavailable for this attempt.'}</div>;
+  const reviewName = attempt.activityType === 'practice' ? `MedEntry QBank (${attempt.label})` : attempt.label;
+  const reviewTitle = `${reviewName} - ${review.length} Questions`;
   return <div className={`review-screen ${ucat ? 'review-ucat' : ''}`}>
-    <header className="review-topbar"><div className="review-session-mark" aria-label="MedEntry session"><span><Clock3 size={16} /><i /></span><ChevronRight size={12} /></div><div className="review-top-actions"><CircleHelp size={17} /><Bookmark size={17} /><Bell size={17} className="red-icon" /><div><span>Evaluation User</span><small>Student</small></div><ChevronRight size={13} /></div></header>
-    <aside className="review-icon-rail" aria-label="Compact navigation"><button aria-label="Back to results" onClick={() => navigate(`/results/${attempt.id}`)}><Home /></button><button disabled aria-label="Calendar unavailable in review"><CalendarDays /></button><button disabled aria-label="Chat unavailable in review"><MessageCircle /></button><button disabled aria-label="Teaching unavailable in review"><Video /></button><button disabled aria-label="Learn unavailable in review"><BookOpen /></button><button disabled aria-label="QBank review selected"><Archive className="active" /></button><button disabled aria-label="Analytics unavailable in review"><BarChart3 /></button><button disabled aria-label="Skill trainers unavailable in review"><SlidersHorizontal /></button><button disabled aria-label="Interviews unavailable in review"><MessagesSquare /></button><button disabled aria-label="University admissions unavailable in review"><GraduationCap /></button><button disabled aria-label="Community unavailable in review"><Users /></button></aside>
+    <header className="review-topbar"><div className="review-session-mark" data-review-session-mark role="img" aria-label="Review session status"><span aria-hidden="true"><Clock3 size={16} /><i /></span><ChevronRight className="review-session-chevron" size={12} aria-hidden="true" /></div><div className="review-top-actions"><button disabled aria-label="Help unavailable in review"><CircleHelp size={17} /></button><button disabled aria-label="Saved items unavailable in review"><Bookmark size={17} /></button><button disabled aria-label="Notifications unavailable in review"><Bell size={17} className="red-icon" /></button><button disabled className="review-account-control" aria-label="Account menu unavailable in review"><span><b>Evaluation User</b><small>Student</small></span><ChevronRight size={13} /></button></div></header>
+    <aside className="review-icon-rail" aria-label="Compact navigation"><Link aria-label="Home" to="/"><ShellHomeIcon /></Link><Link aria-label="Calendar" to="/ucat/calendar"><ShellCalendarIcon /></Link><Link aria-label="Chat with Mai" to="/ucat/chatbot"><ShellChatIcon /></Link><Link aria-label="Live Teaching" to="/teaching/classes/bookings"><ShellLiveTeachingIcon /></Link><Link aria-label="Learn" to="/ucat/learn"><ShellLearnIcon /></Link><Link aria-label="QBank" to="/ucat/qbank/practice/subtest"><ShellQBankIcon className="active" /></Link><Link aria-label="Analytics" to="/ucat/analytics/performance"><ShellAnalyticsIcon /></Link><Link aria-label="Skill Trainers" to="/ucat/skill-trainers"><ShellSkillTrainersIcon /></Link><Link aria-label="Interviews" to="/interviews"><ShellInterviewsIcon /></Link><button disabled aria-label="University admissions unavailable in review"><ShellUniversityIcon /></button><Link aria-label="Community" to="/community"><ShellCommunityIcon /></Link></aside>
     {error && <div className="save-error" role="alert">{error}</div>}
-    <main className="review-main"><div className="review-heading"><div><div className="breadcrumb">History / {attempt.activityType === 'practice' ? 'Practice Review' : 'Mock Review'} / <span>{attempt.label}</span></div><h1>{attempt.label} - {review.length} Questions</h1></div><div className="review-controls"><label className="toggle-control"><input type="checkbox" checked={ucat} onChange={(event) => setUcat(event.target.checked)} /><i />UCAT View</label><button onClick={() => setHideAnswers((value) => !value)}><Eye size={16} />{hideAnswers ? 'Show Answers' : 'Hide Answers'}</button><button className={filter !== 'all' ? 'active' : ''} onClick={() => setFilterOpen((value) => !value)}>Filters ({filter === 'all' ? 0 : 1})<ChevronDown size={13} /></button></div>{filterOpen && <div className="review-filter-popover"><strong>Question result</strong>{(['all', 'correct', 'partial', 'incorrect', 'unanswered'] as ReviewFilter[]).map((value) => { const count = value === 'all' ? review.length : filterCounts[value]; return <button key={value} disabled={count === 0} className={filter === value ? 'selected' : ''} onClick={() => applyFilter(value)}><span>{value[0].toUpperCase() + value.slice(1)}</span><small>{count}</small></button>; })}</div>}</div>
-      <div className="review-questionbar"><div><strong>Question {index + 1}</strong><button aria-label="Bookmark question" aria-pressed={Boolean(meta?.bookmarked)} className={meta?.bookmarked ? 'active' : ''} onClick={() => saveMeta({ bookmarked: !meta?.bookmarked })}><Bookmark size={17} /></button><button onClick={() => setCalculatorOpen(true)} aria-label="Open calculator"><Calculator size={17} /></button></div><div><button onClick={() => setNotesOpen((value) => !value)}>My Notes</button><span /> <button className="report-button" onClick={() => setReportOpen(true)}>Report</button><span /><button disabled aria-label="Fullscreen unavailable in Phase 1"><Maximize2 size={16} /></button></div></div>
-      <div className="review-content"><section className="review-stimulus" style={{ width: `${leftWidth}%` }}>{question.stimulus ? question.stimulus.split('\n').map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>) : question.table ? <ReviewTable question={question} /> : <div className="review-prompt-only"><Flag size={24} /><p>{question.category}</p></div>}</section><button className="review-divider" onPointerDown={drag} aria-label="Resize review columns">Ⅱ</button><section className="review-answer" style={{ width: `${100 - leftWidth}%` }}><h2>{question.prompt}</h2><AnswerReview question={question} response={response} hideAnswers={hideAnswers} />{!hideAnswers && <ReviewExplanation question={question} response={response} onAskMai={() => setMaiOpen(true)} />}<div className="review-metadata"><h3>Timing</h3><div><span>My Timing<strong>Unavailable</strong></span><span>Fixture Average<strong>Unavailable</strong></span></div><h3>Why do you think you made a mistake?</h3><select value={meta?.mistakeReason ?? ''} onChange={(event) => saveMeta({ mistakeReason: event.target.value })}><option value="">Select</option><option>Misread the question</option><option>Knowledge gap</option><option>Ran out of time</option><option>Calculation error</option></select></div></section></div>
-      <footer className="review-pagination"><button disabled={filteredPosition <= 0} onClick={() => go(filteredIndexes[filteredPosition - 1])}><ChevronLeft size={15} /> PREV</button><div>{filteredIndexes.map((value) => <button key={value} className={value === index ? 'selected' : ''} onClick={() => go(value)}>{value + 1}</button>)}</div><button disabled={filteredPosition < 0 || filteredPosition === filteredIndexes.length - 1} onClick={() => go(filteredIndexes[filteredPosition + 1])}>NEXT <ChevronRight size={15} /></button></footer>
+    <main className="review-main"><div className="review-heading"><div><div className="breadcrumb"><Link to="/ucat/qbank/history">History</Link> / <Link aria-label="Back to results" to={`/results/${attempt.id}`}>{attempt.activityType === 'practice' ? 'Practice Review' : 'Mock Review'}</Link> / <span>{reviewTitle}</span></div><Link className="review-mobile-back" aria-label="Back to results" to={`/results/${attempt.id}`}><ChevronLeft size={14} />{reviewTitle}</Link><h1>{reviewTitle}</h1></div><div className="review-controls"><label className="toggle-control"><input type="checkbox" role="switch" aria-label="UCAT View" checked={ucat} onChange={(event) => setUcat(event.target.checked)} /><i />UCAT View</label><button aria-pressed={hideAnswers} onClick={() => setHideAnswers((value) => !value)}><Eye size={16} />{hideAnswers ? 'Show Answers' : 'Hide Answers'}</button><button ref={filterTriggerRef} aria-haspopup="listbox" aria-expanded={filterOpen} aria-controls="review-result-filter" className={filter ? 'active' : ''} onClick={() => setFilterOpen((value) => !value)} onKeyDown={(event) => { if (event.key === 'Escape' && filterOpen) { event.preventDefault(); setFilterOpen(false); } }}>Filters ({filter ? 1 : 0})<ChevronDown size={13} /></button></div>{filterOpen && <div id="review-result-filter" className="review-filter-popover" role="listbox" aria-label="Filters" onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); setFilterOpen(false); window.requestAnimationFrame(() => filterTriggerRef.current?.focus()); } }}><strong>Filters</strong>{([['over-time', 'Over-Time'], ['incorrect', 'Incorrect'], ['flagged', 'Flagged'], ['not-reviewed', 'Not yet reviewed']] as const).map(([value, label]) => { const count = filterCounts[value]; return <button role="option" aria-selected={filter === value} key={value} disabled={count === 0} className={filter === value ? 'selected' : ''} onClick={() => applyFilter(value)}><span>{label}</span>{value !== 'over-time' && <small>{count}</small>}</button>; })}<button className="review-filter-clear" disabled={!filter} onClick={() => { setFilter(null); setNotReviewedSnapshot(null); setFilterOpen(false); window.requestAnimationFrame(() => filterTriggerRef.current?.focus()); }}>Clear filters</button></div>}</div>
+      <div className="review-questionbar"><div><strong>Question {index + 1}</strong><button aria-label="Bookmark question" aria-pressed={Boolean(meta?.bookmarked)} className={meta?.bookmarked ? 'active' : ''} onClick={() => { void toggleBookmark(); }}><Bookmark size={17} /></button><button onClick={() => setCalculatorOpen(true)} aria-label="Open calculator"><Calculator size={17} /></button></div><div><button aria-expanded={notesOpen} aria-controls="review-notes-panel" onClick={() => setNotesOpen((value) => !value)}>My Notes</button><span /> <button className="report-button" onClick={() => setReportOpen(true)}>Report</button><span /><button disabled aria-label="Fullscreen unavailable in Phase 1"><Maximize2 size={16} /></button></div></div>
+      <div className="review-content"><section className="review-stimulus" style={{ width: `${leftWidth}%` }}>{question.stimulus ? question.stimulus.split('\n').map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>) : !question.table ? <div className="review-prompt-only"><Flag size={24} /><p>{question.category}</p></div> : null}{question.table && <ReviewTable question={question} />}<ReviewAssets attemptId={attempt.id} question={question} role="question" /></section><button className="review-divider" role="separator" aria-orientation="vertical" aria-valuemin={32} aria-valuemax={68} aria-valuenow={leftWidth} onPointerDown={drag} onKeyDown={resizeWithKeyboard} aria-label="Resize review columns"><span aria-hidden="true">Ⅱ</span></button><section className="review-answer" style={{ width: `${100 - leftWidth}%` }}><h2>{question.prompt}</h2><AnswerReview question={question} response={response} hideAnswers={hideAnswers} />{!hideAnswers && <ReviewExplanation attemptId={attempt.id} question={question} response={response} onAskMai={() => setMaiOpen(true)} />}<div className="review-metadata"><h3>Timing</h3><div><span>My Timing<strong>Unavailable</strong></span><span>Fixture Average<strong>Unavailable</strong></span></div><h3>Why do you think you made a mistake?</h3><select value={meta?.mistakeReason ?? ''} onChange={(event) => saveMeta({ mistakeReason: event.target.value })}><option value="">Select</option><option>Misread the question</option><option>Knowledge gap</option><option>Ran out of time</option><option>Calculation error</option></select></div></section></div>
+      <footer className="review-pagination" aria-label="Review question navigation"><button disabled={filteredPosition <= 0} onClick={() => go(filteredIndexes[filteredPosition - 1])}><ChevronLeft size={15} /> PREV</button><div>{filteredIndexes.map((value) => <button aria-current={value === index ? 'page' : undefined} key={value} className={value === index ? 'selected' : ''} onClick={() => go(value)}>{value + 1}</button>)}</div><button disabled={filteredPosition < 0 || filteredPosition === filteredIndexes.length - 1} onClick={() => go(filteredIndexes[filteredPosition + 1])}>NEXT <ChevronRight size={15} /></button></footer>
     </main>
-    {notesOpen && <NotesPanel initial={meta?.note ?? ''} onClose={() => setNotesOpen(false)} onSave={(note) => { void saveMeta({ note }); setNotesOpen(false); }} />}
+    {notesOpen && <NotesPanel key={question.id} initial={meta?.note ?? ''} onClose={() => setNotesOpen(false)} onSave={(note) => saveMeta({ note })} />}
     {calculatorOpen && <CalculatorPanel onClose={() => setCalculatorOpen(false)} />}
     {reportOpen && <InfoModal title="Report a question" onClose={() => setReportOpen(false)}>External reporting is unavailable in this isolated Phase 1 rehearsal. No report has been sent.</InfoModal>}
     {maiOpen && <InfoModal title="Chat with Mai" onClose={() => setMaiOpen(false)}>Mai is not connected to the isolated Phase 1 evaluation build. The verified explanation remains available below the answer.</InfoModal>}
   </div>;
 }
 
+function mergeAttemptUpdate(current: Attempt | null, updated: Attempt, bookmarkIntents: Map<string, BookmarkIntent>) {
+  if (!current || current.id !== updated.id) return current;
+  const reviewMeta = { ...updated.reviewMeta };
+  for (const [questionId, intent] of bookmarkIntents) {
+    reviewMeta[questionId] = { ...reviewMeta[questionId], bookmarked: intent.desired };
+  }
+  return { ...updated, questions: current.questions, review: current.review, reviewMeta };
+}
+
 function AnswerReview({ question, response, hideAnswers }: { question: ReviewQuestion; response?: ResponseValue; hideAnswers: boolean }) {
   if (question.renderer === 'yesno' && question.statements) {
     const values = typeof response === 'object' ? response : {};
     const correct = typeof question.correct === 'object' ? question.correct : {};
-    return <div className="review-statements">{question.statements.map((statement) => <div className="review-statement" key={statement.id}><strong>{statement.text}</strong><div>{['Yes', 'No'].map((value) => <span className={values[statement.id] === value ? 'chosen' : ''} key={value}><i />{value}{!hideAnswers && correct[statement.id] === value && <b>Correct Answer</b>}</span>)}</div>{!hideAnswers && <>{values[statement.id] ? <p className={values[statement.id] === correct[statement.id] ? 'correct-feedback' : 'incorrect-feedback'}>{values[statement.id] === correct[statement.id] ? 'You answered correctly' : `You selected ${values[statement.id]}`}</p> : <p className="incorrect-feedback">You did not answer this statement</p>}<h4>Explanation:</h4><p>{question.statementExplanations?.[statement.id]}</p></>}</div>)}</div>;
+    return <div className="review-statements">{question.statements.map((statement) => {
+      const statementExplanation = question.statementExplanations?.[statement.id]?.trim();
+      return <div className="review-statement" key={statement.id}>
+        <strong>{statement.text}</strong>
+        <div>{['Yes', 'No'].map((value) => <span className={values[statement.id] === value ? 'chosen' : ''} key={value}><i />{value}{!hideAnswers && correct[statement.id] === value && <b>Correct Answer</b>}</span>)}</div>
+        {!hideAnswers && <>
+          {values[statement.id]
+            ? <p className={values[statement.id] === correct[statement.id] ? 'correct-feedback' : 'incorrect-feedback'}>{values[statement.id] === correct[statement.id] ? 'You answered correctly' : `You selected ${values[statement.id]}`}</p>
+            : <p className="incorrect-feedback unanswered-statement-feedback">You did not answer the question</p>}
+          {statementExplanation && <><h4>Explanation:</h4><p>{statementExplanation}</p></>}
+        </>}
+      </div>;
+    })}</div>;
   }
   const correct = typeof question.correct === 'string' ? question.correct : '';
-  return <div className="review-options">{question.options?.map((option) => <div className={`review-option ${response === option.id ? 'chosen' : ''}`} key={option.id}><i /><span className="review-option-copy"><span>{option.id}. {option.text}</span>{!hideAnswers && correct === option.id && <b>Correct Answer</b>}</span>{!hideAnswers && question.polls && <em><small style={{ width: `${question.polls[option.id] ?? 0}%` }} />{question.polls[option.id] ?? 0}%</em>}</div>)}</div>;
+  return <div className="review-options">{question.options?.map((option) => {
+    const chosen = response === option.id;
+    const incorrectlyChosen = chosen && response !== correct;
+    return <div className={`review-option ${chosen ? 'chosen' : ''}`} key={option.id}>
+      <i />
+      <span className="review-option-copy">
+        <span>{option.id}. {option.text}</span>
+        {!hideAnswers && incorrectlyChosen && <b className="your-answer-badge">Your Answer</b>}
+        {!hideAnswers && correct === option.id && <b className="correct-answer-badge">Correct Answer</b>}
+      </span>
+      {!hideAnswers && question.polls && <em><small style={{ width: `${question.polls[option.id] ?? 0}%` }} />{question.polls[option.id] ?? 0}%</em>}
+    </div>;
+  })}</div>;
 }
 
-function ReviewExplanation({ question, response, onAskMai }: { question: ReviewQuestion; response?: ResponseValue; onAskMai: () => void }) {
+function ReviewExplanation({ attemptId, question, response, onAskMai }: { attemptId: string; question: ReviewQuestion; response?: ResponseValue; onAskMai: () => void }) {
   const correct = typeof question.correct === 'string' ? question.correct : null;
-  const state = response === undefined ? 'You did not answer the question' : correct && response === correct ? 'You answered correctly' : 'Your answer was incorrect';
-  return <div className="explanation-block"><p className={state.includes('correctly') ? 'correct-feedback' : 'incorrect-feedback'}>{state}</p><div className="mai-card"><div><span className="mai-avatar" aria-hidden="true">M</span><strong>Need help with this question or solution?</strong></div><button onClick={onAskMai}>ASK MAI</button></div><h3>Explain Answer</h3><p>{question.explanation}</p>{correct && <p>The correct answer is: <strong>{correct}</strong></p>}</div>;
+  const outcome = reviewState(question, response);
+  const state = outcome === 'unanswered' ? 'You did not answer the question' : outcome === 'correct' ? 'You answered correctly' : outcome === 'partial' ? 'Your answer was partially correct' : 'Your answer was incorrect';
+  const feedbackClass = outcome === 'correct' ? 'correct-feedback' : outcome === 'partial' ? 'partial-feedback' : 'incorrect-feedback';
+  return <div className="explanation-block"><p className={feedbackClass}>{state}</p><div className="mai-card"><div><span className="mai-avatar" data-mai-avatar="assistant" aria-hidden="true"><Sparkles /></span><strong>Need help with this question or solution?</strong></div><button onClick={onAskMai}>ASK MAI</button></div><h3>Explain Answer</h3><p>{question.explanation}</p><ReviewAssets attemptId={attemptId} question={question} role="explanation" />{correct && <p>The correct answer is: <strong>{correct}</strong></p>}</div>;
 }
 
-function reviewState(question: ReviewQuestion | undefined, response: ResponseValue | undefined): Exclude<ReviewFilter, 'all'> {
-  if (!question || response === undefined || response === '' || (typeof response === 'object' && Object.keys(response).length === 0)) return 'unanswered';
-  if (typeof question.correct === 'string') return response === question.correct ? 'correct' : 'incorrect';
-  if (typeof response !== 'object') return 'incorrect';
-  const correct = question.correct;
-  const hits = Object.keys(correct).filter((key) => response[key] === correct[key]).length;
-  return hits === Object.keys(correct).length ? 'correct' : hits ? 'partial' : 'incorrect';
+function ReviewAssets({ attemptId, question, role }: { attemptId: string; question: ReviewQuestion; role: 'question' | 'explanation' }) {
+  const visible = (question.assets ?? []).filter((asset) => {
+    if (asset.role !== role) return false;
+    const match = asset.path.match(reviewAssetPaths[role]);
+    return Boolean(match && match[1].toLowerCase() === attemptId.toLowerCase() && reviewAssetFile.test(match[2]));
+  });
+  if (!visible.length) return null;
+  const label = role === 'question' ? 'Question images' : 'Explanation images';
+  return <div className={`review-assets review-${role}-assets`} role="group" aria-label={label}>{visible.map((asset, index) => <ReviewAsset key={`${asset.path}-${index}`} path={asset.path} alt={asset.view?.trim() || `${role === 'question' ? 'Question' : 'Explanation'} image ${index + 1}`} />)}</div>;
+}
+
+function ReviewAsset({ path, alt }: { path: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  return <figure className={`review-asset ${failed ? 'failed' : ''}`}>{failed
+    ? <div className="review-asset-fallback" role="img" aria-label={`${alt} unavailable`}>Image unavailable</div>
+    : <img src={path} alt={alt} decoding="async" draggable={false} onError={() => setFailed(true)} />}</figure>;
+}
+
+function reviewState(question: ReviewQuestion | undefined, response: ResponseValue | undefined): ReviewOutcome {
+  return question ? responseOutcome(question, response).state : 'unanswered';
 }
 
 function InfoModal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
-  return <div className="modal-backdrop" role="dialog" aria-modal="true"><div className="modal"><h2>{title}</h2><p>{children}</p><div className="modal-actions"><button className="button primary" onClick={onClose}>CLOSE</button></div></div></div>;
+  const titleId = useId();
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeButton.current?.focus();
+    return () => { if (returnFocus?.isConnected) returnFocus.focus(); };
+  }, []);
+  return <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={(event) => {
+    if (event.key === 'Escape') { event.preventDefault(); onClose(); }
+    else if (event.key === 'Tab') { event.preventDefault(); closeButton.current?.focus(); }
+  }}><div className="modal"><h2 id={titleId}>{title}</h2><p>{children}</p><div className="modal-actions"><button ref={closeButton} className="button primary" onClick={onClose}>CLOSE</button></div></div></div>;
 }
 
 function ReviewTable({ question }: { question: ReviewQuestion }) {
@@ -108,7 +369,30 @@ function ReviewTable({ question }: { question: ReviewQuestion }) {
   return <table className="question-table"><caption>{table.caption}</caption><thead><tr>{table.columns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>{table.rows.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody></table>;
 }
 
-function NotesPanel({ initial, onClose, onSave }: { initial: string; onClose: () => void; onSave: (note: string) => void }) {
+function NotesPanel({ initial, onClose, onSave }: { initial: string; onClose: () => void; onSave: (note: string) => Promise<boolean> }) {
   const [note, setNote] = useState(initial);
-  return <div className="notes-panel"><header><strong>My Notes</strong><button onClick={onClose} aria-label="Close notes">×</button></header><textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add a note for this question" /><button className="button primary" onClick={() => onSave(note)}>ADD NOTE</button></div>;
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    mountedRef.current = true;
+    const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    textarea.current?.focus();
+    return () => {
+      mountedRef.current = false;
+      if (returnFocus?.isConnected) returnFocus.focus();
+    };
+  }, []);
+  const save = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    const saved = await onSave(note);
+    if (!mountedRef.current) return;
+    savingRef.current = false;
+    if (saved) onClose();
+    else setSaving(false);
+  };
+  return <aside id="review-notes-panel" className="notes-panel" aria-label="My Notes" aria-busy={saving} onKeyDown={(event) => { if (event.key === 'Escape' && !savingRef.current) { event.preventDefault(); onClose(); } }}><header><strong>My Notes</strong><button disabled={saving} onClick={onClose} aria-label="Close notes">×</button></header><textarea ref={textarea} disabled={saving} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add a note for this question" /><button className="button primary" disabled={saving} onClick={() => { void save(); }}>{saving ? 'SAVING…' : 'ADD NOTE'}</button></aside>;
 }

@@ -1,0 +1,104 @@
+/* Practice-owned overrides. See orchestration/roles/practice.md. */
+.setup-content-category { padding-top: 6px; }
+
+/* The retained desktop reference keeps every section name on two lines inside
+ * the fixed 256 x 158 card, including the otherwise borderline Decision
+ * Making label. This also keeps icon/text proportions consistent while the
+ * flex grid changes row count at each responsive breakpoint. */
+.practice-page .subtest-card strong {
+  width: 120px;
+  max-width: 120px;
+  line-height: 24px;
+}
+
+/* Authorised 1280x720 untimed measurements: the advice occupies two lines,
+ * the heading remains on one line, and the 160x50 unit input starts at y=480. */
+.untimed-advice {
+  max-width: 656px;
+  margin-bottom: 40px;
+}
+
+.untimed-panel h3 {
+  max-width: none;
+  margin-bottom: 16px;
+  font-weight: 600;
+}
+
+.unit-input input {
+  border-color: #a0a0a0;
+  padding: 12px 16px;
+  line-height: 24px;
+}
+
+.untimed-question-count {
+  margin-top: 4px;
+  color: #a0a0a0;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.start-practice {
+  width: 194px;
+  border: 0;
+  line-height: 16px;
+}
+
+/* Keep the complete setup interaction language coherent with the observed
+ * 300 ms card easing. These state changes previously snapped even though the
+ * surrounding cards, tabs and panels transitioned smoothly. */
+.practice-page .switch-row > i {
+  transition: background-color 200ms cubic-bezier(.4, 0, .2, 1);
+}
+
+.practice-page .switch-row > i::after {
+  transition: transform 200ms cubic-bezier(.4, 0, .2, 1);
+}
+
+.practice-page .progress-line i {
+  transition: width 300ms cubic-bezier(.4, 0, .2, 1);
+}
+
+.practice-page .button {
+  transition:
+    background-color 200ms cubic-bezier(.4, 0, .2, 1),
+    border-color 200ms cubic-bezier(.4, 0, .2, 1),
+    color 200ms cubic-bezier(.4, 0, .2, 1),
+    box-shadow 200ms cubic-bezier(.4, 0, .2, 1),
+    transform 200ms cubic-bezier(.4, 0, .2, 1);
+}
+
+.practice-page .text-button,
+.practice-page .practice-mobile-back {
+  transition: color 200ms cubic-bezier(.4, 0, .2, 1);
+}
+
+/* The shared narrow-screen rule stacks generic choice rows. Practice timing is
+ * a two-option tablist and must remain a single horizontal control while the
+ * surrounding panel reflows. */
+@media (max-width: 560px) {
+  .setup-content-time .choice-row {
+    flex-direction: row;
+  }
+
+  .setup-content-time .untimed-advice,
+  .setup-content-time .untimed-panel h3 {
+    width: 100%;
+    max-width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .practice-page .setup-step,
+  .practice-page .subtest-card,
+  .practice-page .category-card,
+  .practice-page .choice-row button,
+  .practice-page .size-grid button,
+  .practice-page .switch-row > i,
+  .practice-page .switch-row > i::after,
+  .practice-page .progress-line i,
+  .practice-page .button,
+  .practice-page .text-button,
+  .practice-page .practice-mobile-back {
+    transition: none;
+  }
+}

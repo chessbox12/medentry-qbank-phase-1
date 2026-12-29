@@ -1,0 +1,112 @@
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { PNG } from 'pngjs';
+
+const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const manifestPath = resolve(projectRoot, process.env.MEDENTRY_VISUAL_MANIFEST ?? 'evaluation/visual-manifest.json');
+const outputDir = resolve(projectRoot, 'evaluation/diffs/generated');
+const reportPath = resolve(projectRoot, 'evaluation/diffs/latest-run.json');
+const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+mkdirSync(outputDir, { recursive: true });
+
+const results = [];
+let failed = false;
+
+for (const comparison of manifest.comparisons) {
+  const referencePath = resolve(projectRoot, comparison.reference);
+  const actualPath = resolve(projectRoot, comparison.actual);
+  const sourcePaths = (comparison.sources ?? []).map((path) => resolve(projectRoot, path));
+  if (!existsSync(referencePath) || !existsSync(actualPath) || sourcePaths.some((path) => !existsSync(path))) {
+    const missing = [referencePath, actualPath, ...sourcePaths].filter((path) => !existsSync(path));
+    results.push({ id: comparison.id, status: 'failed', error: `Missing image: ${missing.join(', ')}` });
+    failed = true;
+    continue;
+  }
+
+  const newestSource = sourcePaths.reduce((newest, path) => Math.max(newest, statSync(path).mtimeMs), 0);
+  if (newestSource > statSync(actualPath).mtimeMs) {
+    results.push({
+      id: comparison.id,
+      status: 'failed',
+      error: `Stale local image: ${comparison.actual} predates one or more rendering sources`,
+    });
+    failed = true;
+    continue;
+  }
+
+  const reference = PNG.sync.read(readFileSync(referencePath));
+  const actual = PNG.sync.read(readFileSync(actualPath));
+  if (reference.width !== actual.width || reference.height !== actual.height) {
+    results.push({
+      id: comparison.id,
+      status: 'failed',
+      error: `Dimension mismatch: reference ${reference.width}x${reference.height}, actual ${actual.width}x${actual.height}`,
+    });
+    failed = true;
+    continue;
+  }
+
+  const masks = [...(manifest.identityMasks ?? []), ...(comparison.masks ?? [])];
+  const differenceImage = new PNG({ width: reference.width, height: reference.height });
+  let absoluteDifference = 0;
+  let comparedChannels = 0;
+  let changedPixels = 0;
+  let comparedPixels = 0;
+
+  for (let y = 0; y < reference.height; y += 1) {
+    for (let x = 0; x < reference.width; x += 1) {
+      const offset = (y * reference.width + x) * 4;
+      const masked = masks.some((mask) => x >= mask.x && x < mask.x + mask.width && y >= mask.y && y < mask.y + mask.height);
+      let pixelDifference = 0;
+      if (!masked) {
+        for (let channel = 0; channel < 3; channel += 1) {
+          const difference = Math.abs(reference.data[offset + channel] - actual.data[offset + channel]);
+          absoluteDifference += difference;
+          pixelDifference += difference;
+          comparedChannels += 1;
+        }
+        comparedPixels += 1;
+        if (pixelDifference / 3 > manifest.sampleDifferenceThreshold) changedPixels += 1;
+      }
+
+      const heat = Math.min(255, Math.round(pixelDifference / 3));
+      differenceImage.data[offset] = masked ? 245 : 255;
+      differenceImage.data[offset + 1] = masked ? 245 : 255 - heat;
+      differenceImage.data[offset + 2] = masked ? 245 : 255 - heat;
+      differenceImage.data[offset + 3] = 255;
+    }
+  }
+
+  const meanAbsoluteDifference = absoluteDifference / comparedChannels;
+  const changedPixelPercent = (changedPixels / comparedPixels) * 100;
+  const status = meanAbsoluteDifference <= comparison.maxMeanAbsoluteDifference && changedPixelPercent <= comparison.maxChangedPixelPercent ? 'passed' : 'failed';
+  if (status === 'failed') failed = true;
+  const outputPath = resolve(outputDir, `${comparison.id}-difference.png`);
+  writeFileSync(outputPath, PNG.sync.write(differenceImage));
+  results.push({
+    id: comparison.id,
+    status,
+    dimensions: [reference.width, reference.height],
+    meanAbsoluteDifference: Number(meanAbsoluteDifference.toFixed(2)),
+    maxMeanAbsoluteDifference: comparison.maxMeanAbsoluteDifference,
+    changedPixelPercent: Number(changedPixelPercent.toFixed(2)),
+    maxChangedPixelPercent: comparison.maxChangedPixelPercent,
+    differenceImage: outputPath.slice(projectRoot.length + 1),
+  });
+}
+
+const report = {
+  generatedAt: new Date().toISOString(),
+  manifest: manifestPath.slice(projectRoot.length + 1),
+  status: failed ? 'failed' : 'passed',
+  results,
+};
+writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+
+for (const result of results) {
+  if (result.error) console.error(`FAIL ${result.id}: ${result.error}`);
+  else console.log(`${result.status === 'passed' ? 'PASS' : 'FAIL'} ${result.id}: mean=${result.meanAbsoluteDifference}/${result.maxMeanAbsoluteDifference}, changed=${result.changedPixelPercent}%/${result.maxChangedPixelPercent}%`);
+}
+
+if (failed) process.exitCode = 1;

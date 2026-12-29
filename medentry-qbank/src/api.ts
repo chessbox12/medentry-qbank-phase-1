@@ -1,6 +1,15 @@
 import type { Attempt, Bootstrap, ResponseValue, Section } from './types';
 import { demoApi } from './demoApi';
 
+type SaveInput = {
+  response?: { questionId: string; value: ResponseValue };
+  toggleFlag?: string;
+  currentIndex?: number;
+  elapsedSeconds?: number;
+  reviewMeta?: { questionId: string; note?: string; bookmarked?: boolean; mistakeReason?: string; reviewed?: boolean };
+  mutationInitiatedAt?: number;
+};
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     ...init,
@@ -18,9 +27,15 @@ const serverApi = {
   attempt: (id: string) => request<Attempt>(`/api/attempts/${id}`),
   start: (data: { activityType: 'practice' | 'subtest' | 'full'; section?: Section; categories?: string[]; questionCount?: number; mode?: 'timed' | 'untimed'; definitionId?: string; retryQuestionIds?: string[] }) =>
     request<Attempt>('/api/attempts', { method: 'POST', body: JSON.stringify(data) }),
-  save: (id: string, data: { response?: { questionId: string; value: ResponseValue }; toggleFlag?: string; currentIndex?: number; elapsedSeconds?: number; reviewMeta?: { questionId: string; note?: string; bookmarked?: boolean; mistakeReason?: string } }) =>
-    request<Attempt>(`/api/attempts/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  save: (id: string, data: SaveInput) => request<Attempt>(`/api/attempts/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      ...data,
+      mutationInitiatedAt: data.mutationInitiatedAt ?? Date.now(),
+    }),
+  }),
   submit: (id: string) => request<Attempt>(`/api/attempts/${id}/submit`, { method: 'POST' }),
+  switchToUntimed: (id: string) => request<Attempt>(`/api/attempts/${id}/switch-to-untimed`, { method: 'POST' }),
   endSection: (id: string) => request<Attempt>(`/api/attempts/${id}/section/submit`, { method: 'POST' }),
   beginSection: (id: string) => request<Attempt>(`/api/attempts/${id}/section/begin`, { method: 'POST' }),
   retry: (id: string) => request<Attempt>(`/api/attempts/${id}/retry`, { method: 'POST' }),

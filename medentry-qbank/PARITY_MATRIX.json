@@ -1,12 +1,15 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-26",
+  "updatedAt": "2026-12-29",
   "phase": "Phase 1 shell and isolated fixture workflows",
   "sourceOfTruth": "Authorised MedEntry reference website",
   "dataBoundary": {
     "existingQuestionDatabasesTouched": false,
-    "fixtureSource": "server/fixtures.ts",
-    "officialQuestionImport": "Phase 2",
+    "sourceMetadataInspection": "read-only VR/DM/QR schema and count audit; source files unmodified",
+    "fixtureSource": "server/fixtures.ts (isolated synthetic VR/DM/QR/SJT; two image-free SJT fixtures added for the observed five-question unit and fixture bank version advanced)",
+    "privateLocalImport": "schema-3 digest-bound adapter implemented; zero records imported pending explicit human approval",
+    "officialQuestionImport": "not enabled",
+    "localServiceBoundary": "development, preview and API are loopback-only; external host exceptions, tunnels and public destinations are forbidden",
     "blockedServices": [
       "official mock definitions",
       "official scaled marks",
@@ -27,10 +30,10 @@
       "screen": "Signed-in QBank application shell",
       "routes": ["/ucat/qbank/practice/subtest", "/ucat/qbank/subtest-mocks", "/ucat/qbank/full-exam-mocks", "/ucat/qbank/history"],
       "referenceEvidence": ["evaluation/reference/practice-subtest-live.png"],
-      "localEvidence": ["tests/e2e/qbank.spec.ts#shell and all four QBank destinations render at desktop and mobile sizes"],
-      "visualStatus": "matched",
-      "functionalStatus": "matched",
-      "unresolved": "Retain a matched collapsed-shell transition comparison."
+      "localEvidence": ["src/components/ShellIcons.tsx", "src/components/Shell.tsx", "tests/e2e/qbank.spec.ts#shell and all four QBank destinations render at desktop and mobile sizes", "tests/e2e/sidebar.spec.ts (26/26 focused pass including smooth collapse/brand/disclosure motion, reduced-motion fallback, mobile scroll lock and route/Back/breakpoint recovery)"],
+      "visualStatus": "partial",
+      "functionalStatus": "partial",
+      "unresolved": "Dedicated destination SVGs, MedEntry wordmark, 32 px local avatar, honest Home route and unavailable utility/account controls pass locally. Exact font, collapsed-shell transition timing and connected header-utility behavior still lack equivalent authorised evidence."
     },
     {
       "id": "PRACTICE-01",
@@ -59,11 +62,11 @@
       "priority": 2,
       "screen": "Practice setup: Timed and untimed",
       "routes": ["/ucat/qbank/practice/time"],
-      "referenceEvidence": ["authorised live timing-flow measurements"],
-      "localEvidence": ["evaluation/local/practice-time.png", "evaluation/local/practice-untimed.png", "Practice and QR E2E"],
-      "visualStatus": "matched",
+      "referenceEvidence": ["authorised live timing-flow measurements", "evaluation/workstreams/practice-reference-phase3.md"],
+      "localEvidence": ["evaluation/local/practice-time.png", "evaluation/local/practice-untimed.png", "tests/e2e/practice.spec.ts (15/15 focused pass: authoritative Bootstrap gating, pending-Start locks, exact 1280 x 720 timed and untimed box/style assertions, responsive interactions and private VR exact-count gating)", "tests/unit/practice-selection.test.ts (8/8 whole-passage selection checks including exhaustive small-combination oracle)"],
+      "visualStatus": "partial",
       "functionalStatus": "matched",
-      "unresolved": "Official non-VR timing choices and full-bank unit limits need Phase 2 definitions."
+      "unresolved": "Authorised live evidence now covers exact VR/DM/QR/SJT duration arrays, SJT untimed 1–7 units at five questions per unit, keyboard/ARIA tab state, 5/4/3/2-column geometry at six no-refresh viewports, and exact same-state timed/untimed boxes and styles at 1280 x 720. Local Phase 1 availability is truthfully capped by category counts and five synthetic SJT fixtures. Private VR counts exclude partial/ungrouped passages, expose reachable counts separately from ordered passage units and select only exact whole-passage combinations; explicit counts cannot be silently shortened, and invalid untimed unit text remains visible with validation and Start disabled. Matching retained screenshots, equivalent exact evidence at the other breakpoints and the Start/action destination remain absent, and official Start was not invoked."
     },
     {
       "id": "EXAM-01",
@@ -71,21 +74,24 @@
       "screen": "Active Verbal Reasoning question",
       "routes": ["/attempt/:id"],
       "referenceEvidence": ["/Users/leoooooshin/Downloads/UCAT-Kit/VR/source-screenshots/attempt-66862158/001.png"],
-      "localEvidence": ["evaluation/local/active-vr-1600.png", "Practice E2E"],
+      "localEvidence": ["evaluation/local/active-vr-1600.png", "tests/e2e/questions.spec.ts (17/17 focused pass including explicit timed-Practice expiry, isolated Full rehearsal handoffs and seven-viewport question/overlay containment)", "tests/e2e/attempt-integrity.spec.ts (13/13 focused pass)"],
       "visualStatus": "partial",
-      "functionalStatus": "matched",
-      "unresolved": "Navigator and keyboard states still require matched live evidence."
+      "functionalStatus": "partial",
+      "unresolved": "Local timed Practice now keeps the active question visible behind the explicit Time Expired decision, exposes Overtime, persists both switch-to-untimed and submit outcomes, and rejects post-expiry writes while allowing an already queued pre-deadline write. Question and expiry-overlay containment pass at 1920, 1440, 1280, 1024, 768, 600 and 390 pixels without refresh. These behaviours are verified locally only. The client-supplied mutationInitiatedAt timestamp is accepted only under the documented controlled-loopback-client assumption. Selected/corrected states, Navigator and keyboard states still require equivalent live evidence before functional parity can be matched."
     },
     {
       "id": "EXAM-02",
       "priority": 1,
       "screen": "Active Decision Making renderers",
       "routes": ["/attempt/:id"],
-      "referenceEvidence": [],
-      "localEvidence": ["DM five-statement and single-choice E2E"],
-      "visualStatus": "unverified",
-      "functionalStatus": "matched",
-      "unresolved": "Inspect exact live row spacing, state colours, keyboard behaviour and corrections."
+      "referenceEvidence": [
+        "/Users/leoooooshin/Downloads/UCAT-Kit/DM/data/DM/attempts/20261220-145426-974272/001.png",
+        "evaluation/workstreams/autonomous-reference.md"
+      ],
+      "localEvidence": ["DM five-statement and single-choice E2E", "tests/e2e/questions.spec.ts (17/17 focused pass; included in 124/124 server E2E gate)", "server/response-validation.ts and tests/e2e/attempt-integrity.spec.ts (renderer-aware atomic answer validation)"],
+      "visualStatus": "partial",
+      "functionalStatus": "unverified",
+      "unresolved": "Seventeen focused Questions workflows now pass retained static geometry, response ordering, route races, labelled radio groups, alert semantics, explicit timed-Practice expiry decisions, isolated Full rehearsal handoffs and seven-viewport responsive interactions. Selected/corrected colours, shared answer-bank semantics, exact live keyboard behaviour and official transitions remain unverified."
     },
     {
       "id": "EXAM-03",
@@ -95,8 +101,8 @@
       "referenceEvidence": ["/Users/leoooooshin/Downloads/UCAT-Kit/QR/data/QR/attempts/20261222-113952-352121/001.png"],
       "localEvidence": ["QR table, percentage, scroll and calculator E2E"],
       "visualStatus": "partial",
-      "functionalStatus": "matched",
-      "unresolved": "Capture exact live table, graph, calculator and pane-scrolling states."
+      "functionalStatus": "partial",
+      "unresolved": "Table, percentage, scroll and calculator behaviour is verified locally only. Capture equivalent live table, graph, calculator and pane-scrolling states before functional parity can be matched."
     },
     {
       "id": "EXAM-04",
@@ -106,19 +112,19 @@
       "referenceEvidence": [],
       "localEvidence": ["Full Mock E2E"],
       "visualStatus": "unverified",
-      "functionalStatus": "matched",
-      "unresolved": "Capture exact live scale, instructions and selected states."
+      "functionalStatus": "verified locally; unverified against reference",
+      "unresolved": "No active SJT reference state has been inspected. Capture exact live scale, instructions, selected states and resulting behavior before claiming parity."
     },
     {
       "id": "EXAM-05",
       "priority": 1,
       "screen": "Question navigator and completion sequence",
       "routes": ["/attempt/:id"],
-      "referenceEvidence": ["behaviour recorded in evaluation/parity.md"],
-      "localEvidence": ["Practice, DM and Full Mock E2E"],
+      "referenceEvidence": ["authorised ordinary-Practice Navigator/Quit/Prescore/End Review sequence in evaluation/workstreams/reference-question-ui.md"],
+      "localEvidence": ["tests/e2e/questions.spec.ts", "tests/e2e/qbank.spec.ts", "Full Mock E2E"],
       "visualStatus": "partial",
-      "functionalStatus": "matched",
-      "unresolved": "Retain matched reference screenshots for navigator and confirmation states."
+      "functionalStatus": "matched for observed ordinary-Practice sequence",
+      "unresolved": "Retain matched reference screenshots for Navigator, Prescore and confirmation states. Successful reference Quit/Yes destinations and Full Mock section-terminal variants were deliberately not invoked and remain unverified."
     },
     {
       "id": "RESULTS-01",
@@ -126,21 +132,21 @@
       "screen": "Attempt Details and performance results",
       "routes": ["/results/:id"],
       "referenceEvidence": ["evaluation/reference/attempt-details-live.png"],
-      "localEvidence": ["evaluation/local/practice-results.png", "Practice and Full Mock E2E"],
+      "localEvidence": ["evaluation/local/practice-results.png", "tests/e2e/review.spec.ts (16/16 focused pass including retryable initial loads, fail-closed date/timing/review outcomes, shared score integrity and measured completed-answer states)", "tests/unit/score-integrity.test.ts (6/6)"],
       "visualStatus": "partial",
-      "functionalStatus": "matched",
-      "unresolved": "Live per-question timing, grades and proprietary analytics cannot be reproduced from fixture data."
+      "functionalStatus": "partial",
+      "unresolved": "The focused Results workflow and current Attempt Details visual pair pass. Results, History and Mocks share a fail-closed score validator for impossible aggregate, section and persisted-review combinations. Live per-question timing, grades and proprietary analytics cannot be reproduced from isolated fixture data."
     },
     {
       "id": "REVIEW-01",
       "priority": 3,
       "screen": "Answer review shell and content",
       "routes": ["/review/:id/:questionNumber?"],
-      "referenceEvidence": ["evaluation/reference/answer-review-live.png"],
-      "localEvidence": ["evaluation/local/answer-review.png", "Practice and DM review E2E"],
+      "referenceEvidence": ["evaluation/reference/answer-review-live.png", "authorised 1280/1024/768/600/390 completed-Review measurements in evaluation/workstreams/autonomous-reference.md", "authorised 960 x 627 completed VR/TFCT and unanswered five-statement DM measurements in evaluation/workstreams/reference-question-ui.md"],
+      "localEvidence": ["evaluation/local/answer-review.png", "tests/e2e/review.spec.ts (16/16 focused pass including deterministic rapid bookmark writes, retryable initial load, recovered automatic review marking and responsive completed-answer states)", "responsive Review E2E"],
       "visualStatus": "partial",
-      "functionalStatus": "matched",
-      "unresolved": "Use equivalent question length/content and finish remaining top-bar and rail icon comparison."
+      "functionalStatus": "partial",
+      "unresolved": "Authorised live evidence now fixes the split-pane breakpoint through 768 px, single-column mobile behavior at 600/390 px, compact-rail geometry, four official filter labels, stable Not yet reviewed snapshot behavior, and exact red Your Answer/green Correct Answer VR/TFCT badges plus unanswered five-statement DM status/correct-badge styling at 960 x 627. Local assertions encode those states responsively through 390 px; failed automatic review marks roll back and rapid bookmark toggles serialize deterministically, while per-question Over-Time is truthfully unavailable without timing data. Selected DM states, every SJT review state and an equivalent-content same-state comparison remain outstanding."
     },
     {
       "id": "MOCK-SUB-01",
@@ -148,20 +154,20 @@
       "screen": "Subtest Mocks catalogue",
       "routes": ["/ucat/qbank/subtest-mocks"],
       "referenceEvidence": ["evaluation/reference/subtest-mocks-live.png"],
-      "localEvidence": ["evaluation/local/subtest-mocks-desktop.png", "shell and Subtest E2E"],
+      "localEvidence": ["evaluation/local/subtest-mocks-desktop.png", "tests/e2e/mocks.spec.ts (17/17 focused pass including shared score-integrity rejection)", "shell and Subtest E2E"],
       "visualStatus": "partial",
       "functionalStatus": "partial",
-      "unresolved": "Official starts and analytics require Phase 2 definitions/services."
+      "unresolved": "The empty chart preserves observed geometry without a fabricated axis; metric/scope controls update visible unavailable copy; completed state follows authoritative submittedAt; impossible score payloads fail closed through the same validator used by Results and History. Official starts, instructions, completed flows and analytics require Phase 2 definitions/services."
     },
     {
       "id": "MOCK-SUB-02",
       "priority": 5,
       "screen": "Subtest mock attempt, submission and review",
       "routes": ["/attempt/:id", "/results/:id", "/review/:id/:questionNumber?"],
-      "referenceEvidence": [],
+      "referenceEvidence": ["authorised 1280x720 Questions-row and Review Status filter inspection in evaluation/workstreams/autonomous-reference.md"],
       "localEvidence": ["Subtest manual submission and expiry E2E"],
-      "visualStatus": "unverified",
-      "functionalStatus": "matched",
+      "visualStatus": "partial",
+      "functionalStatus": "unverified",
       "unresolved": "Inspect an existing completed live subtest mock without consuming a new attempt."
     },
     {
@@ -170,7 +176,7 @@
       "screen": "Full Mocks catalogue",
       "routes": ["/ucat/qbank/full-exam-mocks"],
       "referenceEvidence": ["evaluation/reference/full-mocks-live.png"],
-      "localEvidence": ["evaluation/local/full-mocks-desktop.png", "shell E2E"],
+      "localEvidence": ["evaluation/local/full-mocks-desktop.png", "tests/e2e/mocks.spec.ts (17/17 focused pass including shared score-integrity rejection)", "shell E2E"],
       "visualStatus": "partial",
       "functionalStatus": "partial",
       "unresolved": "Official definitions, cohort graphs, starts and timings require Phase 2 inputs."
@@ -181,9 +187,9 @@
       "screen": "Full mock section workflow",
       "routes": ["/attempt/:id", "/results/:id"],
       "referenceEvidence": [],
-      "localEvidence": ["Full Mock lock, transition, recovery and idempotent submission E2E"],
+      "localEvidence": ["Full Mock lock, transition, recovery and idempotent submission E2E", "tests/e2e/questions.spec.ts#isolated Full Mock handoffs survive reload and catalogue round trips without duplicate transitions (focus, single-flight, 1024/600/390/320 containment, Results and Full History)"],
       "visualStatus": "unverified",
-      "functionalStatus": "matched",
+      "functionalStatus": "unverified",
       "unresolved": "Inspect an existing completed live full mock for instructions, breaks and handoffs."
     },
     {
@@ -192,21 +198,131 @@
       "screen": "QBank History attempts",
       "routes": ["/ucat/qbank/history"],
       "referenceEvidence": ["evaluation/reference/history-live.png"],
-      "localEvidence": ["evaluation/local/history-desktop.png", "History E2E"],
-      "visualStatus": "matched",
-      "functionalStatus": "matched",
-      "unresolved": "Account attempt values and dates are dynamic."
+      "localEvidence": ["evaluation/local/history-desktop.png", "tests/e2e/mocks.spec.ts (17/17 focused pass including shared score-integrity rejection)", "tests/e2e/review.spec.ts (16/16 focused pass)"],
+      "visualStatus": "partial",
+      "functionalStatus": "partial",
+      "unresolved": "Local History fails closed rather than showing a fabricated score when aggregate, section or persisted-review outcomes disagree. The retained images use different viewports and non-equivalent account/synthetic data, and History is absent from the current visual manifest. Retain and compare a same-viewport equivalent-state pair; account values and dates remain dynamic."
     },
     {
       "id": "HISTORY-02",
       "priority": 7,
       "screen": "QBank History questions and filters",
-      "routes": ["/ucat/qbank/history"],
-      "referenceEvidence": [],
+      "routes": ["/ucat/qbank/history", "/ucat/qbank/history/subtest", "/ucat/qbank/history/full-exam"],
+      "referenceEvidence": ["authorised 1280x720 History Questions and filter measurements in evaluation/workstreams/autonomous-reference.md"],
       "localEvidence": ["History Questions/filter/reopen E2E"],
       "visualStatus": "unverified",
       "functionalStatus": "matched",
-      "unresolved": "Capture the live Questions tab and each filter state."
+      "unresolved": "The live Questions row structure, whole-row review navigation, Review Status labels and disabled-To contract are observed. A retained same-state visual pair and every filter combination remain outstanding; proprietary row values are not retained."
+    },
+    {
+      "id": "DATA-01",
+      "priority": 1,
+      "screen": "Private validated VR/DM/QR question provider",
+      "routes": ["/api/bootstrap", "/api/attempts/:id", "/api/attempts/:attemptId/imported-assets/:role/:section/:file"],
+      "referenceEvidence": ["evaluation/workstreams/question-data.md"],
+      "localEvidence": ["tests/import/question-import.test.ts (35/35)", "tests/unit/question-source.test.ts (25/25)", "tests/unit/practice-selection.test.ts (8/8 whole-passage selection checks)", "Questions and Review media E2E"],
+      "visualStatus": "unverified",
+      "functionalStatus": "partial",
+      "unresolved": "The sealed local contract, attempt/role-scoped media boundary, persisted contentDigest with digest filename, load/serve rehashing, import exclusions and ordered canonical semantic bankVersion pass 60/60 focused synthetic tests. Synthetic-only VR passage grouping, exact whole-passage reachable counts and exact TFCT contracts are supported without making real records eligible. Non-semantic timestamp, formatting and path noise leaves the version stable; observable question/asset order and true content changes rotate it. Unresolved visuals and incomplete tables are excluded, verified tables gain captions, and statement explanations persist. No source record has explicit human approval and therefore no real content is imported."
+    },
+    {
+      "id": "SIDEBAR-CAL-01",
+      "priority": 9,
+      "screen": "Calendar isolated month shell",
+      "routes": ["/ucat/calendar"],
+      "referenceEvidence": ["authorised Dec 2026 accessibility inspection"],
+      "localEvidence": ["tests/e2e/sidebar.spec.ts", "tests/e2e/qa.spec.ts"],
+      "visualStatus": "partial",
+      "functionalStatus": "partial",
+      "unresolved": "Month navigation and responsive shell work locally; exact live visuals, personal events and connected resources remain unverified or intentionally unavailable."
+    },
+    {
+      "id": "SIDEBAR-LEARN-01",
+      "priority": 9,
+      "screen": "Learn catalogue shell",
+      "routes": ["/ucat/learn"],
+      "referenceEvidence": ["evaluation/workstreams/sidebar.md"],
+      "localEvidence": ["tests/e2e/sidebar.spec.ts"],
+      "visualStatus": "partial",
+      "functionalStatus": "partial",
+      "unresolved": "The observed eight-card catalogue, semantic card headings, non-interactive unavailable actions and responsive reflow pass locally. Exact CSS viewport/DPR, lesson/video bodies and personal progress remain unverified or intentionally unavailable."
+    },
+    {
+      "id": "SIDEBAR-SKILL-01",
+      "priority": 9,
+      "screen": "Skill Trainers catalogue shell",
+      "routes": ["/ucat/skill-trainers"],
+      "referenceEvidence": ["evaluation/workstreams/sidebar.md"],
+      "localEvidence": ["tests/e2e/sidebar.spec.ts"],
+      "visualStatus": "partial",
+      "functionalStatus": "partial",
+      "unresolved": "The observed eight-card catalogue, semantic card headings, non-interactive unavailable actions and responsive reflow pass locally. Trainer sessions and personal levels were not opened or copied."
+    },
+    {
+      "id": "SIDEBAR-LIVE-01",
+      "priority": 9,
+      "screen": "Live Teaching Classes and Workshop catalogues",
+      "routes": ["/teaching/classes/bookings", "/teaching/classes/weekly-classes", "/teaching/workshop/bookings", "/teaching/workshop/resources"],
+      "referenceEvidence": ["evaluation/workstreams/sidebar.md"],
+      "localEvidence": ["tests/e2e/sidebar.spec.ts"],
+      "visualStatus": "partial",
+      "functionalStatus": "partial",
+      "unresolved": "Observed catalogue shells, semantic card headings, disabled/non-interactive unavailable actions and responsive reflow pass locally. Booking, enrolment, recordings, resources and personal state remain unavailable without connected services and matching reference evidence."
+    },
+    {
+      "id": "SIDEBAR-ANALYTICS-01",
+      "priority": 9,
+      "screen": "Analytics Performance and Errors shells",
+      "routes": ["/ucat/analytics/performance", "/ucat/analytics/error-log"],
+      "referenceEvidence": ["evaluation/workstreams/sidebar.md"],
+      "localEvidence": ["tests/e2e/sidebar.spec.ts"],
+      "visualStatus": "partial",
+      "functionalStatus": "partial",
+      "unresolved": "Observed controls, client routing and responsive shells pass locally. Account-specific performance values, error records and exact paired viewport evidence remain unavailable."
+    },
+    {
+      "id": "SIDEBAR-INTERVIEWS-01",
+      "priority": 9,
+      "screen": "Interviews destination catalogue",
+      "routes": ["/interviews"],
+      "referenceEvidence": ["evaluation/workstreams/sidebar.md"],
+      "localEvidence": ["tests/e2e/sidebar.spec.ts"],
+      "visualStatus": "partial",
+      "functionalStatus": "partial",
+      "unresolved": "The observed five destination labels, semantic non-interactive cards and responsive catalogue pass locally. Child routes and connected interview bodies were not opened and remain explicitly unavailable."
+    },
+    {
+      "id": "SIDEBAR-CHAT-01",
+      "priority": 10,
+      "screen": "Chat with Mai boundary",
+      "routes": ["/ucat/chatbot"],
+      "referenceEvidence": ["evaluation/workstreams/autonomous-reference.md#chat-and-community-read-only-inspection"],
+      "localEvidence": ["tests/e2e/qa.spec.ts"],
+      "visualStatus": "unverified",
+      "functionalStatus": "partial",
+      "unresolved": "Authorised read-only inspection established a Chat heading and scrollable conversation column, but private conversation history was not retained or copied and no message was sent. The local route remains an explicit non-transmitting unavailable boundary; no body-level visual or chat-function parity is claimed."
+    },
+    {
+      "id": "SIDEBAR-COMMUNITY-01",
+      "priority": 10,
+      "screen": "Community privacy-safe shell",
+      "routes": ["/community"],
+      "referenceEvidence": ["evaluation/workstreams/autonomous-reference.md#chat-and-community-read-only-inspection"],
+      "localEvidence": ["tests/e2e/sidebar.spec.ts#Community preserves the observed shell without copying or enabling connected content", "tests/e2e/sidebar.spec.ts#Community reflows without refresh while remaining non-interactive"],
+      "visualStatus": "partial",
+      "functionalStatus": "partial",
+      "unresolved": "Authorised structural evidence covers the Community heading, header action, discussion stream and right rail at 1280 x 720. The local shell uses synthetic privacy-safe placeholders and keeps Create Discussion, View all and content cards non-interactive. No copied user content, posting, private account state or connected behavior parity is claimed, and no same-state retained screenshot exists."
+    },
+    {
+      "id": "RESPONSIVE-SIDEBAR-01",
+      "priority": 8,
+      "screen": "Non-QBank desktop and mobile navigation",
+      "routes": ["/ucat/calendar", "/ucat/learn", "/ucat/analytics/performance", "/ucat/skill-trainers", "/interviews"],
+      "referenceEvidence": ["evaluation/workstreams/sidebar.md"],
+      "localEvidence": ["tests/e2e/sidebar.spec.ts", "tests/e2e/qa.spec.ts"],
+      "visualStatus": "partial",
+      "functionalStatus": "matched",
+      "unresolved": "No-refresh reflow and mobile route selection pass locally. Exact matching CSS viewport/DPR visual pairs for each destination remain outstanding."
     },
     {
       "id": "RESPONSIVE-01",
@@ -249,12 +365,12 @@
       "page": "Shell",
       "component": "sidebar collapse and mobile menu",
       "initialState": "Expanded desktop sidebar or closed mobile menu",
-      "action": "Collapse desktop sidebar or open mobile menu and select a QBank link",
-      "expectedResult": "Workspace remains usable; selected route opens and mobile menu closes",
+      "action": "Collapse/expand the desktop sidebar, open disclosures, use route/Back while the mobile menu is open, and repeat with reduced motion enabled",
+      "expectedResult": "The 256-to-64 rail, brand and chevrons transition without an abrupt label jump; mounted subnavigation enters coherently; mobile navigation locks/restores body scroll and closes on route, Back or breakpoint changes; reduced motion removes animation",
       "implementationStatus": "implemented",
       "visualVerificationStatus": "partial",
       "functionalVerificationStatus": "matched",
-      "testEvidence": "manual collapse pass; mobile Practice E2E"
+      "testEvidence": "26/26 focused Sidebar workflows cover typography metrics, disclosure/brand states, collapse geometry, route/Back closure, scroll locking and prefers-reduced-motion"
     },
     {
       "id": "INT-003",
@@ -286,11 +402,11 @@
       "component": "timed/untimed tabs and count controls",
       "initialState": "Time step, timed selected",
       "action": "Switch modes, select timed size or change untimed units",
-      "expectedResult": "Correct panel, selected state and question count render",
+      "expectedResult": "Exact section timing options render; keyboard and pointer changes expose selected state; impossible category counts are disabled; private VR exposes only exact reachable whole-passage counts and ordered passage units; SJT untimed uses five questions per unit",
       "implementationStatus": "implemented",
-      "visualVerificationStatus": "matched",
+      "visualVerificationStatus": "partial",
       "functionalVerificationStatus": "matched",
-      "testEvidence": "Practice and QR E2E"
+      "testEvidence": "15/15 focused Practice workflows plus 8/8 whole-passage selection unit checks include authoritative Bootstrap gating, pending-Start locks, exact 1280 x 720 timed/untimed geometry, VR exact-count metadata, delayed start/clear route protection, cancelled-success reconciliation, invalid units, semantic steps and local partial-clear recovery through Bootstrap failure; paired screenshots are missing"
     },
     {
       "id": "INT-006",
@@ -298,11 +414,11 @@
       "component": "Start Practice",
       "initialState": "Valid section/category/mode/count",
       "action": "Press START PRACTICE",
-      "expectedResult": "Attempt is created and question 1 opens",
+      "expectedResult": "Attempt is created with the exact displayed eligible count and deadline and question 1 opens; VR selections preserve complete passages and impossible category/retry/passage pools fail rather than shorten",
       "implementationStatus": "implemented",
-      "visualVerificationStatus": "matched setup; unverified active question",
+      "visualVerificationStatus": "Category matched; timed/untimed and Start transition partial; active question unverified",
       "functionalVerificationStatus": "matched",
-      "testEvidence": "Practice, DM and QR E2E"
+      "testEvidence": "15/15 focused Practice workflows, 8/8 whole-passage selection unit checks and DM/QR E2E"
     },
     {
       "id": "INT-006A",
@@ -310,11 +426,11 @@
       "component": "Power Up with AI and Retry Incorrect switches",
       "initialState": "AI unavailable and Retry Incorrect off",
       "action": "Inspect AI availability or enable Retry Incorrect before selecting a category",
-      "expectedResult": "AI is truthfully disabled in Phase 1; Retry Incorrect constrains the attempt to missed questions in the chosen section/category",
+      "expectedResult": "AI is truthfully disabled in Phase 1; Retry Incorrect constrains the attempt to missed questions in the chosen section/category and surfaces a clear error if the pool cannot satisfy the selected size",
       "implementationStatus": "implemented Phase 1 boundary",
       "visualVerificationStatus": "partial",
       "functionalVerificationStatus": "matched",
-      "testEvidence": "Practice category and Retry Incorrect E2E"
+      "testEvidence": "Practice category, explicit-count rejection and Retry Incorrect E2E"
     },
     {
       "id": "INT-007",
@@ -337,8 +453,8 @@
       "expectedResult": "Answer, flag and absolute position persist",
       "implementationStatus": "implemented",
       "visualVerificationStatus": "unverified",
-      "functionalVerificationStatus": "matched",
-      "testEvidence": "Practice E2E"
+      "functionalVerificationStatus": "verified locally; selected-state parity unverified",
+      "testEvidence": "Practice E2E; authorised evidence covers only the unanswered static state"
     },
     {
       "id": "INT-009",
@@ -349,8 +465,8 @@
       "expectedResult": "Latest values persist and navigator marks incomplete until all rows are answered",
       "implementationStatus": "implemented",
       "visualVerificationStatus": "unverified",
-      "functionalVerificationStatus": "matched",
-      "testEvidence": "DM E2E"
+      "functionalVerificationStatus": "unverified",
+      "testEvidence": "local DM E2E only; retained reference captures do not show answer interaction"
     },
     {
       "id": "INT-010",
@@ -385,8 +501,8 @@
       "expectedResult": "Display shows 13 and question state remains available",
       "implementationStatus": "implemented",
       "visualVerificationStatus": "unverified",
-      "functionalVerificationStatus": "matched",
-      "testEvidence": "QR E2E"
+      "functionalVerificationStatus": "verified locally; calculator parity unverified",
+      "testEvidence": "QR E2E; equivalent live calculator and pane interaction evidence remains absent"
     },
     {
       "id": "INT-013",
@@ -403,14 +519,14 @@
     {
       "id": "INT-014",
       "page": "Exam",
-      "component": "timer expiry",
+      "component": "timed Practice expiry decision",
       "initialState": "Timed attempt deadline in past",
-      "action": "Reload expired attempt",
-      "expectedResult": "One immutable result opens",
+      "action": "Observe Overtime, reload, then explicitly switch to untimed or submit for grading; retry after a transient failure",
+      "expectedResult": "The active question remains visible behind a focus-contained Time Expired dialog until one durable choice succeeds; both outcomes persist across reload and post-expiry writes are rejected",
       "implementationStatus": "implemented",
-      "visualVerificationStatus": "unverified",
-      "functionalVerificationStatus": "matched",
-      "testEvidence": "Subtest expiry E2E"
+      "visualVerificationStatus": "partial",
+      "functionalVerificationStatus": "verified locally; successful reference decision destinations unverified",
+      "testEvidence": "tests/e2e/questions.spec.ts timed-expiry decision, retry and seven-viewport checks; 13/13 attempt-integrity E2E; 3/3 static-preview E2E"
     },
     {
       "id": "INT-015",
@@ -442,35 +558,35 @@
       "component": "UCAT View and Hide Answers",
       "initialState": "Normal review with answers visible",
       "action": "Toggle UCAT View on/off and hide/show answers",
-      "expectedResult": "Title collapses without trapping controls; answer evidence hides and returns",
-      "implementationStatus": "implemented",
+      "expectedResult": "UCAT View preserves the evidenced review shell until a distinct live state is observed; answer evidence hides and returns",
+      "implementationStatus": "implemented evidence boundary",
       "visualVerificationStatus": "partial",
-      "functionalVerificationStatus": "matched",
-      "testEvidence": "Practice E2E"
+      "functionalVerificationStatus": "partial",
+      "testEvidence": "Review E2E proves the title remains visible and Hide Answers is reversible; distinct UCAT View behavior remains unverified"
     },
     {
       "id": "INT-018",
       "page": "Review",
       "component": "bookmark and notes",
       "initialState": "Unbookmarked and notes closed",
-      "action": "Bookmark, add note, reload and close panel",
-      "expectedResult": "Bookmark and note persist and close control remains accessible",
+      "action": "Rapidly toggle Bookmark while the first write is delayed; add a note, reload and close panel",
+      "expectedResult": "Serialized bookmark writes preserve the final visible choice, bookmark and note persist, and close control remains accessible",
       "implementationStatus": "implemented",
       "visualVerificationStatus": "partial",
       "functionalVerificationStatus": "matched",
-      "testEvidence": "Practice reload E2E"
+      "testEvidence": "tests/e2e/review.spec.ts#rapid bookmark toggles stay deterministic while the first write is delayed; Review persistence E2E"
     },
     {
       "id": "INT-019",
       "page": "Review",
-      "component": "split divider and pagination filters",
-      "initialState": "61/39 split and All questions",
-      "action": "Drag divider; filter Correct; restore All; navigate by page controls",
-      "expectedResult": "Pane width changes within bounds and filtered pagination is correct",
+      "component": "split divider and official pagination filters",
+      "initialState": "61/39 split and no active filter",
+      "action": "Drag divider; apply Incorrect, Flagged or Not yet reviewed; clear; navigate by page controls",
+      "expectedResult": "Pane width changes within bounds; filtered pagination stays valid while review status persists; Over-Time remains unavailable without timing data",
       "implementationStatus": "implemented",
       "visualVerificationStatus": "partial",
       "functionalVerificationStatus": "matched",
-      "testEvidence": "Practice and DM E2E"
+      "testEvidence": "15/15 focused Results/Review workflows"
     },
     {
       "id": "INT-020",
@@ -490,11 +606,11 @@
       "component": "catalogue section rail, metric controls and help",
       "initialState": "VR catalogue and performance panel",
       "action": "Change section/metric and open/close How to use mocks",
-      "expectedResult": "Catalogue shell and selected controls update; instructions close with GOT IT",
+      "expectedResult": "Catalogue shell and selected controls update visible unavailable copy without a fabricated numeric axis; instructions close with GOT IT",
       "implementationStatus": "implemented",
       "visualVerificationStatus": "partial",
       "functionalVerificationStatus": "partial",
-      "testEvidence": "shell/manual and modal E2E"
+      "testEvidence": "17/17 focused Mocks/History workflows"
     },
     {
       "id": "INT-022",
@@ -505,8 +621,8 @@
       "expectedResult": "Official definitions cannot start; rehearsal keeps stable identity through Results",
       "implementationStatus": "implemented Phase 1 boundary",
       "visualVerificationStatus": "partial",
-      "functionalVerificationStatus": "matched for rehearsal",
-      "testEvidence": "shell and Subtest E2E"
+      "functionalVerificationStatus": "verified locally for rehearsal; official workflow unverified",
+      "testEvidence": "shell and Subtest E2E; submitted isolated rehearsals remain excluded from the official 10/6/9/6 progress rail"
     },
     {
       "id": "INT-023",
@@ -529,20 +645,20 @@
       "expectedResult": "VR to DM to QR to SJT order locks completed sections and creates one sectioned result",
       "implementationStatus": "implemented",
       "visualVerificationStatus": "unverified",
-      "functionalVerificationStatus": "matched",
-      "testEvidence": "Full Mock E2E"
+      "functionalVerificationStatus": "verified locally; unverified against reference",
+      "testEvidence": "17/17 focused Questions workflows include an isolated Full rehearsal with focus-safe single-flight handoffs, transition reload/catalogue resume, 1024/600/390/320 containment, section locks, final submission, Results and Full History; official instructions, breaks, handoffs and terminal behavior were not consumed or observed"
     },
     {
       "id": "INT-025",
       "page": "History",
       "component": "activity tabs and Attempts/Questions",
       "initialState": "Practice Attempts",
-      "action": "Switch activity and view tabs",
-      "expectedResult": "Matching attempt or question rows render",
+      "action": "Switch official activity routes and Attempts/Questions, then use Back, reload or a direct link",
+      "expectedResult": "The selected activity survives URL navigation; matching attempts or whole-row question review links render",
       "implementationStatus": "implemented",
-      "visualVerificationStatus": "matched for Attempts; unverified for Questions",
-      "functionalVerificationStatus": "matched",
-      "testEvidence": "History E2E"
+      "visualVerificationStatus": "partial for Attempts; unverified for Questions",
+      "functionalVerificationStatus": "partial against reference; verified locally",
+      "testEvidence": "17/17 focused Mocks/History workflows, including explicit Bootstrap failure/retry, shared invalid-score rejection and missing legacy submission-date states"
     },
     {
       "id": "INT-026",
@@ -553,7 +669,7 @@
       "expectedResult": "Empty state appears, results restore, and exact Results/Review route opens",
       "implementationStatus": "implemented",
       "visualVerificationStatus": "partial",
-      "functionalVerificationStatus": "matched",
+      "functionalVerificationStatus": "partial against reference; verified locally",
       "testEvidence": "History E2E"
     },
     {
@@ -561,21 +677,312 @@
       "page": "Responsive shell",
       "component": "fluid workspace and Practice cards",
       "initialState": "1920 by 1080 viewport",
-      "action": "Resize without refresh through 1440, 1280, 1024, 800, 768, 640, 500 and 390 widths",
-      "expectedResult": "Workspace, rail and 256 by 158 cards reflow at measured live breakpoints with no horizontal overflow",
+      "action": "Resize without refresh through the measured 1920, 1440, 1280, 1024, 768 and 600 timing viewports and the smaller Subtest widths",
+      "expectedResult": "Workspace and rail remain contained; timing cards reflow 5/4/3/2 columns with measured heights and no horizontal overflow",
       "implementationStatus": "implemented",
       "visualVerificationStatus": "matched for Practice",
       "functionalVerificationStatus": "matched",
-      "testEvidence": "dynamic nine-viewport E2E"
+      "testEvidence": "dynamic Subtest coverage plus exact six-viewport timed-grid E2E"
+    },
+    {
+      "id": "INT-028",
+      "page": "Local service boundary",
+      "component": "Vite and API authority",
+      "initialState": "Development/preview and API available on loopback",
+      "action": "Request through loopback or present external/malformed Host, comma-separated X-Forwarded-Host or Origin authority",
+      "expectedResult": "Strictly formed loopback access succeeds; user-info, suffix, path/query/fragment, malformed-port or external authority is rejected and no public/tunnel destination is configured",
+      "implementationStatus": "implemented local-only boundary",
+      "visualVerificationStatus": "not applicable",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "local exposure unit tests plus 13/13 attempt-integrity Playwright workflows"
+    },
+    {
+      "id": "INT-029",
+      "page": "Attempt API",
+      "component": "mutation and retry snapshot scoping",
+      "initialState": "Active or submitted isolated attempt",
+      "action": "Send a foreign question mutation, an invalid currentIndex, or retry after historical correctness changes",
+      "expectedResult": "Foreign/out-of-range writes are rejected without mutation; retry selection follows the persisted submitted review snapshot and duplicate IDs preserve first-seen order once",
+      "implementationStatus": "implemented",
+      "visualVerificationStatus": "not applicable",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "tests/e2e/attempt-integrity.spec.ts and tests/unit/demo-api-integrity.test.ts"
+    },
+    {
+      "id": "INT-030",
+      "page": "Private imported question provider",
+      "component": "asset immutability, import exclusions and ordered semantic bank version",
+      "initialState": "Synthetic approved bundle with digest-addressed assets",
+      "action": "Change formatting/timestamps/paths or observable order, submit incomplete visual/table records, alter semantic content, or tamper with asset bytes",
+      "expectedResult": "Non-semantic noise keeps bankVersion stable; observable question/asset order and real content rotate it; unresolved visuals/tables are excluded; captions and statement explanations persist; digest mismatches fail closed",
+      "implementationStatus": "implemented local-only boundary",
+      "visualVerificationStatus": "not applicable",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "60/60 focused importer/provider tests"
+    },
+    {
+      "id": "INT-031",
+      "page": "Attempt API",
+      "component": "lifecycle, creation contract and expiry time",
+      "initialState": "Active, submitted or expired synthetic attempt",
+      "action": "Mutate elapsed time after submit, create a mismatched activity/definition request, lazily observe expiry, or send pre/post-deadline timed-Practice mutations",
+      "expectedResult": "Submitted duration remains immutable; invalid contracts fail without an attempt; non-Practice expiry records its deadline as submittedAt; expired Practice stays active for an explicit decision, accepts an already queued pre-deadline action and rejects a post-expiry action",
+      "implementationStatus": "implemented",
+      "visualVerificationStatus": "not applicable",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "server and static-adapter integrity tests; 13/13 attempt-integrity Playwright workflows; mutationInitiatedAt remains a documented controlled-client assertion"
+    },
+    {
+      "id": "INT-032",
+      "page": "Mocks",
+      "component": "completed result selection",
+      "initialState": "Two submitted attempts for one definition",
+      "action": "Edit review metadata on the older result after the newer submission",
+      "expectedResult": "Catalogue score, submitted Bootstrap/History chronology and Review route remain bound to authoritative submittedAt",
+      "implementationStatus": "implemented",
+      "visualVerificationStatus": "not applicable",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "17/17 focused Mocks/History workflows"
+    },
+    {
+      "id": "INT-033",
+      "page": "Results and History",
+      "component": "retry eligibility and route guard",
+      "initialState": "Partial, fully correct or delayed-retry submitted result",
+      "action": "Retry a partial result, navigate away while retry is pending, or inspect fully correct History",
+      "expectedResult": "Partial work is retryable; explicit IDs are stable-deduplicated; late responses cannot hijack the new route; fully correct rows omit Retry",
+      "implementationStatus": "implemented",
+      "visualVerificationStatus": "partial",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "15/15 focused Results/Review workflows"
+    },
+    {
+      "id": "INT-034",
+      "page": "Practice",
+      "component": "semantic steps and partial batch clear",
+      "initialState": "Setup rail or multiple unfinished attempts",
+      "action": "Keyboard-activate a completed step, clear a failed batch, or navigate while stale clear is delayed",
+      "expectedResult": "Step semantics stay truthful; successes reconcile locally through refresh failure; delayed clear cannot replace the newer route and cancelled success updates History",
+      "implementationStatus": "implemented",
+      "visualVerificationStatus": "partial",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "15/15 focused Practice workflows"
+    },
+    {
+      "id": "INT-035",
+      "page": "Exam, Review, Results, Mocks and Shell",
+      "component": "accessible state and navigation",
+      "initialState": "Interactive local workflow",
+      "action": "Use DM groups/tables, failures, Review Escape controls, keyboard divider, charts/toggles or mobile menu",
+      "expectedResult": "Labels, alerts, values, chart/current state and focus restoration are exposed; Review filters, Report and notes close on Escape without changing the visual workflow",
+      "implementationStatus": "implemented",
+      "visualVerificationStatus": "partial",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "17/17 Questions, 15/15 Review, 17/17 Mocks/History, 15/15 Practice and 26/26 Sidebar workflows"
+    },
+    {
+      "id": "INT-036",
+      "page": "Practice, Mocks and History",
+      "component": "delayed mutation route guard",
+      "initialState": "Start, clear, delete, retry or stale-restart request pending",
+      "action": "Navigate to another destination before the request resolves",
+      "expectedResult": "The newer route remains; successful cancelled actions reconcile through refresh into Practice, History or the correct catalogue",
+      "implementationStatus": "implemented",
+      "visualVerificationStatus": "not applicable",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "15/15 Practice and 17/17 Mocks/History workflows"
+    },
+    {
+      "id": "INT-037",
+      "page": "Full Mock Results",
+      "component": "active-section timing and legacy migration",
+      "initialState": "Versioned Full attempt, migrated active row or legacy submitted Full result",
+      "action": "Wait in transitions, expire/migrate, or open legacy Results",
+      "expectedResult": "Only active section intervals count; transition waiting is excluded; migration ignores mutable updatedAt; unverifiable legacy Full timing is unavailable",
+      "implementationStatus": "implemented",
+      "visualVerificationStatus": "not applicable",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "13/13 attempt-integrity Playwright workflows and 10/10 demo-adapter integrity tests"
+    },
+    {
+      "id": "INT-038",
+      "page": "Shared app state",
+      "component": "refresh generation guard",
+      "initialState": "An older History snapshot is captured while a newer stale-Mock restart refresh is pending",
+      "action": "Complete the restart refresh, then release the older captured Bootstrap response",
+      "expectedResult": "The replacement Continue state remains; the stale identity is not restored and older data/error/loading state is ignored",
+      "implementationStatus": "implemented",
+      "visualVerificationStatus": "not applicable",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "tests/e2e/mocks.spec.ts#an older delayed bootstrap cannot replace newer History restart state"
+    },
+    {
+      "id": "INT-039",
+      "page": "Results",
+      "component": "desktop-to-mobile responsive containment",
+      "initialState": "Submitted Practice result at 1440 pixels",
+      "action": "Resize without refresh through 1024, 960, 900, 769, 768, 600 and 390 pixels",
+      "expectedResult": "Attempt summary and result detail remain non-overlapping; charts, performance rows and descendants remain within the page without horizontal document overflow",
+      "implementationStatus": "implemented",
+      "visualVerificationStatus": "partial",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "tests/e2e/qa.spec.ts#Results remains contained through the desktop-to-mobile width band"
+    },
+    {
+      "id": "INT-040",
+      "page": "Mocks",
+      "component": "truthful unavailable analytics",
+      "initialState": "No verified cohort analytics are available",
+      "action": "Change metric, scope or subtest",
+      "expectedResult": "Visible unavailable copy and accessible chart label follow the selection; no numeric axis or value is fabricated",
+      "implementationStatus": "implemented Phase 1 boundary",
+      "visualVerificationStatus": "partial",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "17/17 focused Mocks/History workflows"
+    },
+    {
+      "id": "INT-041",
+      "page": "Shell",
+      "component": "Home and unavailable utility controls",
+      "initialState": "Signed-in shell",
+      "action": "Open Home or inspect Help, Saved items, Notifications and Account",
+      "expectedResult": "Home opens the explicit local boundary; unavailable utilities expose disabled named controls and never silently navigate or transmit data",
+      "implementationStatus": "implemented Phase 1 boundary",
+      "visualVerificationStatus": "partial",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "26/26 focused Sidebar workflows plus integrated QBank shell test"
+    },
+    {
+      "id": "INT-042",
+      "page": "Results, History and Mocks",
+      "component": "shared score integrity",
+      "initialState": "Submitted synthetic result with aggregate, section and optional persisted-review outcomes",
+      "action": "Open a self-consistent partial result, then inject impossible outcome totals, mismatched section totals or an inconsistent review snapshot",
+      "expectedResult": "All three surfaces accept the same valid score and fail closed on the same inconsistent payloads without fabricating a zero or percentage",
+      "implementationStatus": "implemented",
+      "visualVerificationStatus": "not applicable",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "tests/unit/score-integrity.test.ts (6/6), tests/e2e/review.spec.ts (16/16) and tests/e2e/mocks.spec.ts (17/17)"
+    },
+    {
+      "id": "INT-043",
+      "page": "Exam",
+      "component": "question and Time Expired overlay responsive containment",
+      "initialState": "Active timed Practice at expiry",
+      "action": "Resize without refresh through 1920 x 1080, 1440 x 900, 1280 x 800, 1024 x 768, 768 x 800, 600 x 800 and 390 x 844",
+      "expectedResult": "Question chrome remains within the viewport; the modal and both decisions remain visible, focus-contained and free of horizontal document overflow",
+      "implementationStatus": "implemented",
+      "visualVerificationStatus": "partial",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "tests/e2e/questions.spec.ts#timed Practice expiry keeps the question visible until an explicit durable decision and #active question chrome and overlays stay usable through canonical no-refresh resizing"
+    },
+    {
+      "id": "INT-044",
+      "page": "Learn, Skill Trainers, Live Teaching, Interviews and Community",
+      "component": "semantic privacy-safe catalogue cards",
+      "initialState": "Observed catalogue or Community shell",
+      "action": "Inspect headings and attempt pointer/keyboard activation while resizing without refresh",
+      "expectedResult": "Observed structure and card headings remain semantic and responsive; unavailable cards and Community actions expose no false destination, copied private content or connected mutation",
+      "implementationStatus": "implemented Phase 1 boundary",
+      "visualVerificationStatus": "partial",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "26/26 focused Sidebar workflows, including smooth/reduced-motion shell transitions and the privacy-safe non-interactive Community shell"
+    },
+    {
+      "id": "INT-045",
+      "page": "Attempt API",
+      "component": "controlled-client pre-deadline mutation timestamp",
+      "initialState": "Timed Practice with a queued write crossing the deadline",
+      "action": "Queue an approved-client action before the deadline or forge mutationInitiatedAt from a hostile loopback client",
+      "expectedResult": "The approved client preserves a genuinely pre-deadline queued write and rejects a post-expiry action; hostile-loopback forgery remains an explicit accepted Phase 1 limitation until server-issued sequencing is chosen",
+      "implementationStatus": "implemented under controlled-client assumption",
+      "visualVerificationStatus": "not applicable",
+      "functionalVerificationStatus": "verified locally within documented threat model",
+      "testEvidence": "tests/e2e/attempt-integrity.spec.ts#expired timed Practice accepts an in-flight mutation but rejects mutations initiated after its deadline; BUG_QUEUE P1-TIME-002 remains open"
+    },
+    {
+      "id": "INT-046",
+      "page": "Results and Review",
+      "component": "retryable initial loads and fail-closed metadata",
+      "initialState": "Submitted synthetic attempt with an initial GET failure or malformed date, elapsed time or answer key",
+      "action": "Open Results/Review, retry the failed load without reloading the document, then inject invalid submission/timing/review metadata",
+      "expectedResult": "The error remains visible until explicit retry; retry recovers on the same route; invalid dates, negative or fractional elapsed seconds and malformed empty statement answer keys render unavailable rather than plausible output",
+      "implementationStatus": "implemented",
+      "visualVerificationStatus": "partial",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "16/16 focused Results/Review workflows and tests/unit/score-integrity.test.ts (6/6)"
+    },
+    {
+      "id": "INT-047",
+      "page": "Attempt API and static adapter",
+      "component": "renderer-aware answer validation",
+      "initialState": "Active synthetic single-choice, TFCT or five-statement DM question",
+      "action": "Submit an unknown/non-string option or an empty, unknown-statement or non-Yes/No DM map together with other mutations",
+      "expectedResult": "The complete mutation is rejected atomically; answer, flag, position and review metadata stay unchanged, while a valid partial DM map remains persistable",
+      "implementationStatus": "implemented",
+      "visualVerificationStatus": "not applicable",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "tests/unit/response-validation.test.ts, tests/unit/demo-api-integrity.test.ts and tests/e2e/attempt-integrity.spec.ts"
+    },
+    {
+      "id": "INT-048",
+      "page": "History Attempts and Questions",
+      "component": "malformed completion-date handling",
+      "initialState": "Submitted attempt with an invalid submittedAt/updatedAt timestamp",
+      "action": "Open either History view and apply date-range filtering",
+      "expectedResult": "History remains usable, renders Submission date unavailable and never admits the malformed record through a date-range filter",
+      "implementationStatus": "implemented",
+      "visualVerificationStatus": "not applicable",
+      "functionalVerificationStatus": "verified locally",
+      "testEvidence": "tests/e2e/mocks.spec.ts#Mocks and History reject invalid scores and malformed or mutable legacy completion dates"
     }
   ],
   "latestVerification": {
-    "browserE2E": { "passed": 10, "failed": 0 },
-    "staticPagesE2E": { "passed": 1, "failed": 0 },
-    "unitTests": { "passed": 2, "failed": 0 },
+    "date": "2026-12-29",
+    "overall": "failed_orchestration_runtime_tests_product_gates_passed_with_open_reference_and_data_blockers",
+    "fullCommand": "npm run test:regression",
     "typecheck": "passed",
     "lint": "passed",
+    "unitTests": { "files": 9, "passed": 98, "failed": 7 },
+    "orchestratorSecurityTests": {
+      "passed": 7,
+      "failed": 7,
+      "realCodexCycleAfterRepair": "integrator_gate_failed_under_host_sandbox",
+      "failureBoundary": "Nested sandbox-exec/process fingerprinting was denied; the private imported-data directory was not enumerated or bypassed."
+    },
+    "focusedImporterProviderTests": { "passed": 60, "failed": 0 },
     "productionBuild": "passed",
-    "fullCommand": "npm run test:all"
+    "browserE2E": {
+      "status": "passed",
+      "passed": 124,
+      "failed": 0,
+      "workers": 1
+    },
+    "focusedServerSuites": {
+      "practice": { "passed": 15, "failed": 0 },
+      "questions": { "passed": 17, "failed": 0 },
+      "mocksHistory": { "passed": 17, "failed": 0 },
+      "resultsReview": { "passed": 16, "failed": 0 },
+      "sidebar": { "passed": 26, "failed": 0 },
+      "attemptIntegrity": { "passed": 14, "failed": 0 },
+      "integratedQBank": { "passed": 11, "failed": 0 },
+      "independentQa": { "passed": 8, "failed": 0 }
+    },
+    "staticPagesE2E": {
+      "status": "passed",
+      "passed": 3,
+      "failed": 0
+    },
+    "visualComparison": {
+      "status": "passed_named_pairs",
+      "passed": 3,
+      "failed": 0,
+      "comparisons": {
+        "attempt-details": { "mean": 5.92, "meanThreshold": 8, "changedPercent": 10.71, "changedPercentThreshold": 13 },
+        "answer-review": { "mean": 16.32, "meanThreshold": 17, "changedPercent": 12.58, "changedPercentThreshold": 14 },
+        "practice-category": { "mean": 3.71, "meanThreshold": 5, "changedPercent": 7.93, "changedPercentThreshold": 10 }
+      },
+      "scopeLimit": "Named retained pairs only; unmatched states remain partial or unverified."
+    }
   }
 }
