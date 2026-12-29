@@ -1,0 +1,47 @@
+name: QBank integration checks
+
+on:
+  push:
+    branches: [qbank-integration]
+    paths:
+      - 'medentry-qbank/**'
+      - '.github/workflows/qbank-checks.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qbank-integration-checks
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    # The supervisor tests use macOS sandbox-exec. Keep the reference font
+    # fallbacks and browser platform consistent with local captures as well.
+    runs-on: macos-15
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: medentry-qbank
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run typecheck && npm run lint && npm run build
+        id: build
+      - name: Unit and supervisor tests
+        run: npm test
+      - name: Exercise QBank in Chrome
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: npm run test:e2e -- --reporter=github,list
+        id: browser
+      - name: Compare fresh screenshots locally on the runner
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        run: npm run visual:compare
+      - name: Test the static build in Chrome
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: npm run test:e2e:static -- --reporter=github,list
