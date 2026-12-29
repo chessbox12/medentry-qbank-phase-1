@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Bell, Bookmark, Calculator, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Eye, Flag, Maximize2, Sparkles } from 'lucide-react';
+import { Bell, Bookmark, Calculator, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Eye, Flag, Maximize2, Minimize2, Sparkles } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { CalculatorPanel } from '../components/CalculatorPanel';
@@ -20,6 +20,17 @@ const reviewAssetPaths = {
   explanation: /^\/api\/attempts\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})\/imported-assets\/explanation\/(?:vr|dm|qr)\/([^/?#]+)$/,
 };
 const reviewAssetFile = /^[a-z0-9-]+\.(?:png|jpe?g|gif|webp)$/i;
+
+const reviewPositionKey = (id: string) => `qbank:review-position:${id}`;
+
+// Store only the one-based position. Explicit History links always take precedence.
+export function lastReviewQuestion(attempt: Attempt) {
+  try {
+    const position = Number(localStorage.getItem(reviewPositionKey(attempt.id)));
+    if (Number.isSafeInteger(position) && position >= 1 && position <= (attempt.review?.length ?? 0)) return position;
+  } catch { /* Storage may be blocked in an embedded or private browser. */ }
+  return 1;
+}
 
 export function Review() {
   const { id, questionNumber } = useParams();
@@ -45,9 +56,14 @@ export function Review() {
   const previousReviewMarkKey = useRef('');
   const dragCleanup = useRef<() => void>(() => undefined);
   const filterTriggerRef = useRef<HTMLButtonElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const previousQuestionId = useRef<string | undefined>(undefined);
+  const screenRef = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [fullscreenBusy, setFullscreenBusy] = useState(false);
   const activeAttemptId = useRef(id);
   const navigateRef = useRef(navigate);
-  const requestedQuestion = Number(questionNumber || '1');
+  const requestedQuestion = questionNumber ? Number(questionNumber) : attempt ? lastReviewQuestion(attempt) : 1;
   const requestedIndex = Number.isFinite(requestedQuestion) ? Math.max(0, Math.floor(requestedQuestion) - 1) : 0;
   useLayoutEffect(() => {
     activeAttemptId.current = id;
@@ -67,6 +83,9 @@ export function Review() {
     setCalculatorOpen(false);
     setReportOpen(false);
     setMaiOpen(false);
+    setExpanded(false);
+    setFullscreenBusy(false);
+    previousQuestionId.current = undefined;
     setLeftWidth(61);
     setLocallyReviewedIds(new Set());
     failedReviewMarks.current = new Set();
@@ -95,10 +114,15 @@ export function Review() {
   const meta = question && attempt?.reviewMeta?.[question.id];
   const isReviewed = (item: ReviewQuestion) => Boolean(attempt?.reviewMeta?.[item.id]?.reviewed || locallyReviewedIds.has(item.id));
   useEffect(() => {
-    if (id && review.length && requestedIndex !== index) {
+    if (id && attempt?.id === id && review.length && questionNumber !== String(index + 1)) {
       navigate(`/review/${id}/${index + 1}`, { replace: true });
     }
-  }, [id, index, navigate, requestedIndex, review.length]);
+  }, [attempt?.id, id, index, navigate, questionNumber, review.length]);
+  useLayoutEffect(() => {
+    if (!id || attempt?.id !== id || !question) return;
+    try { localStorage.setItem(reviewPositionKey(id), String(index + 1)); }
+    catch { /* Review and direct links work even when position cannot be saved. */ }
+  }, [attempt?.id, id, index, question]);
   const filteredIndexes = review.map((item, itemIndex) => ({ item, itemIndex })).filter(({ item, itemIndex }) => {
     if (!filter || !attempt) return true;
     if (filter === 'over-time') return false;
@@ -110,6 +134,67 @@ export function Review() {
     return notReviewedSnapshot?.includes(itemIndex) ?? !isReviewed(item);
   }).map(({ itemIndex }) => itemIndex);
   const filteredPosition = filteredIndexes.indexOf(index);
+  useLayoutEffect(() => {
+    if (!question || attempt?.id !== id) return;
+    // React Router may defer the first filtered navigation. Only clear the
+    // filter after an actual route change to a question outside its snapshot.
+    if (previousQuestionId.current !== question.id) {
+      previousQuestionId.current = question.id;
+      if (filter && filteredPosition === -1) {
+        setFilter(null);
+        setNotReviewedSnapshot(null);
+      }
+      setFilterOpen(false);
+    }
+  }, [attempt?.id, filter, filteredPosition, id, question]);
+  useLayoutEffect(() => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const revealCurrent = () => {
+      const active = rail.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!active) return;
+      const item = active.getBoundingClientRect();
+      const bounds = rail.getBoundingClientRect();
+      if (item.left < bounds.left) rail.scrollLeft -= Math.ceil(bounds.left - item.left);
+      else if (item.right > bounds.right) rail.scrollLeft += Math.ceil(item.right - bounds.right);
+    };
+    revealCurrent();
+    const observer = new ResizeObserver(revealCurrent);
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, [attempt?.id, index, filteredPosition, filteredIndexes.length]);
+  useEffect(() => {
+    const sync = () => setExpanded(Boolean(screenRef.current && document.fullscreenElement === screenRef.current));
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+  useEffect(() => {
+    if (!expanded || notesOpen || calculatorOpen || filterOpen || reportOpen || maiOpen) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !document.fullscreenElement) setExpanded(false);
+    };
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [expanded, notesOpen, calculatorOpen, filterOpen, reportOpen, maiOpen]);
+  const toggleFullscreen = async () => {
+    const screen = screenRef.current;
+    if (!screen || fullscreenBusy) return;
+    setFullscreenBusy(true);
+    try {
+      if (document.fullscreenElement === screen) await document.exitFullscreen();
+      else if (expanded) setExpanded(false);
+      else if (document.fullscreenEnabled && screen.requestFullscreen) await screen.requestFullscreen();
+      else setExpanded(true);
+    } catch {
+      // Embedded browsers may refuse native fullscreen. The review can still
+      // expand to fill its own viewport without obscuring the exit control.
+      if (screenRef.current !== screen) return;
+      if (document.fullscreenElement === screen) setError('Unable to exit fullscreen. Press Escape to exit.');
+      else setExpanded(true);
+    } finally {
+      if (screenRef.current === screen) setFullscreenBusy(false);
+    }
+  };
   const filterCounts = {
     'over-time': 0,
     incorrect: review.filter((item) => reviewState(item, attempt?.responses[item.id]) === 'incorrect').length,
@@ -261,14 +346,14 @@ export function Review() {
   if (!question) return <div className="center-message">{error || 'Answer review is unavailable for this attempt.'}</div>;
   const reviewName = attempt.activityType === 'practice' ? `MedEntry QBank (${attempt.label})` : attempt.label;
   const reviewTitle = `${reviewName} - ${review.length} Questions`;
-  return <div className={`review-screen ${ucat ? 'review-ucat' : ''}`}>
+  return <div ref={screenRef} className={`review-screen ${ucat ? 'review-ucat' : ''} ${expanded ? 'review-expanded' : ''}`}>
     <header className="review-topbar"><div className="review-session-mark" data-review-session-mark role="img" aria-label="Review session status"><span aria-hidden="true"><Clock3 size={16} /><i /></span><ChevronRight className="review-session-chevron" size={12} aria-hidden="true" /></div><div className="review-top-actions"><button disabled aria-label="Help unavailable in review"><CircleHelp size={17} /></button><button disabled aria-label="Saved items unavailable in review"><Bookmark size={17} /></button><button disabled aria-label="Notifications unavailable in review"><Bell size={17} className="red-icon" /></button><button disabled className="review-account-control" aria-label="Account menu unavailable in review"><span><b>Evaluation User</b><small>Student</small></span><ChevronRight size={13} /></button></div></header>
     <aside className="review-icon-rail" aria-label="Compact navigation"><Link aria-label="Home" to="/"><ShellHomeIcon /></Link><Link aria-label="Calendar" to="/ucat/calendar"><ShellCalendarIcon /></Link><Link aria-label="Chat with Mai" to="/ucat/chatbot"><ShellChatIcon /></Link><Link aria-label="Live Teaching" to="/teaching/classes/bookings"><ShellLiveTeachingIcon /></Link><Link aria-label="Learn" to="/ucat/learn"><ShellLearnIcon /></Link><Link aria-label="QBank" to="/ucat/qbank/practice/subtest"><ShellQBankIcon className="active" /></Link><Link aria-label="Analytics" to="/ucat/analytics/performance"><ShellAnalyticsIcon /></Link><Link aria-label="Skill Trainers" to="/ucat/skill-trainers"><ShellSkillTrainersIcon /></Link><Link aria-label="Interviews" to="/interviews"><ShellInterviewsIcon /></Link><button disabled aria-label="University admissions unavailable in review"><ShellUniversityIcon /></button><Link aria-label="Community" to="/community"><ShellCommunityIcon /></Link></aside>
     {error && <div className="save-error" role="alert">{error}</div>}
     <main className="review-main"><div className="review-heading"><div><div className="breadcrumb"><Link to="/ucat/qbank/history">History</Link> / <Link aria-label="Back to results" to={`/results/${attempt.id}`}>{attempt.activityType === 'practice' ? 'Practice Review' : 'Mock Review'}</Link> / <span>{reviewTitle}</span></div><Link className="review-mobile-back" aria-label="Back to results" to={`/results/${attempt.id}`}><ChevronLeft size={14} />{reviewTitle}</Link><h1>{reviewTitle}</h1></div><div className="review-controls"><label className="toggle-control"><input type="checkbox" role="switch" aria-label="UCAT View" checked={ucat} onChange={(event) => setUcat(event.target.checked)} /><i />UCAT View</label><button aria-pressed={hideAnswers} onClick={() => setHideAnswers((value) => !value)}><Eye size={16} />{hideAnswers ? 'Show Answers' : 'Hide Answers'}</button><button ref={filterTriggerRef} aria-haspopup="listbox" aria-expanded={filterOpen} aria-controls="review-result-filter" className={filter ? 'active' : ''} onClick={() => setFilterOpen((value) => !value)} onKeyDown={(event) => { if (event.key === 'Escape' && filterOpen) { event.preventDefault(); setFilterOpen(false); } }}>Filters ({filter ? 1 : 0})<ChevronDown size={13} /></button></div>{filterOpen && <div id="review-result-filter" className="review-filter-popover" role="listbox" aria-label="Filters" onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); setFilterOpen(false); window.requestAnimationFrame(() => filterTriggerRef.current?.focus()); } }}><strong>Filters</strong>{([['over-time', 'Over-Time'], ['incorrect', 'Incorrect'], ['flagged', 'Flagged'], ['not-reviewed', 'Not yet reviewed']] as const).map(([value, label]) => { const count = filterCounts[value]; return <button role="option" aria-selected={filter === value} key={value} disabled={count === 0} className={filter === value ? 'selected' : ''} onClick={() => applyFilter(value)}><span>{label}</span>{value !== 'over-time' && <small>{count}</small>}</button>; })}<button className="review-filter-clear" disabled={!filter} onClick={() => { setFilter(null); setNotReviewedSnapshot(null); setFilterOpen(false); window.requestAnimationFrame(() => filterTriggerRef.current?.focus()); }}>Clear filters</button></div>}</div>
-      <div className="review-questionbar"><div><strong>Question {index + 1}</strong><button aria-label="Bookmark question" aria-pressed={Boolean(meta?.bookmarked)} className={meta?.bookmarked ? 'active' : ''} onClick={() => { void toggleBookmark(); }}><Bookmark size={17} /></button><button onClick={() => setCalculatorOpen(true)} aria-label="Open calculator"><Calculator size={17} /></button></div><div><button aria-expanded={notesOpen} aria-controls="review-notes-panel" onClick={() => setNotesOpen((value) => !value)}>My Notes</button><span /> <button className="report-button" onClick={() => setReportOpen(true)}>Report</button><span /><button disabled aria-label="Fullscreen unavailable in Phase 1"><Maximize2 size={16} /></button></div></div>
-      <div className="review-content"><section className="review-stimulus" style={{ width: `${leftWidth}%` }}>{question.stimulus ? question.stimulus.split('\n').map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>) : !question.table ? <div className="review-prompt-only"><Flag size={24} /><p>{question.category}</p></div> : null}{question.table && <ReviewTable question={question} />}<ReviewAssets attemptId={attempt.id} question={question} role="question" /></section><button className="review-divider" role="separator" aria-orientation="vertical" aria-valuemin={32} aria-valuemax={68} aria-valuenow={leftWidth} onPointerDown={drag} onKeyDown={resizeWithKeyboard} aria-label="Resize review columns"><span aria-hidden="true">Ⅱ</span></button><section className="review-answer" style={{ width: `${100 - leftWidth}%` }}><h2>{question.prompt}</h2><AnswerReview question={question} response={response} hideAnswers={hideAnswers} />{!hideAnswers && <ReviewExplanation attemptId={attempt.id} question={question} response={response} onAskMai={() => setMaiOpen(true)} />}<div className="review-metadata"><h3>Timing</h3><div><span>My Timing<strong>Unavailable</strong></span><span>Fixture Average<strong>Unavailable</strong></span></div><h3>Why do you think you made a mistake?</h3><select value={meta?.mistakeReason ?? ''} onChange={(event) => saveMeta({ mistakeReason: event.target.value })}><option value="">Select</option><option>Misread the question</option><option>Knowledge gap</option><option>Ran out of time</option><option>Calculation error</option></select></div></section></div>
-      <footer className="review-pagination" aria-label="Review question navigation"><button disabled={filteredPosition <= 0} onClick={() => go(filteredIndexes[filteredPosition - 1])}><ChevronLeft size={15} /> PREV</button><div>{filteredIndexes.map((value) => <button aria-current={value === index ? 'page' : undefined} key={value} className={value === index ? 'selected' : ''} onClick={() => go(value)}>{value + 1}</button>)}</div><button disabled={filteredPosition < 0 || filteredPosition === filteredIndexes.length - 1} onClick={() => go(filteredIndexes[filteredPosition + 1])}>NEXT <ChevronRight size={15} /></button></footer>
+      <div className="review-questionbar"><div><strong>Question {index + 1}</strong><button aria-label="Bookmark question" aria-pressed={Boolean(meta?.bookmarked)} className={meta?.bookmarked ? 'active' : ''} onClick={() => { void toggleBookmark(); }}><Bookmark size={17} /></button><button onClick={() => setCalculatorOpen(true)} aria-label="Open calculator"><Calculator size={17} /></button></div><div><button aria-expanded={notesOpen} aria-controls="review-notes-panel" onClick={() => setNotesOpen((value) => !value)}>My Notes</button><span /> <button className="report-button" onClick={() => setReportOpen(true)}>Report</button><span /><button aria-label={expanded ? 'Exit fullscreen' : 'Enter fullscreen'} aria-pressed={expanded} aria-busy={fullscreenBusy} onClick={() => { void toggleFullscreen(); }}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button></div></div>
+      <div className="review-content" key={question.id}><section className="review-stimulus" style={{ width: `${leftWidth}%` }}>{question.stimulus ? question.stimulus.split('\n').map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>) : !question.table ? <div className="review-prompt-only"><Flag size={24} /><p>{question.category}</p></div> : null}{question.table && <ReviewTable question={question} />}<ReviewAssets attemptId={attempt.id} question={question} role="question" /></section><button className="review-divider" role="separator" aria-orientation="vertical" aria-valuemin={32} aria-valuemax={68} aria-valuenow={leftWidth} onPointerDown={drag} onKeyDown={resizeWithKeyboard} aria-label="Resize review columns"><span aria-hidden="true">Ⅱ</span></button><section className="review-answer" style={{ width: `${100 - leftWidth}%` }}><h2>{question.prompt}</h2><AnswerReview question={question} response={response} hideAnswers={hideAnswers} />{!hideAnswers && <ReviewExplanation attemptId={attempt.id} question={question} response={response} onAskMai={() => setMaiOpen(true)} />}<div className="review-metadata"><h3>Timing</h3><div><span>My Timing<strong>Unavailable</strong></span><span>Fixture Average<strong>Unavailable</strong></span></div><h3>Why do you think you made a mistake?</h3><select value={meta?.mistakeReason ?? ''} onChange={(event) => saveMeta({ mistakeReason: event.target.value })}><option value="">Select</option><option>Misread the question</option><option>Knowledge gap</option><option>Ran out of time</option><option>Calculation error</option></select></div></section></div>
+      <footer className="review-pagination" aria-label="Review question navigation"><button disabled={filteredPosition <= 0} onClick={() => go(filteredIndexes[filteredPosition - 1])}><ChevronLeft size={15} /> PREV</button><div ref={railRef}>{filteredIndexes.map((value) => <button aria-current={value === index ? 'page' : undefined} key={value} className={value === index ? 'selected' : ''} onClick={() => go(value)}>{value + 1}</button>)}</div><button disabled={filteredPosition < 0 || filteredPosition === filteredIndexes.length - 1} onClick={() => go(filteredIndexes[filteredPosition + 1])}>NEXT <ChevronRight size={15} /></button></footer>
     </main>
     {notesOpen && <NotesPanel key={question.id} initial={meta?.note ?? ''} onClose={() => setNotesOpen(false)} onSave={(note) => saveMeta({ note })} />}
     {calculatorOpen && <CalculatorPanel onClose={() => setCalculatorOpen(false)} />}

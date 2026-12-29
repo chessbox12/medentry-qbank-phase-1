@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { questionById } from '../../server/fixtures.js';
+import { historySearch, historySummary, sectionForHistory } from '../../server/history.js';
 import type { Attempt, Bootstrap, ResponseValue, Section } from '../../src/types.js';
 
 const storageKey = 'medentry-qbank-phase1-attempts';
@@ -60,6 +61,29 @@ describe('static demo attempt integrity', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('preserves verified section and category URLs and rejects unrecognised subtests', () => {
+    expect(historySearch('VR', 'T/F/CT', 'active')).toBe('subtest=1&category=1&attemptState=inprogress');
+    expect(historySearch('DM', 'Venn Diagrams', 'submitted')).toBe('subtest=2&category=8&attemptState=complete');
+    expect(historySearch('QR', 'Percentages', 'all')).toBe('subtest=3&category=22');
+    expect(historySearch('SJT', 'Importance', 'all')).toBe('subtest=5&category=13');
+    expect(sectionForHistory('4')).toBe('');
+    expect(sectionForHistory('5')).toBe('SJT');
+    expect(historySearch('', 'T/F/CT', 'all')).toBe('');
+  });
+
+  it('uses only category labels from the right bank or saved review for History', async () => {
+    const active = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' });
+    expect(historySummary(active, 'later-bank').historyCategories).toEqual([]);
+    const summary = (await demoApi.bootstrap()).attempts[0];
+    expect(summary.historyCategories?.sort()).toEqual(['Reading Comprehension', 'T/F/CT']);
+    expect(summary).not.toHaveProperty('questions');
+    const submitted = await demoApi.submit(active.id);
+    const saved = historySummary({ ...submitted, questions: [] }, 'later-bank');
+    expect(saved.historyCategories).toEqual(summary.historyCategories);
+    expect(saved).not.toHaveProperty('review');
+    expect(saved).not.toHaveProperty('questions');
   });
 
   it('rejects foreign question mutations and out-of-range active indices without persisting them', async () => {

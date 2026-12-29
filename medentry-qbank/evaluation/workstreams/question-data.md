@@ -1,29 +1,29 @@
 # Question-data workstream
 
-Updated: 27 Dec 2026
+Updated 29 Dec 2026
 
 ## Read-only source inventory
 
 The authorised external VR, DM and QR exports were inspected without modifying source files. Only schema, counts and validation metadata are recorded here; no question text, answer, explanation, image or source identifier is tracked.
 
-- VR is a passage-oriented object with nested raw question captures. The import/provider architecture now preserves complete passage groups, TFCT contracts, exact reachable counts and ordered whole-passage unit totals, but the current real export has no explicit format, correct answer, captured explanation, issue list or human-validation field, so none of its records are eligible for approval or import.
+- The VR export contains 5,072 nested captures with both a verified answer and a captured explanation. The adapter accepts only a four-question passage whose option boundaries are explicit, whose answer text and labels agree across review fields and whose review flags contain no unresolved issues. Two passages met every structural check. Human review remains outstanding.
 - DM and QR are deduplicated question arrays. They expose format, prompt/stimulus, choice or five-statement answers, captured-explanation status, outstanding `check` issues, tables/visual metadata, and source-capture image references.
 - None of the three exports contains an explicit human-validation flag. An empty automated issue list is treated only as structural eligibility, never as approval to import.
 - The exports were actively growing during inspection, so the following counts are a point-in-time snapshot rather than permanent totals.
 
 | Section | Records audited | Structurally eligible | Excluded | Explicitly validated/imported |
 | --- | ---: | ---: | ---: | ---: |
-| VR | 13,674 | 0 | 13,674 | 0 |
-| DM | 4,905 | 3,417 | 1,488 | 0 |
-| QR | 2,254 | 2,157 | 97 | 0 |
+| VR | 14,466 | 8 | 14,458 | 0 |
+| DM | 5,307 | 3,728 | 1,579 | 0 |
+| QR | 6,579 | 5,822 | 757 | 0 |
 
-DM exclusions include incomplete/ambiguous explanations, outstanding source checks, incomplete five-statement answers, unsupported formats, missing prompts and answers that cannot be mapped to an option. QR exclusions are primarily incomplete explanations or outstanding checks. All structurally eligible DM/QR records have source captures and therefore also require an explicit media review.
+DM exclusions include incomplete explanations, outstanding source checks, incomplete five-statement answers, malformed choices and unsupported formats. QR exclusions include incomplete tables, missing explanations and outstanding checks. All structurally eligible DM and QR records have source captures and require explicit media review.
 
 ## Implemented private import boundary
 
 - A candidate-audit command accepts array, keyed-object and nested-passage roots.
 - Import requires a separate validation manifest entry with `validated: true` and an exact digest of the substantive source fields. Source changes invalidate prior approval.
-- Single-choice answers are normalised to option IDs only when a letter or exact option text maps unambiguously. Five-statement records require exactly five `Yes`/`No` answers.
+- Single-choice answers use the exact option ID first, followed by a unique text match. Blank, malformed and duplicate choices are excluded. Five-statement records require exactly five entries with `Yes` or `No` answers.
 - Validation manifest schema 2 contains an `assetReviews` entry for every source image. Candidate entries bind the source path and SHA-256 content digest, begin with both record-level and per-asset media review disabled, and default to the non-rendered `source-capture` role.
 - Imported assets require both record-level `mediaReviewed: true` and a digest-bound per-asset `mediaReviewed: true`. The per-asset source path and reviewed file-content digest must still match, and only the explicit roles `question`, `explanation` and `source-capture` are accepted. An omitted role remains `source-capture`; source view/visual metadata is never used to infer a render role.
 - Reviewed assets must resolve by real path to regular files inside the authorised asset root and are copied only beneath ignored `data/imported/assets/<section>/` directories.
@@ -32,16 +32,16 @@ DM exclusions include incomplete/ambiguous explanations, outstanding source chec
 - Asset references emitted into a private bundle preserve their relative subdirectory, for example `assets/dm/<hashed-file>`. They are private data references, not browser-public URLs.
 - Candidate manifests were generated locally for all three sections under the previous media contract. They mark every candidate unvalidated and contain no approval, but lack reviewed content digests and must be regenerated with the current schema-2 audit command before a human review begins. No proprietary question was imported.
 - Import converts an approved schema-2 review manifest into a schema-3 private bundle. Schema 3 seals the complete canonical bundle with `provenance.bundleContentDigest`; it does not change the candidate manifest's manual-review schema.
-- Complete imported VR groups are selected passage-atomically. Duplicate section IDs, overlapping/malformed groups and incomplete category slices fail closed; Bootstrap exposes only reachable exact counts and deterministic ordered cumulative unit totals. The exact selector matches a brute-force oracle over all 1,365 small synthetic group-size combinations. This is synthetic architectural verification only and does not make the current real VR export eligible.
+- VR imports are checked one whole passage at a time. A missing approval, malformed member or duplicate reference prevents the entire passage from being imported. No sibling assets are copied until the whole group passes. Selection retains exact group counts and ordering.
 
 ## Current verification and operator handoff
 
-- The canonical settled gate passes 99/99 unit tests across eight files; the focused importer/provider slice passes 60/60. These tests generate temporary, non-proprietary records and assets and do not read, copy or modify any existing question database.
+- The focused importer/provider slice passes 67/67. These tests generate temporary, non-proprietary records and assets and do not access existing question databases. The separate source audit computed counts in memory without writing any output.
 - TypeScript, focused ESLint, canonical seal/tamper checks, path-containment checks and production/GitHub Pages guard checks pass.
 - The local provider requires a schema-3 bundle plus the separately configured `MEDENTRY_TRUSTED_BUNDLE_DIGESTS` value. The validation-manifest digest sealed into the bundle is provenance only and is not accepted as runtime trust.
 - All generated manifests, bundles and reviewed media remain under ignored `data/imported/`. Production/static builds continue to use committed synthetic fixtures and refuse configured private bundles before file resolution.
-- Before any real import, regenerate schema-2 candidate manifests, then have a human reviewer approve individual digest-bound DM/QR entries, the record-level media gate and each asset review. Run the importer, record its printed schema-3 `bundleContentDigest`, and configure that exact value out of band. VR remains blocked until answers, explanations and explicit validation metadata are supplied.
-- Zero real records are approved or imported. The settled integration gate additionally passes 122/122 server-browser, 3/3 built static-preview and 3/3 named visual workflows; no official mock attempt was started or consumed, and no commit, push or deployment was performed in this cycle.
+- Before any real import, regenerate schema-2 candidate manifests, then have a human reviewer approve the selected digest-bound records, including every member of a selected VR passage and all associated media. Run the importer and configure its printed schema-3 `bundleContentDigest` out of band.
+- Zero real records are approved or imported. The project-level integration results are in `TEST_RESULTS.md`.
 
 ## Historical independent provider/import boundary audit — 27 Dec 2026
 

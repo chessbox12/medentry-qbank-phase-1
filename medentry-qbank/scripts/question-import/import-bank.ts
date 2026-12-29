@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ImportBundle, ImportedAsset, ImportedAssetRole, ImportedQuestion, ImportSection, SourceRecord, ValidationEntry, ValidationManifest } from './contract.js';
-import { assertOutputWithin, auditSource, hasExplanationVisual, hasQuestionVisual, questionTable, recordsFromRoot, resolveSourceAsset, sourceImages } from './validate.js';
+import { assertOutputWithin, auditSource, choiceEntries, hasExplanationVisual, hasQuestionVisual, questionTable, recordsFromRoot, resolveSourceAsset, sourceImages } from './validate.js';
 
 function object(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -31,16 +31,6 @@ function bundleContentDigest(bundle: ImportBundle): string {
 
 function contentDigest(value: Uint8Array): string {
   return createHash('sha256').update(value).digest('hex');
-}
-
-function choiceEntries(record: SourceRecord): Array<[string, string]> {
-  if (Array.isArray(record.choices)) {
-    return record.choices.flatMap((value, index) => text(value) ? [[String.fromCharCode(65 + index), text(value)] as [string, string]] : []);
-  }
-  if (object(record.choices)) {
-    return Object.entries(record.choices).flatMap(([key, value]) => text(value) ? [[key.toUpperCase(), text(value)] as [string, string]] : []).sort(([left], [right]) => left.localeCompare(right));
-  }
-  return [];
 }
 
 type ReviewedAsset = { role: ImportedAssetRole; contentDigest: string; source: string; bytes: Buffer };
@@ -176,25 +166,56 @@ export function importSource(root: unknown, section: ImportSection, manifest: Va
   };
 
   const importedRefs = new Set<string>();
-  records.forEach((record, index) => {
+  function prepare(index: number): { reasons: string[] } | { approved: Map<string, ReviewedAsset> } {
+    const record = records[index];
     const audit = audits[index];
-    if (!audit.eligible) return exclude(audit.sourceRef, audit.sourceDigest, audit.reasons);
+    if (!audit.eligible) return { reasons: audit.reasons };
     const validation = manifest.entries[audit.sourceRef];
-    if (!validation || validation.validated !== true) return exclude(audit.sourceRef, audit.sourceDigest, ['not-explicitly-validated']);
-    if (validation.sourceDigest !== audit.sourceDigest) return exclude(audit.sourceRef, audit.sourceDigest, ['validation-digest-mismatch']);
-    if (audit.hasQuestionMedia && !validation.mediaReviewed) return exclude(audit.sourceRef, audit.sourceDigest, ['question-media-not-validated']);
+    if (!validation || validation.validated !== true) return { reasons: ['not-explicitly-validated'] };
+    if (validation.sourceDigest !== audit.sourceDigest) return { reasons: ['validation-digest-mismatch'] };
+    if (audit.hasQuestionMedia && validation.mediaReviewed !== true) return { reasons: ['question-media-not-validated'] };
     const assetReview = reviewedAssets(record, validation, assetsRoot);
-    if (assetReview.reasons.length) return exclude(audit.sourceRef, audit.sourceDigest, assetReview.reasons);
+    if (assetReview.reasons.length) return { reasons: assetReview.reasons };
     if (hasQuestionVisual(record) && ![...assetReview.approved.values()].some((asset) => asset.role === 'question')) {
-      return exclude(audit.sourceRef, audit.sourceDigest, ['question-visual-missing-render-asset']);
+      return { reasons: ['question-visual-missing-render-asset'] };
     }
     if (hasExplanationVisual(record) && ![...assetReview.approved.values()].some((asset) => asset.role === 'explanation')) {
-      return exclude(audit.sourceRef, audit.sourceDigest, ['explanation-visual-missing-render-asset']);
+      return { reasons: ['explanation-visual-missing-render-asset'] };
     }
-    if (importedRefs.has(audit.sourceRef)) return exclude(audit.sourceRef, audit.sourceDigest, ['duplicate-source-ref']);
-    const assets = copyAssets(record, audit.sourceRef, assetReview.approved, safeAssetsOutput, assetReferenceRoot);
-    questions.push(toQuestion(record, section, audit.sourceRef, audit.sourceDigest, assets));
-    importedRefs.add(audit.sourceRef);
+    if (importedRefs.has(audit.sourceRef)) return { reasons: ['duplicate-source-ref'] };
+    return { approved: assetReview.approved };
+  }
+
+  // Resolve every approval in a passage before copying any of its assets.
+  // Keep only one group's approved media in memory, and preserve source order
+  // even if records from different passages were interleaved in the export.
+  const groups = new Map<string, number[]>();
+  records.forEach((record, index) => {
+    const key = section === 'VR' ? text(record.group_id) : String(index);
+    const group = groups.get(key) ?? [];
+    group.push(index);
+    groups.set(key, group);
+  });
+  const outcomes: Array<ImportedQuestion | string[]> = [];
+  for (const group of groups.values()) {
+    const prepared = group.map(prepare);
+    const incomplete = prepared.some((entry) => 'reasons' in entry);
+    prepared.forEach((entry, offset) => {
+      const index = group[offset];
+      if ('reasons' in entry || incomplete) {
+        outcomes[index] = 'reasons' in entry ? entry.reasons : ['incomplete-vr-passage'];
+        return;
+      }
+      const record = records[index];
+      const audit = audits[index];
+      const assets = copyAssets(record, audit.sourceRef, entry.approved, safeAssetsOutput, assetReferenceRoot);
+      outcomes[index] = toQuestion(record, section, audit.sourceRef, audit.sourceDigest, assets);
+      importedRefs.add(audit.sourceRef);
+    });
+  }
+  outcomes.forEach((outcome, index) => {
+    if (Array.isArray(outcome)) exclude(audits[index].sourceRef, audits[index].sourceDigest, outcome);
+    else questions.push(outcome);
   });
 
   const bundle: ImportBundle = {

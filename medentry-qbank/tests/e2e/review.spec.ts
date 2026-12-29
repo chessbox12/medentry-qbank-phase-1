@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import type { Attempt } from '../../src/types.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -101,6 +102,127 @@ test('Results matches retained geometry without inventing timing or cohort analy
   await expect(page.getByRole('button', { name: 'GROUP BY UNIT' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('heading', { name: 'Performance by unit' })).toBeVisible();
   await expect(page.getByText(/Verbal Reasoning · Reading Comprehension/).first()).toBeVisible();
+  const units = page.locator('.unit-breakdown > div');
+  await expect(units).toHaveCount(2);
+  await expect(units.locator('strong')).toHaveText(['1 / 4', '0 / 4']);
+  await expect(units.locator('small')).toHaveText(Array(2).fill('Verbal Reasoning · Reading Comprehension / T/F/CT'));
+});
+
+test('Review respects Back outside a filtered rail and resumes each attempt at its own last visit', async ({ page, request }) => {
+  const attemptId = await submittedPractice(request);
+  const otherId = await submittedPractice(request);
+  await page.goto(`/review/${attemptId}/4`);
+  await page.getByRole('button', { name: 'Filters (0)' }).click();
+  await page.getByRole('option', { name: /Incorrect/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/review/${attemptId}/2$`));
+  await expect(page.locator('.review-pagination > div button')).toHaveCount(1);
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/review/${attemptId}/4$`));
+  await expect(page.getByRole('button', { name: 'Filters (0)' })).toBeVisible();
+  await expect(page.locator('.review-pagination [aria-current="page"]')).toHaveText('4');
+  await expect(page.getByRole('button', { name: 'PREV' })).toBeEnabled();
+  await page.getByRole('button', { name: 'NEXT' }).click();
+  await expect(page.locator('.review-pagination [aria-current="page"]')).toHaveText('5');
+  await page.getByRole('link', { name: 'Back to results' }).click();
+  const review = page.getByRole('link', { name: 'REVIEW QUESTIONS' });
+  await expect(review).toHaveAttribute('href', `/review/${attemptId}/5`);
+  await page.reload();
+  await review.click();
+  await expect(page.locator('.review-pagination [aria-current="page"]')).toHaveText('5');
+  await page.goto(`/results/${otherId}`);
+  await expect(review).toHaveAttribute('href', `/review/${otherId}/1`);
+  await page.goto(`/review/${attemptId}/3`);
+  await expect(page.locator('.review-pagination [aria-current="page"]')).toHaveText('3');
+  await page.goto(`/review/${attemptId}`);
+  await expect(page).toHaveURL(new RegExp(`/review/${attemptId}/3$`));
+  await page.evaluate((id) => localStorage.setItem(`qbank:review-position:${id}`, '9000'), attemptId);
+  await page.goto(`/results/${attemptId}`);
+  await expect(review).toHaveAttribute('href', `/review/${attemptId}/1`);
+});
+
+test('Review enters fullscreen, keeps the current question and recovers when native fullscreen is unavailable', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  await page.goto(`/review/${id}/3`);
+  const enter = page.getByRole('button', { name: 'Enter fullscreen' });
+  const exit = page.getByRole('button', { name: 'Exit fullscreen' });
+  const main = page.locator('.review-main');
+  await enter.click();
+  await expect(exit).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.review-topbar')).toBeHidden();
+  await expect.poll(() => main.evaluate((node) => node.clientHeight === window.innerHeight)).toBe(true);
+  await page.getByRole('button', { name: 'NEXT' }).click();
+  await expect(page.locator('.review-pagination [aria-current="page"]')).toHaveText('4');
+  await exit.click();
+  await expect(enter).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.review-topbar')).toBeVisible();
+  await enter.click();
+  await expect(exit).toBeVisible();
+  if (await page.evaluate(() => Boolean(document.fullscreenElement))) {
+    await page.evaluate(() => document.exitFullscreen());
+  } else {
+    await page.keyboard.press('Escape');
+  }
+  await expect(enter).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => Object.defineProperty(document, 'fullscreenEnabled', { value: false, configurable: true }));
+  await enter.click();
+  await expect(exit).toBeVisible();
+  await expect(page.locator('.review-topbar')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(enter).toBeVisible();
+  await expect(page.locator('.review-pagination [aria-current="page"]')).toHaveText('4');
+});
+
+test('44-question Results and Review keep the last outcome accessible and reset scroll on question changes', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  const record = await request.get(`http://127.0.0.1:4173/api/attempts/${id}`);
+  const attempt = await record.json() as Attempt;
+  const review = Array.from({ length: 44 }, (_, index) => ({
+    ...attempt.review![index % 8],
+    id: `synthetic-vr-${index + 1}`,
+    groupId: `unit-${Math.floor(index / 4)}`,
+    stimulus: 'Synthetic extended passage for scroll containment.\n'.repeat(60),
+    explanation: 'Synthetic explanation for scroll containment. '.repeat(120),
+  }));
+  const expanded: Attempt = {
+    ...attempt, review, responses: {}, questionIds: { ...attempt.questionIds, VR: review.map((item) => item.id) },
+    reviewMeta: Object.fromEntries(review.map((item) => [item.id, { reviewed: true }])),
+    score: { earned: 0, possible: 44, unanswered: 44, correct: 0, partial: 0, incorrect: 0, bySection: { VR: { earned: 0, possible: 44 } } },
+  };
+  await page.route(`**/api/attempts/${id}`, (route) => route.fulfill({ json: expanded }));
+  await page.goto(`/results/${id}`);
+  const chart = page.getByRole('img', { name: 'Per-question outcomes' });
+  await expect(chart.locator('small')).toHaveCount(44);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await chart.scrollIntoViewIfNeeded();
+    await chart.press('End');
+    await expect(chart.locator('small').last()).toBeInViewport({ ratio: 0.95 });
+    await chart.press('Home');
+    await expect(chart.locator('small').first()).toBeInViewport({ ratio: 0.95 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  }
+  await page.getByRole('button', { name: 'GROUP BY UNIT' }).click();
+  await expect(page.locator('.unit-breakdown > div')).toHaveCount(11);
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto(`/review/${id}/43`);
+  const current = page.locator('.review-pagination [aria-current="page"]');
+  await expect(current).toHaveText('43');
+  const scrollPositions = () => page.locator('.review-content, .review-stimulus, .review-answer').evaluateAll((items) => items.map((item) => item.scrollTop));
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(current).toBeInViewport({ ratio: 0.95 });
+    await page.locator('.review-content, .review-stimulus, .review-answer').evaluateAll((items) => items.forEach((item) => { item.scrollTop = 270; }));
+    const positions = await scrollPositions();
+    if (width === 1440) {
+      expect(positions[1]).toBeGreaterThan(0);
+      expect(positions[2]).toBeGreaterThan(0);
+    } else expect(positions[0]).toBeGreaterThan(0);
+    await page.getByRole('button', { name: width === 1440 ? 'NEXT' : 'PREV' }).click();
+    await expect(current).toHaveText(width === 1440 ? '44' : '43');
+    await expect(current).toBeInViewport({ ratio: 0.95 });
+    expect(await scrollPositions()).toEqual([0, 0, 0]);
+  }
 });
 
 test('Results fails closed for hostile or internally impossible score payloads', async ({ page, request }) => {

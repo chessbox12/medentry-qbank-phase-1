@@ -1,6 +1,7 @@
 import { BANK_VERSION, definitions, publicQuestion, questionById, questionIds, responseScore } from '../server/fixtures';
 import type { Attempt, Bootstrap, ResponseValue, Section } from './types';
 import { assertValidQuestionResponse } from '../server/response-validation';
+import { historySummary } from '../server/history';
 
 const sections: Section[] = ['VR', 'DM', 'QR', 'SJT'];
 const sectionNames: Record<Section, string> = {
@@ -216,13 +217,6 @@ function attemptCount(activityType: Attempt['activityType'], section: Section | 
   return readAttempts().filter((attempt) => attempt.activityType === activityType && attempt.section === section).length + 1;
 }
 
-function historyAttempt(attempt: Attempt): Bootstrap['attempts'][number] {
-  const history: Partial<Attempt> = { ...attempt };
-  delete history.questions;
-  delete history.review;
-  return history as Bootstrap['attempts'][number];
-}
-
 function createAttempt(input: StartInput) {
   assertValidStartInput(input);
   if (input.activityType !== 'practice' && input.definitionId) {
@@ -348,7 +342,7 @@ function bootstrap(): Bootstrap {
     categories: Object.fromEntries(sections.map((section) => [section, [...new Set(questionIds(section).map((id) => questionById(id)?.category).filter((value): value is string => Boolean(value)))] ])) as Record<Section, string[]>,
     categoryCounts: Object.fromEntries(sections.map((section) => [section, categoryCounts(section)])) as Record<Section, Record<string, number>>,
     definitions,
-    attempts: attempts.map(historyAttempt),
+    attempts: attempts.map(attempt => historySummary(attempt, BANK_VERSION)),
   };
 }
 

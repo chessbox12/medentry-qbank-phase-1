@@ -41,6 +41,97 @@ test('Practice changes from the desktop shell to the mobile shell at the observe
   }
 });
 
+test('Practice preserves non-default timing choices and validates the actual start after resizing', async ({ page, request }) => {
+  const api = 'http://127.0.0.1:4173/api';
+  expect((await request.post(`${api}/test/reset`)).ok()).toBeTruthy();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: /Verbal Reasoning/ }).click();
+  await page.getByRole('button', { name: 'All Verbal Reasoning Question Types' }).click();
+  const timed = page.getByRole('tab', { name: 'TIMED', exact: true });
+  const untimed = page.getByRole('tab', { name: 'UNTIMED', exact: true });
+  const eight = page.getByRole('button', { name: '4 mins, 0 seconds — 8 Questions', exact: true });
+  const units = page.getByRole('spinbutton', { name: 'Number of units' });
+  const start = page.getByRole('button', { name: 'START PRACTICE' });
+  await eight.click();
+  for (const width of [1024, 769, 768, 390, 1440]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect(timed).toHaveAttribute('aria-selected', 'true');
+    await expect(eight).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('tabpanel').getByRole('button', { pressed: true })).toHaveCount(1);
+    await expect(start).toBeEnabled();
+    await expectNoHorizontalOverflow(page);
+  }
+
+  await timed.press('End');
+  await expect(untimed).toBeFocused();
+  await units.fill('0');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(units).toHaveValue('0');
+  await expect(units).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('status')).toHaveText('Number of units must be at least 1.');
+  await expect(start).toBeDisabled();
+  await units.fill('2');
+  for (const viewport of [
+    { width: 844, height: 390 }, { width: 1024, height: 768 },
+    { width: 1920, height: 1080 }, { width: 768, height: 900 }, { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await expect(untimed).toHaveAttribute('aria-selected', 'true');
+    await expect(units).toHaveValue('2');
+    await expect(units).toHaveAttribute('aria-invalid', 'false');
+    await expect(page.getByText('8 Questions', { exact: true })).toBeVisible();
+    await expect(start).toBeEnabled();
+    await start.click({ trial: true });
+    await expectNoHorizontalOverflow(page);
+  }
+
+  const created = page.waitForResponse((response) => response.url().endsWith('/api/attempts') && response.request().method() === 'POST');
+  await start.click();
+  const response = await created;
+  expect(response.status()).toBe(201);
+  const attempt = await response.json() as { id: string };
+  try {
+    expect(response.request().postDataJSON()).toMatchObject({ activityType: 'practice', section: 'VR', mode: 'untimed', questionCount: 8 });
+    await expect(page).toHaveURL(new RegExp(`/attempt/${attempt.id}$`));
+    await expect(page.locator('.exam-status')).toContainText('1 of 8');
+    await expect(page.locator('.exam-status')).toContainText('Time elapsed');
+  } finally {
+    await page.close();
+    expect((await request.delete(`${api}/attempts/${attempt.id}`)).ok()).toBeTruthy();
+  }
+});
+
+test('Practice links open History and both mock catalogues without starting attempts or losing the setup route', async ({ page }) => {
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/attempts') && request.method() !== 'GET') writes.push(`${request.method()} ${path}`);
+  });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByText('View previous attempts', { exact: true }).click();
+  await expect(page).toHaveURL(/\/ucat\/qbank\/history$/);
+  await expect(page.getByRole('heading', { name: 'QBank History' })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/practice\/subtest$/);
+  await page.getByRole('button', { name: /Decision Making/ }).click();
+  await page.getByRole('button', { name: 'All Decision Making Question Types' }).click();
+  for (const [label, route, width] of [
+    ['Subtest Mock', '/ucat/qbank/subtest-mocks', 1440],
+    ['Full Mock', '/ucat/qbank/full-exam-mocks', 390],
+  ] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.getByRole('tabpanel').getByText(label, { exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${route}$`));
+    await expect(page.getByRole('heading', { name: `${label}s`, exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/practice\/time$/);
+    await expect(page.getByRole('button', { name: '5 mins, 17 seconds — 5 Questions', exact: true })).toBeEnabled();
+    await expectNoHorizontalOverflow(page);
+  }
+  expect(writes).toEqual([]);
+});
+
 test('Practice rejects malformed or cross-subtest persisted setup instead of crashing or bypassing steps', async ({ page }) => {
   await page.goto('/ucat/qbank/practice/subtest');
   await page.evaluate(() => {
@@ -150,6 +241,38 @@ test('Results keeps missing score and legacy timing data explicitly unavailable'
   await page.getByRole('button', { name: 'GROUP BY UNIT' }).click();
   await expect(page.getByText('Unit performance is unavailable for this attempt.')).toBeVisible();
   await expectNoHorizontalOverflow(page);
+});
+
+test('Full Mocks keeps the availability message clear of the launch controls during resize', async ({ page }) => {
+  await page.goto('/ucat/qbank/full-exam-mocks');
+  const metric = page.getByRole('button', { name: 'Percentile', exact: true });
+  const section = page.getByRole('button', { name: 'Quantitative Reasoning', exact: true });
+  await metric.click();
+  await section.click();
+  const notice = page.getByText(/Quantitative Reasoning Percentile data is unavailable/);
+  const launch = page.getByRole('button', { name: /LAUNCH NEXT MOCK/ });
+  for (const width of [1440, 1024, 1023, 769, 768, 390, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(metric).toHaveAttribute('aria-pressed', 'true');
+    await expect(section).toHaveAttribute('aria-pressed', 'true');
+    await expect(notice).toBeVisible();
+    await expect(launch).toBeEnabled();
+    // Check the actual lines of text, since the chart background intentionally
+    // sits behind both the notice and the rehearsal controls.
+    await expect.poll(() => notice.evaluate((message) => {
+      const text = document.createRange();
+      text.selectNodeContents(message);
+      const lines = Array.from(text.getClientRects()).filter((line) => line.width && line.height);
+      const controls = Array.from(document.querySelectorAll('.launch-panel > *'));
+      if (!lines.length || !controls.length) return ['missing notice text or launch controls'];
+      return controls.filter((control) => {
+        const box = control.getBoundingClientRect();
+        return lines.some((line) => line.left < box.right && line.right > box.left && line.top < box.bottom && line.bottom > box.top);
+      }).map((control) => control.className || control.tagName);
+    }), { message: `Launch elements obscuring the availability text at ${width}px` }).toEqual([]);
+    await launch.click({ trial: true });
+    await expectNoHorizontalOverflow(page);
+  }
 });
 
 test('Mock instructions contain focus and restore it to the trigger on dismissal', async ({ page }) => {

@@ -1,5 +1,15 @@
 # Independent QA checkpoint
 
+## 29 Dec 2026 · Resize and navigation checks after 7c726ba
+
+Added three local browser workflows to `tests/e2e/qa.spec.ts`.
+
+- Preserve a selected eight-question timed VR set while crossing the desktop/mobile breakpoint, switch to untimed by keyboard, keep invalid input blocked after resizing, then start two units against the isolated test API. Check the submitted configuration and the actual running exam.
+- Open History and both mock catalogues from Practice shortcuts, return with Back and verify that the DM setup survives and no attempt is created.
+- Check each line of Full Mocks performance availability text against the launch panel children at 1440, 1024, 1023, 769, 768 and 390 pixels, then restore desktop size. Use a trial click only. The current absolute overlap of the two centred areas is a risk until this browser check runs.
+
+The QA file passes ESLint, TypeScript and the whitespace check. Playwright discovered 11 QA workflows. Browser execution belongs to the integrator. These checks cover local behaviour only and do not establish live visual parity. Resume with `npx playwright test tests/e2e/qa.spec.ts` on the isolated test database.
+
 Updated: 29 Dec 2026 — active-question evidence-status audit
 
 ## Item audited

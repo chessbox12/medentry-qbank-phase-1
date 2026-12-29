@@ -800,6 +800,50 @@ test('History activity tabs use the official routes and survive Back, reload and
   await expect(page.getByRole('tab', { name: 'Full Mocks' })).toHaveAttribute('aria-selected', 'true');
 });
 
+test('Continue lets a student choose among unfinished attempts and History restores the category URL', async ({ page, request }) => {
+  const vr = { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' };
+  await startAttempt(request, vr);
+  await startAttempt(request, { ...vr, section: 'DM' });
+  await submitAttempt(request, vr);
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.locator('.incomplete-banner').getByRole('button', { name: 'CONTINUE' }).click();
+  await expect(page).toHaveURL(/history\?attemptState=inprogress$/);
+  await expect(page.getByLabel('In Progress')).toBeChecked();
+  await expect(page.locator('.history-row')).toHaveCount(2);
+  await page.getByLabel('Subtest').selectOption('VR');
+  await page.getByLabel('Category').selectOption('T/F/CT');
+  await expect(page.locator('.history-row')).toHaveCount(1);
+  await page.getByLabel('Complete').check();
+  await expect(page).toHaveURL(/history\?subtest=1&category=1&attemptState=complete$/);
+  await page.reload();
+  await expect(page.getByLabel('Category')).toHaveValue('T/F/CT');
+  await expect(page.getByLabel('Complete')).toBeChecked();
+  await page.getByRole('button', { name: 'QUESTIONS' }).click();
+  await expect(page.locator('.question-history-row')).toHaveCount(2);
+  await expect(page.locator('.question-history-row').first()).toContainText('T/F/CT');
+  await page.getByRole('button', { name: 'CLEAR', exact: true }).click();
+  await expect(page).toHaveURL(/\/history$/);
+  await expect(page.locator('.question-history-row')).toHaveCount(4);
+  await expect(page.getByLabel('Category')).toHaveCount(0);
+});
+
+test('Questions History retains loaded rows and retries a failed attempt without reporting an empty bank', async ({ page, request }) => {
+  const first = await submitAttempt(request, { activityType: 'practice', section: 'VR', questionCount: 1, mode: 'untimed' });
+  const second = await submitAttempt(request, { activityType: 'practice', section: 'DM', questionCount: 1, mode: 'untimed' });
+  const failedRequest = `**/api/attempts/${second.id}`;
+  await page.route(failedRequest, (route) => route.fulfill({ status: 503, json: { error: 'Temporary failure' } }));
+  await page.goto('/ucat/qbank/history');
+  await page.getByRole('button', { name: 'QUESTIONS', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Could not load questions from 1 attempt');
+  await expect(page.locator('.question-history-row')).toHaveCount(1);
+  await expect(page.locator('.question-history-row')).toHaveAttribute('href', `/review/${first.id}/1`);
+  await expect(page.getByText('No question history')).toHaveCount(0);
+  await page.unroute(failedRequest);
+  await page.getByRole('button', { name: 'TRY AGAIN' }).click();
+  await expect(page.locator('.question-history-row')).toHaveCount(2);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('Practice History filters, clears and routes attempts and questions across live resizes', async ({ page, request }) => {
   test.setTimeout(60_000);
   const submittedVr = await submitAttempt(request, { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'timed' });

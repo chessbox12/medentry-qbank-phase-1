@@ -5,8 +5,9 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ActivityType, Attempt, ResponseValue, Section } from '../src/types.js';
 import { assertValidQuestionResponse } from './response-validation.js';
+import { historySummary } from './history.js';
 import { databaseIdentity, db, resetForTests } from './db.js';
-import { authorizeAttemptAsset, BANK_VERSION, definitions, publicQuestion, QUESTION_SOURCE, questionById, questionIds, rehearsalQuestionIds, resolveImportedAsset, responseScore, scopeImportedAssets } from './question-source.js';
+import { authorizeAttemptAsset, BANK_VERSION, definitions, isImportedSection, publicQuestion, QUESTION_SOURCE, questionById, questionIds, rehearsalQuestionIds, resolveImportedAsset, responseScore, scopeImportedAssets } from './question-source.js';
 import { scoreAttempt } from './scoring.js';
 import { completePassageGroups, passageUnitQuestionCounts, reachablePassageQuestionCounts, selectExactPassageQuestions } from './practice-selection.js';
 
@@ -44,7 +45,7 @@ function categoryCounts(section: Section) {
     if (category) counts[category] = (counts[category] ?? 0) + 1;
     return counts;
   }, {});
-  if (section !== 'VR' || QUESTION_SOURCE !== 'private-local-import') return raw;
+  if (section !== 'VR' || !isImportedSection(section)) return raw;
   return Object.fromEntries(Object.keys(raw).map((category) => {
     const eligible = sectionIds.filter((id) => questionById(id)?.category === category);
     const count = completePassageGroups(sectionIds, eligible, questionById).flat().length;
@@ -53,7 +54,7 @@ function categoryCounts(section: Section) {
 }
 
 function privatePracticeSelection() {
-  if (QUESTION_SOURCE !== 'private-local-import') return undefined;
+  if (!isImportedSection('VR')) return undefined;
   const section: Section = 'VR';
   const sectionIds = questionIds(section);
   const contract = (eligibleIds: string[]) => {
@@ -140,11 +141,11 @@ function assertTimedPracticeMutationBoundary(row: Row, input: Row, receivedAt: n
   return true;
 }
 
-function attemptFromRow(row: Row, includeReview = true): Attempt {
+function attemptFromRow(row: Row): Attempt {
   const ids = parse<Record<Section, string[]>>(row.question_ids, emptyQuestionMap());
   const flat = sections.flatMap((section) => ids[section] ?? []);
   const review = parse<any[] | undefined>(row.review_json, undefined);
-  const clientReview = includeReview ? review?.map((question) => scopeImportedAssets(question, row.id, ['question', 'explanation'])) : undefined;
+  const clientReview = review?.map((question) => scopeImportedAssets(question, row.id, ['question', 'explanation']));
   return {
     id: row.id,
     activityType: row.activity_type,
@@ -297,7 +298,7 @@ function createAttempt(input: StartInput) {
       ? [...new Set(input.retryQuestionIds)].filter((id) => questionById(id)?.section === section)
       : questionIds(section);
     const filtered = input.categories?.length ? sectionQuestions.filter((id) => input.categories?.includes(questionById(id)?.category ?? '')) : sectionQuestions;
-    const preserveVrPassages = section === 'VR' && QUESTION_SOURCE === 'private-local-import' && !Array.isArray(input.retryQuestionIds);
+    const preserveVrPassages = section === 'VR' && isImportedSection(section) && !Array.isArray(input.retryQuestionIds);
     const passageGroups = preserveVrPassages ? completePassageGroups(questionIds(section), filtered, questionById) : [];
     const available = preserveVrPassages ? passageGroups.flat() : filtered;
     if (!available.length) throw new Error('No eligible questions are available');
@@ -442,10 +443,7 @@ if (process.env.NODE_ENV === 'test') {
 app.get('/api/bootstrap', (_req, res) => {
   const rows = db.prepare('SELECT * FROM attempts').all() as Row[];
   const attempts = rows.map((raw) => {
-    const attempt = attemptFromRow(expireIfNeeded(raw), false) as Partial<Attempt>;
-    delete attempt.questions;
-    delete attempt.review;
-    return attempt;
+    return historySummary(attemptFromRow(expireIfNeeded(raw)), BANK_VERSION);
   }).sort((left, right) => {
     const leftTime = left.status === 'submitted' ? left.submittedAt ?? left.createdAt ?? '' : left.updatedAt ?? '';
     const rightTime = right.status === 'submitted' ? right.submittedAt ?? right.createdAt ?? '' : right.updatedAt ?? '';

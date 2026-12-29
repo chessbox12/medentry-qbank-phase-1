@@ -79,7 +79,7 @@ export type Definition = {
   rehearsal: boolean;
 };
 
-export type HistoryItem = Omit<Attempt, 'questions' | 'review'>;
+export type HistoryItem = Omit<Attempt, 'questions' | 'review'> & { historyCategories?: string[] };
 
 export type Bootstrap = {
   bankVersion: string;

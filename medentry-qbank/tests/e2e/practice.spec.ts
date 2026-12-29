@@ -12,6 +12,85 @@ test.afterEach(async ({ request }) => {
   if (createdAttemptId) await removeAttempt(request, createdAttemptId);
 });
 
+test('Practice matches the retained unfinished banner, setup steps and switches as the rail changes', async ({ page, request }) => {
+  const response = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' },
+  });
+  expect(response.status()).toBe(201);
+  createdAttemptId = (await response.json() as { id: string }).id;
+  await page.setViewportSize({ width: 1440, height: 1130 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  const banner = page.locator('.incomplete-banner');
+  const steps = page.locator('.setup-step');
+  const switches = page.locator('.switch-row > i');
+  await expect(banner).toContainText('incomplete QBank practice attempt');
+  await expect.poll(() => roundedBox(banner)).toEqual({ x: 568, y: 104, width: 816, height: 54 });
+  await expect(banner).toHaveCSS('background-color', 'rgb(254, 242, 242)');
+  await expect.poll(() => roundedBox(steps.first())).toMatchObject({ y: 174, height: 48 });
+  await expect.poll(() => roundedBox(switches.first())).toEqual({ x: 312, y: 358, width: 40, height: 24 });
+  await expect.poll(() => roundedBox(switches.last())).toEqual({ x: 312, y: 430, width: 40, height: 24 });
+  await expect(switches.first()).toHaveCSS('background-color', 'rgb(215, 218, 223)');
+  await expect.poll(() => roundedBox(page.locator('.switch-row > span').first())).toMatchObject({ x: 368, height: 24 });
+
+  await page.getByRole('button', { name: /Verbal Reasoning/ }).click();
+  await expect(steps.nth(1)).toHaveAttribute('aria-current', 'step');
+  await expect(steps.nth(1)).toHaveCSS('background-color', 'rgb(242, 242, 242)');
+  await expect.poll(() => roundedBox(steps.first())).toMatchObject({ y: 174, height: 68 });
+  await expect.poll(() => roundedBox(steps.nth(1))).toMatchObject({ y: 242, height: 48 });
+  await expect.poll(() => roundedBox(steps.nth(1).locator('span').first())).toEqual({ x: 308, y: 260, width: 12, height: 12 });
+  await expect.poll(() => roundedBox(switches.first())).toMatchObject({ y: 378 });
+  await expect.poll(() => roundedBox(switches.last())).toMatchObject({ y: 450 });
+  const retry = page.getByRole('checkbox', { name: 'Retry incorrect' });
+  await retry.press('Space');
+  await expect(retry).toBeChecked();
+  await expect(switches.last()).toHaveCSS('background-color', 'rgb(242, 71, 58)');
+  await expect(switches.last()).toHaveCSS('outline-style', 'solid');
+
+  for (const width of [1024, 769, 768, 390, 320, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page);
+    await expect.poll(() => banner.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      const setup = element.closest('.practice-page')!.querySelector('.practice-layout')!.getBoundingClientRect();
+      return bounds.bottom <= setup.top && element.scrollWidth <= element.clientWidth;
+    })).toBe(true);
+    if (width > 768) {
+      await expect(retry).toBeChecked();
+      await expect.poll(() => page.locator('.switch-row').evaluateAll((rows) =>
+        rows.every((row) => row.scrollWidth <= row.clientWidth))).toBe(true);
+    } else await expect(page.locator('.setup-rail')).toBeHidden();
+  }
+  await page.getByRole('button', { name: 'All Verbal Reasoning Question Types' }).click();
+  await page.mouse.move(0, 0);
+  await expect(page.locator('.size-grid button.selected')).toHaveCSS('box-shadow', /15px.*6px/);
+});
+
+test('a small bank cannot submit a hidden timed count or an empty untimed category', async ({ page }) => {
+  await page.route('**/api/bootstrap', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.fixtureCounts.VR = 3;
+    body.categories.VR = ['Available', 'Empty'];
+    body.categoryCounts.VR = { Available: 3, Empty: 0 };
+    delete body.practiceSelection?.VR;
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: /Verbal Reasoning/ }).click();
+  await page.getByRole('button', { name: 'All Verbal Reasoning Question Types' }).click();
+  const start = page.getByRole('button', { name: 'START PRACTICE' });
+  await expect(page.locator('.size-grid button:not(:disabled)')).toHaveCount(0);
+  await expect(page.locator('.size-grid button.selected')).toHaveCount(0);
+  await expect(start).toBeDisabled();
+  await page.getByRole('tab', { name: 'UNTIMED', exact: true }).click();
+  await expect(page.locator('.untimed-question-count')).toHaveText('3 Questions');
+  await expect(start).toBeEnabled();
+  await page.locator('.setup-step').nth(1).click();
+  await page.getByRole('button', { name: 'Empty', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('No practice units are available for this selection.');
+  await expect(start).toBeDisabled();
+});
+
 test('Category and timing states reflow and mobile Start recovers from failure', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/ucat/qbank/practice/subtest');

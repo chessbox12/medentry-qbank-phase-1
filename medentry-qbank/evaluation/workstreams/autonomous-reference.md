@@ -280,4 +280,3 @@ This authorised pass opened the existing signed-in `Chat with Mai` and `Communit
 - Discussion names, authors, counts, excerpts, media and external social destinations are dynamic user/account content. The local replica should reproduce the observed layout with explicitly synthetic, non-interactive placeholders and a connected-content-unavailable notice; it must not copy content or expose posting/social actions.
 
 These inspections promote both route bodies from unverified to partial structural evidence. Connected behavior and exact equivalent-content visual comparison remain intentionally unavailable.
-

@@ -68,6 +68,7 @@ describe('local imported question provider', () => {
   it('uses fixtures when no private bundle is configured', () => {
     const source = createQuestionSource();
     expect(source.source).toBe('synthetic-fixtures');
+    expect(source.isImportedSection('VR')).toBe(false);
     expect(source.questionIds('VR').length).toBeGreaterThan(0);
   });
 
@@ -78,10 +79,36 @@ describe('local imported question provider', () => {
     writeFileSync(dm, JSON.stringify(document));
     const source = createQuestionSource([dm], directory, [trustedBundleDigest(document)]);
     expect(source.source).toBe('private-local-import');
+    expect(source.isImportedSection('DM')).toBe(true);
+    expect(source.isImportedSection('VR')).toBe(false);
+    expect(source.isImportedSection('QR')).toBe(false);
     expect(source.questionIds('DM')).toEqual(['imported-synthetic-dm']);
     expect(source.questionIds('VR').length).toBeGreaterThan(0);
     expect(source.questionById('imported-synthetic-dm')?.correct).toBe('B');
     expect(source.questionById('fx-dm-01')).toBeDefined();
+  });
+
+  it('refuses an empty configured import instead of substituting the fixture bank', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-empty-'));
+    const file = join(directory, 'empty.bundle.json');
+    const document = bundle('DM', 'empty-test');
+    document.questions = [];
+    writeFileSync(file, JSON.stringify(seal(document)));
+    expect(() => createQuestionSource([file], directory, [trustedBundleDigest(document)])).toThrow(/no approved questions/);
+  });
+
+  it('preserves auxiliary tables on choice questions and rejects damaged rows', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-supplemental-'));
+    const file = join(directory, 'dm.bundle.json');
+    const document = bundle('DM', 'supplemental-test');
+    const table = { caption: 'Synthetic values', columns: ['Day', 'Value'], rows: [['Monday', '3']] };
+    Object.assign(document.questions[0], { table });
+    writeFileSync(file, JSON.stringify(seal(document)));
+    const source = createQuestionSource([file], directory, [trustedBundleDigest(document)]);
+    expect(source.questionById('supplemental-test')?.table).toEqual(table);
+    table.rows[0].pop();
+    writeFileSync(file, JSON.stringify(seal(document)));
+    expect(() => createQuestionSource([file], directory, [trustedBundleDigest(document)])).toThrow(/table is incomplete/);
   });
 
   it('preserves sealed synthetic VR passage groups and the exact TFCT contract', () => {
@@ -104,6 +131,7 @@ describe('local imported question provider', () => {
 
     const source = createQuestionSource([vr], directory, [trustedBundleDigest(document)]);
     expect(source.questionIds('VR')).toEqual(['imported-synthetic-vr-tfct']);
+    expect(source.isImportedSection('VR')).toBe(true);
     expect(source.questionById('imported-synthetic-vr-tfct')).toMatchObject({
       groupId: 'vrg-111111111111111111111111',
       renderer: 'tfct',

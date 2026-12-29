@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -81,7 +81,123 @@ function syntheticVrRoot() {
   };
 }
 
+function syntheticVrCapture() {
+  const questions: SourceRecord[] = Array.from({ length: 4 }, (_, index) => {
+    const label = index === 0 ? 'C' : 'B';
+    const optionText = index === 0 ? 'Can’t Tell' : 'Green';
+    const block = index === 0 ? 'OA. True\n0B. False\n©C. Can’t Tell' : 'OA. Red\nOB. Green\nOC. Yellow\nOD. Blue';
+    return {
+      id: `synthetic-capture-${index}`,
+      section: 'VR',
+      question_and_options: `Synthetic reading task ${index + 1}\n${block}`,
+      correct_answer: label,
+      correct_answer_text: optionText,
+      review_answer: { status: 'verified', matched_original_label: label, review_label: label, option_text: optionText },
+      explanation: 'A synthetic explanation.',
+      explanation_status: 'captured',
+      explanation_review: { status: 'captured', answer_status: 'verified', original_label: label, review_label: label },
+    };
+  });
+  return { passages: [{ id: 'synthetic-group', passage: 'A synthetic reading exercise.', questions }] };
+}
+
 describe('private question import boundary', () => {
+  it('audits strictly matched legacy VR captures without inferring validation or mutating the source', () => {
+    const root = syntheticVrCapture();
+    const original = structuredClone(root);
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-import-vr-'));
+    const importedRoot = join(directory, 'data', 'imported');
+    const assets = join(importedRoot, 'assets', 'vr');
+    const audits = auditSource(root, 'VR', directory);
+    expect(audits.map((entry) => entry.eligible)).toEqual([true, true, true, true]);
+    const manifest = candidateManifest(audits, 'VR');
+    expect(Object.values(manifest.entries).every((entry) => !entry.validated)).toBe(true);
+    expect(importSource(root, 'VR', manifest, directory, assets, importedRoot).questions).toHaveLength(0);
+    for (const audit of audits) manifest.entries[audit.sourceRef] = { validated: true, sourceDigest: audit.sourceDigest };
+    const bundle = importSource(root, 'VR', manifest, directory, assets, importedRoot);
+    expect(bundle.questions).toHaveLength(4);
+    expect(bundle.questions[0]).toMatchObject({ renderer: 'tfct', correct: "Can't Tell", prompt: 'Synthetic reading task 1' });
+    expect(bundle.questions[1]).toMatchObject({ renderer: 'single', correct: 'B', options: [
+      { id: 'A', text: 'Red' }, { id: 'B', text: 'Green' }, { id: 'C', text: 'Yellow' }, { id: 'D', text: 'Blue' },
+    ] });
+    expect(JSON.stringify(bundle)).not.toContain('matched_original_label');
+    expect(root).toEqual(original);
+    const first = root.passages[0].questions[0];
+    first.question_and_options = String(first.question_and_options).replace('OA.', '0A.');
+    const changed = importSource(root, 'VR', manifest, directory, assets, importedRoot);
+    expect(changed.questions).toHaveLength(0);
+    expect(changed.summary.exclusionReasons).toEqual({ 'validation-digest-mismatch': 1, 'incomplete-vr-passage': 3 });
+  });
+
+  it('excludes the entire captured passage for incomplete or ambiguous OCR and review evidence', () => {
+    for (const patch of [
+      { correct_answer_text: 'Red' }, { correct_answer: 'A' }, { explanation_status: 'partial' },
+      { explanation_review: { status: 'captured', answer_status: 'verified', original_label: 'B', review_label: 'C' } },
+      { last_explanation_issue: 'Unresolved' }, { last_review_error: 'Unresolved' }, { check: ['Flagged'] },
+      { question_and_options: 'Prompt\nOA. Red\nOB. Green\nOD. Blue' },
+      { question_and_options: 'Prompt\nOA. Red\nOB. Green\nOC. Yellow\nOD. Blue\nother text' },
+      { question_and_options: 'Prompt\nOA. _ Red\nOB. Green\nOC. Yellow\nOD. Blue' },
+    ]) {
+      const root = syntheticVrCapture();
+      Object.assign(root.passages[0].questions[1], patch);
+      expect(candidateManifest(auditSource(root, 'VR'), 'VR').entries).toEqual({});
+    }
+    const truncated = syntheticVrCapture();
+    truncated.passages[0].questions.pop();
+    expect(candidateManifest(auditSource(truncated, 'VR'), 'VR').entries).toEqual({});
+  });
+
+  it('rejects malformed or duplicate VR siblings and avoids copying media for a partly approved passage', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-import-vr-'));
+    const importedRoot = join(directory, 'data', 'imported');
+    const assets = join(importedRoot, 'assets', 'vr');
+    const root = syntheticVrRoot();
+    const passage = root.passages[0];
+    const malformed = { passages: [{ ...passage, questions: [...passage.questions, null] }] };
+    expect(auditSource(malformed, 'VR').every((entry) => !entry.eligible)).toBe(true);
+    const duplicate = { passages: [{ ...passage, questions: [...passage.questions, passage.questions[1]] }] };
+    expect(auditSource(duplicate, 'VR').every((entry) => !entry.eligible)).toBe(true);
+    writeFileSync(join(directory, 'capture.png'), 'Synthetic bytes');
+    passage.questions[0].images.push({ path: 'capture.png' });
+    const audits = auditSource(root, 'VR', directory);
+    const manifest = approvedManifest(audits[0], 'question');
+    manifest.section = 'VR';
+    const bundle = importSource(root, 'VR', manifest, directory, assets, importedRoot);
+    expect(bundle.questions).toHaveLength(0);
+    expect(bundle.summary.exclusionReasons).toEqual({ 'incomplete-vr-passage': 1, 'not-explicitly-validated': 1 });
+    expect(existsSync(assets)).toBe(false);
+  });
+
+  it('requires a literal true at both record and asset review gates', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-import-'));
+    const importedRoot = join(directory, 'data', 'imported');
+    const assets = join(importedRoot, 'assets', 'dm');
+    writeFileSync(join(directory, 'capture.png'), 'Synthetic bytes');
+    const audit = auditSource([cleanRecord()], 'DM', directory)[0];
+    for (const misleading of ['false', 'true', 1, {}]) {
+      const manifest = approvedManifest(audit, 'question');
+      manifest.entries[audit.sourceRef].mediaReviewed = misleading as never;
+      const bundle = importSource([cleanRecord()], 'DM', manifest, directory, assets, importedRoot);
+      expect(bundle.summary.exclusionReasons).toEqual({ 'question-media-not-validated': 1 });
+      expect(existsSync(assets)).toBe(false);
+    }
+  });
+
+  it('excludes blank options, indistinguishable choices and malformed extra statements before normalization', () => {
+    for (const choices of [
+      ['Alpha', '', 'Beta'], { A: 'Alpha', B: 'Beta', C: null },
+      { ' ': 'Alpha', B: 'Beta' }, { A: 'Alpha', B: 'Beta', ' B ': 'Other' },
+      { A: 'Alpha', B: 'Beta', C: 'Alpha' },
+    ]) {
+      const audit = auditSource([{ ...cleanRecord(), choices, images: [] }], 'DM')[0];
+      expect(audit.eligible).toBe(false);
+      expect(audit.reasons.join(',')).toMatch(/malformed-choice|duplicate-choice-text/);
+    }
+    const statements = Array.from({ length: 5 }, (_, index) => ({ statement: `S${index}`, answer: 'Yes' }));
+    const record = { ...cleanRecord(), format: 'five_yes_no', images: [], choices: {}, statements: [...statements, null] };
+    expect(auditSource([record], 'DM')[0].reasons).toContain('incomplete-five-statement-answer');
+  });
+
   it('imports synthetic VR passage groups and TFCT answers without exposing raw passage ids', () => {
     const directory = mkdtempSync(join(tmpdir(), 'medentry-import-vr-'));
     const importedRoot = join(directory, 'data', 'imported');

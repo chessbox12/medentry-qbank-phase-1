@@ -38,7 +38,7 @@ h2 { font-size: 20px; line-height: 1.3; font-weight: 600; }
 
 .app-shell { --side: 256px; display: grid; grid-template: 56px 1fr / var(--side) 1fr; min-height: 100vh; background: #e5e5e5; transition: grid-template-columns .2s cubic-bezier(.4,0,.2,1); }
 .app-shell.sidebar-collapsed { --side: 64px; }
-.topbar { grid-column: 1 / -1; grid-row: 1; background: #fff; height: 56px; display: flex; align-items: center; border-bottom: 1px solid #ececec; position: sticky; top: 0; z-index: 50; }
+.topbar { grid-column: 1 / -1; grid-row: 1; background: #fff; height: 56px; display: flex; align-items: center; border-bottom: 1px solid #e5e7eb; position: sticky; top: 0; z-index: 50; }
 .topbar-brand { width: var(--side); height: 56px; display: flex; align-items: center; padding: 0 12px; transition: width .2s cubic-bezier(.4,0,.2,1); overflow: hidden; }
 .collapse-button { position: absolute; left: calc(var(--side) - 9px); top: 19px; width: 18px; height: 18px; border: 1px solid #222; background: #fff; border-radius: 50%; padding: 0; display: grid; place-items: center; z-index: 4; transition: left .2s cubic-bezier(.4,0,.2,1); }
 .collapse-button svg { transition: transform .2s cubic-bezier(.4,0,.2,1); }
@@ -60,14 +60,14 @@ h2 { font-size: 20px; line-height: 1.3; font-weight: 600; }
 a.nav-static { color: inherit; cursor: pointer; text-decoration: none; }
 a.nav-static.active { color: var(--red); }
 .nav-static span, .qbank-heading span { white-space: nowrap; opacity: 1; transform: translateX(0); transition: opacity .12s ease, transform .2s cubic-bezier(.4,0,.2,1), visibility 0s linear; }
-.nav-static small { background: #ffe2df; color: var(--red); border-radius: 4px; font-weight: 700; padding: 2px 7px; margin-left: 2px; white-space: nowrap; }
+.nav-static small { background: #fcdad8; color: var(--red); border-radius: 4px; font-weight: 700; padding: 0 7px; line-height: 20px; margin-left: 2px; white-space: nowrap; }
 .nav-static small, .nav-chevron { opacity: 1; transform: translateX(0); transition: opacity .12s ease, transform .2s cubic-bezier(.4,0,.2,1), visibility 0s linear; }
 .nav-chevron { margin-left: auto; }
 .qbank-heading.active { color: var(--red); }
 .nav-chevron.rotate { transform: rotate(180deg); }
 .qbank-links { display: flex; flex-direction: column; max-height: 192px; opacity: 1; overflow: hidden; visibility: visible; transition: max-height .2s cubic-bezier(.4,0,.2,1), opacity .12s ease, visibility 0s linear; }
 .analytics-nav-links, .teaching-nav-links, .interviews-nav-links { transform-origin: top center; animation: shell-subnav-enter .16s cubic-bezier(.2,.7,.3,1) both; }
-.qbank-links a { position: relative; height: 48px; display: flex; align-items: center; padding-left: 36px; text-decoration: none; color: #464646; white-space: nowrap; }
+.qbank-links a { position: relative; height: 48px; display: flex; align-items: center; padding-left: 36px; text-decoration: none; color: #494949; white-space: nowrap; }
 .qbank-links a.active { color: var(--red); }
 .qbank-links a.active::after { position: absolute; content: ""; right: 0; top: 0; width: 2px; height: 100%; background: var(--red); }
 .sidebar-collapsed .home-row span, .sidebar-collapsed .side-label, .sidebar-collapsed .nav-static span, .sidebar-collapsed .nav-static small, .sidebar-collapsed .nav-chevron, .sidebar-collapsed .qbank-heading span { opacity: 0; transform: translateX(-8px); visibility: hidden; transition: opacity .08s ease, transform .2s cubic-bezier(.4,0,.2,1), visibility 0s linear .2s; }
@@ -214,8 +214,8 @@ a.nav-static.active { color: var(--red); }
 .chart-placeholder { height: 320px; background: #f5f5f5; margin-top: 28px; position: relative; overflow: visible; }
 .performance-panel.full { margin-bottom: 18px; }
 .performance-panel.full .chart-placeholder { height: 354px; margin-left: 266px; }
-.performance-panel.full .chart-placeholder::before { content: ""; position: absolute; right: calc(100% + 16px); top: 0; width: 250px; height: 100%; background: linear-gradient(to top, transparent 0 15%, #f8f9fa 15% 100%); }
-.performance-panel.full .chart-placeholder::after { content: "2,500\A 2,000\A 1,500\A 1,000\A 500\A 0"; white-space: pre; position: absolute; right: calc(100% + 176px); top: 22px; color: #202020; font-size: 16px; line-height: 53px; text-align: right; }
+
+
 .performance-subtabs { border-bottom: 1px solid #eee; padding-top: 18px; display: flex; gap: 0; }
 .performance-subtabs button { border: 0; background: #fff; padding: 0 12px 12px; cursor: pointer; }
 .performance-subtabs button:first-child { padding-left: 0; }
@@ -248,7 +248,7 @@ a.nav-static.active { color: var(--red); }
 .how-link { border: 0; background: #fff; color: #1687e5; display: flex; gap: 4px; margin: -20px 0 28px; cursor: pointer; }
 .launch-panel { height: 210px; margin: -282px 0 72px 266px; position: relative; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; pointer-events: none; }
 .launch-panel button { pointer-events: auto; }
-.launch-icon { background: #fee9e7; color: var(--red); width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; }
+.launch-icon { background: #feedeb; color: var(--red); width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; }
 .vue-practice { margin-top: 28px; }
 .vue-practice h2 { margin: 0 0 18px; font-size: 20px; }
 .vue-row { min-height: 100px; border: 1px solid #dddfe2; border-radius: 7px; padding: 20px 24px 20px 76px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }

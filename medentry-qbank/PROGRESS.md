@@ -4,9 +4,13 @@ Updated: 29 Dec 2026
 
 ## Current local checkpoint
 
-- Branch: `main`; the integration worktree is based on commit `1359db7` and intentionally dirty while this development cycle remains active.
-- The cycle-1 sequential integration gate is not accepted. Typecheck and lint passed, then the canonical regression stopped with 98 unit tests passed and seven orchestration-security tests failed because this host denied nested `sandbox-exec`/process fingerprinting and a lifecycle assertion attempted to enumerate the private imported-data boundary. The integrator did not bypass either safeguard. Separately continued product checks passed the production build, all 124 server-browser workflows, all three static production-preview workflows and all three retained visual comparisons. Overall MedEntry parity and a 1:1 replica remain incomplete because the runtime, reference, Phase 2 data, connected-service and public-evidence blockers below remain open.
-- Current work has not been committed, pushed or deployed. The older published GitHub Pages checkpoint is not acceptance evidence for this worktree.
+- GitHub branch [qbank-integration](https://github.com/chessbox12/medentry-qbank-phase-1/tree/qbank-integration) starts at `1359db7`. GitHub and the local tracking branch confirmed the first integration commit `7c726ba`. The Pages workflow runs on `main` and was left untouched.
+- [x] Compare Practice at 698 × 789 on the signed-in reference, including reset behaviour in both timing modes. No new attempts were started.
+- [x] Update Practice spacing, empty and partial-bank guards, mock launch placement, History retry, Review fullscreen and navigation, passage grouping and import checks. Add ten server browser tests, nine unit tests and masked comparison output.
+- [x] Route Continue through History when more than one practice session is unfinished. Store the section, category and attempt state in the URL. Match practice attempts by category and show only the corresponding question rows. See the live observations in `REFERENCE_INVENTORY.md`.
+- [ ] Rerun the macOS supervisor gate, 134 server workflows and three static workflows. Regenerate the three comparison pairs before accepting rendering changes. See `TEST_RESULTS.md`.
+- [ ] Complete the unverified reference states, private content approvals and service integrations listed below.
+- Git excludes generated evidence, credentials, runtime databases and local imports. Manually exclude tracked PNG changes when committing.
 - Resume with `./status.sh`; bounded autonomous cycles start with `./run.sh` and stop through `./stop.sh`.
 
 ## Persistent development environment
@@ -15,7 +19,7 @@ Updated: 29 Dec 2026
 - Codex CLI `0.179.0` and the configured command options were verified. A fresh canonical seven-run dry cycle (six workers plus the sequential integrator) completed successfully with no ownership violations, no stale runtime locks and unchanged private candidate-manifest stat tuples.
 - `AGENTS.md`, `PARITY_MATRIX.json`, `BUG_QUEUE.json`, this checkpoint, `run.sh`, `stop.sh`, `status.sh`, role instructions and reports are present.
 
-## Current implementation cycle
+## Previous implementation cycle
 
 - Practice uses server-provided categories and per-category counts, validates deep links and stored state, distinguishes All from a single category, and reproduces the observed timed arrays/rates across VR/DM/QR/SJT. The 1280 × 720 VR timed grid and untimed recommendation, heading, input, derived count and Start boxes match exact same-state reference measurements and are regression asserted. Exact-count guards and stable first-seen retry deduplication pass. Invalid untimed text remains visible with validation and Start disabled; setup steps expose semantic state. Category controls and direct-Time validation now wait for authoritative Bootstrap metadata, empty metadata cannot complete setup, configuration edits clear stale Start errors, and timing/count/retry controls stay locked while Start is pending. Shared refresh rejects Bootstrap failures and uses a generation guard so a stale response cannot overwrite newer data/error/loading state. Partial batch clear reconciles successes locally through refresh failure. Delayed Start and stale-clear success cannot replace a newer route and reconcile into History. Timed/untimed controls expose keyboard/ARIA selection, and stale-bank attempts safely restart. Timed ordinary Practice now reaches an explicit Time Expired decision in both server and static adapters: queued writes initiated before the deadline drain before submission, while overtime response, flag, position, elapsed and submit mutations fail closed. Focused Practice coverage passes 15/15.
 - Two clearly synthetic, image-free SJT fixtures were added so the first observed five-question SJT option is functional; the fixture bank version was advanced, and both server and static adapters now refuse stale direct loads, writes, submissions and rehearsal reuse.
@@ -26,12 +30,12 @@ Updated: 29 Dec 2026
 
 ## Private question-data boundary
 
-- Source files were inspected read-only for schema/count/validation metadata only. Snapshot: VR 13,674 raw / 0 structurally eligible; DM 4,905 / 3,417 eligible; QR 2,254 / 2,157 eligible. None carries explicit human approval, so zero real questions have been imported.
+- The latest read-only audit found 8 eligible VR records in two passages out of 14,466 records, 3,728 eligible DM out of 5,307 and 5,822 eligible QR out of 6,579. All 9,558 candidates still need explicit review. Zero real records were imported. See `evaluation/workstreams/question-data.md`.
 - The ignored local importer requires schema-3 canonical bundle-digest trust plus digest-bound human approval, strict answer/explanation checks, record and per-asset review, explicit `question|explanation|source-capture` roles, realpath containment and private output beneath `data/imported/`.
 - Every approved asset persists a SHA-256 `contentDigest`, uses a filename containing that digest, and is rehashed at import, provider load and asset serve time. Post-review byte changes fail closed; identical bytes keep the same path; re-approved changes receive a new content-addressed path; historical submitted-review media is never overwritten.
 - Imported schema-3 bundles are sealed with validation-manifest, approved-source, transformed-question and canonical bundle-content digests. The provider revalidates provenance and an ordered trusted bundle-content digest allowlist before loading; missing, mismatched or reordered bundle digests fail closed. The composite bank version is ordered, canonical and semantic: timestamp, formatting, key-order and asset-path noise leave it stable, while observable question/asset order or real question, answer, explanation and asset-byte changes rotate it.
 - Candidates with unresolved question visuals or incomplete tables are excluded before bundle creation. Accepted tables receive a verified caption, and per-statement explanations survive import/provider loading without relaxing the five-statement contract.
-- The synthetic import contract preserves opaque, digest-bound VR passage groups and supports one exact `true_false_cant_tell` contract with canonical True/False/Can't Tell options. It rejects missing/conflicting passages, malformed choices/answers and non-VR use. Exact whole-passage metadata and passage-atomic selection are now covered by an exhaustive selection oracle. This did not inspect or enable any real VR record; the real export still lacks authoritative format/answer/explanation/approval evidence.
+- The synthetic import contract preserves opaque, digest-bound VR passage groups and supports one exact `true_false_cant_tell` contract with canonical True/False/Can't Tell options. It rejects missing/conflicting passages, malformed choices/answers and non-VR use. Exact whole-passage metadata and passage-atomic selection are now covered by an exhaustive selection oracle. The latest adapter also recognises verified, complete four-question passages. Enabling them still requires approval.
 - Active attempts receive only their own `question` media. Submitted Review may receive only that attempt's persisted `question` and `explanation` media. Source captures are never served.
 - Production and GitHub Pages refuse configured private bundles. Public builds contain no imported bundle or private imported media.
 
@@ -46,7 +50,7 @@ Updated: 29 Dec 2026
 - Timed server/static mutations use `mutationInitiatedAt` to distinguish queued pre-expiry actions from overtime actions. This is a controlled-client assertion, not a server-authenticated initiation timestamp; a hostile loopback caller can forge it, so the boundary must not be described as adversarial proof.
 - Full Mock elapsed time is the sum of active section intervals only; transition waiting is excluded. `timingVersion: 1` marks authoritative new timing. Legacy active attempts infer timing from immutable created/deadline fields instead of mutable `updatedAt`, and legacy submitted Full results without trustworthy timing show `Unavailable for this legacy attempt`.
 
-## Latest local gate
+## Previous gate before the follow-up edits
 
 - Canonical `npm run test:regression`: failed at Vitest after TypeScript and ESLint passed; downstream product checks were then run separately for diagnosis.
 - TypeScript and ESLint: passed. ESLint now globally excludes the private `data/imported/`, legacy private public-asset and untrusted `.orchestrator` boundaries instead of traversing them.
@@ -62,8 +66,8 @@ Updated: 29 Dec 2026
 
 - Timed/untimed Practice values, control structure and six responsive layouts have authorised live measurements. Exact same-state timed and untimed boxes match at 1280 × 720, but matching retained screenshots, equivalent box evidence at every other breakpoint and the official Start transition were not captured. An existing in-progress attempt safely established the ordinary-Practice Navigator, Quit, final Next, Prescore and End Review confirmation structure. Selected/corrected DM and SJT states, successful reference timeout/Quit/submit destinations, official mock handoffs and several non-QBank pages still lack same-state authorised reference evidence. They remain partial or unverified, not accepted as parity.
 - Live/Analytics connected actions, Interviews child destinations, account-specific values and transmitting Chat behavior remain intentionally unavailable or unverified. Community and Chat body evidence now supports only privacy-safe, non-transmitting local boundaries; it does not verify their connected services.
-- No real DM/QR candidate can be enabled until a human explicitly approves its record digest and every required media digest/role. VR currently has no structurally eligible source records.
-- The GitHub repository is already public and its current/history track 18 reference/diff/local PNGs with visible proprietary question material. Imported data and credentials are not tracked, but an owner decision is required before making the repository private and separately approving recoverable evidence relocation/history cleanup. No remote or history change was attempted.
+- Every real record and required media digest and role needs explicit approval before local use. See the audit above.
+- The GitHub repository is already public and its current/history track 18 reference/diff/local PNGs with visible proprietary question material. Imported data and credentials are not tracked, but an owner decision is required before making the repository private and separately approving recoverable evidence relocation/history cleanup. The integration branch adds no PNGs. Repository visibility and existing history remain unchanged.
 - The passing isolated gate does not resolve missing Phase 2 question data, same-state reference evidence or proprietary/connected services. Zero real records are imported, and no passing test or visual threshold should be read as overall 1:1 completion.
 
 ## Immediate next actions
@@ -71,13 +75,13 @@ Updated: 29 Dec 2026
 1. Re-run the complete canonical gate in an environment that supports the required nested worker sandbox and process fingerprinting without granting the integrator access to `data/imported/`; keep `P1-AUTO-001` open until it passes.
 2. Obtain same-state authorised evidence for selected/corrected DM and SJT states and successful timeout action destinations, Quit/submit destinations and the official Start transition without consuming an official one-time mock.
 3. Keep official mock transition instructions, breaks and handoffs blocked until they can be observed without consuming an attempt.
-4. Obtain explicit human approvals before enabling any ignored DM/QR bundle; VR remains structurally ineligible. Keep all real content local and private.
-5. Resolve the repository privacy and proprietary-evidence decision before any further push or deployment.
+4. Obtain explicit human approvals for individual VR, DM and QR records and assets before enabling an ignored local bundle.
+5. Resolve the repository privacy and legacy evidence decision with the owner before changing visibility or history.
 6. If hostile-client sequencing is in scope, replace the controlled-client `mutationInitiatedAt` assertion with a server-authenticated ordering mechanism; otherwise retain the documented controlled-client boundary.
 
 ## Safety state
 
 - Source question banks were not modified, deleted, migrated or inspected by the integrator. The private imported-data directory was not enumerated or bypassed.
 - No official mock was launched or consumed, and the Practice reference audit did not press Start or create an official practice attempt.
-- No current work was committed, pushed or publicly deployed.
+- The integration branch is separate from the public deployment branch.
 - Supplied authentication credentials are absent from the tracked tree and local project files.

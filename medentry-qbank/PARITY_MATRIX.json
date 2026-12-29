@@ -939,6 +939,21 @@
   ],
   "latestVerification": {
     "date": "2026-12-29",
+    "branch": "qbank-integration",
+    "overall": "partial_missing_current_browser_visual_and_supervisor_confirmation",
+    "fullCommand": "npm run test:regression",
+    "typecheck": "passed",
+    "lint": "passed",
+    "unitTests": { "files": 9, "passed": 107, "failed": 7 },
+    "orchestratorSecurityTests": { "passed": 7, "failed": 7, "failureBoundary": "Host denied nested sandbox and process checks. Lifecycle uses synthetic manifests." },
+    "focusedImporterProviderTests": { "passed": 67, "failed": 0 },
+    "productionBuild": "passed",
+    "browserE2E": { "status": "pending_execution", "discovered": 134 },
+    "staticPagesE2E": { "status": "pending_execution", "discovered": 3 },
+    "visualComparison": { "status": "stale_local_captures", "failed": 3, "passed": 0 }
+  },
+  "previousVerification": {
+    "date": "2026-12-29",
     "overall": "failed_orchestration_runtime_tests_product_gates_passed_with_open_reference_and_data_blockers",
     "fullCommand": "npm run test:regression",
     "typecheck": "passed",

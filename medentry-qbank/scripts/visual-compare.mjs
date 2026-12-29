@@ -59,7 +59,9 @@ for (const comparison of manifest.comparisons) {
       const offset = (y * reference.width + x) * 4;
       const masked = masks.some((mask) => x >= mask.x && x < mask.x + mask.width && y >= mask.y && y < mask.y + mask.height);
       let pixelDifference = 0;
-      if (!masked) {
+      if (masked) {
+        for (const image of [reference, actual]) image.data.fill(255, offset, offset + 4);
+      } else {
         for (let channel = 0; channel < 3; channel += 1) {
           const difference = Math.abs(reference.data[offset + channel] - actual.data[offset + channel]);
           absoluteDifference += difference;
@@ -84,6 +86,11 @@ for (const comparison of manifest.comparisons) {
   if (status === 'failed') failed = true;
   const outputPath = resolve(outputDir, `${comparison.id}-difference.png`);
   writeFileSync(outputPath, PNG.sync.write(differenceImage));
+  const pair = new PNG({ width: reference.width * 2, height: reference.height });
+  PNG.bitblt(reference, pair, 0, 0, reference.width, reference.height, 0, 0);
+  PNG.bitblt(actual, pair, 0, 0, actual.width, actual.height, reference.width, 0);
+  const pairPath = resolve(outputDir, `${comparison.id}-side-by-side.png`);
+  writeFileSync(pairPath, PNG.sync.write(pair));
   results.push({
     id: comparison.id,
     status,
@@ -93,6 +100,7 @@ for (const comparison of manifest.comparisons) {
     changedPixelPercent: Number(changedPixelPercent.toFixed(2)),
     maxChangedPixelPercent: comparison.maxChangedPixelPercent,
     differenceImage: outputPath.slice(projectRoot.length + 1),
+    sideBySide: pairPath.slice(projectRoot.length + 1),
   });
 }
 

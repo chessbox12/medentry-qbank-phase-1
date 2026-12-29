@@ -4,6 +4,17 @@
   "statusValues": ["open", "in_progress", "blocked", "verified"],
   "items": [
     {
+      "id": "P1-VIS-002",
+      "priority": "P1",
+      "area": "integration",
+      "title": "Recapture the changed Practice, Attempt Details and Answer Review screens",
+      "status": "in_progress",
+      "owner": "integrator",
+      "evidence": ["TEST_RESULTS.md", "scripts/visual-compare.mjs", "evaluation/visual-manifest.json"],
+      "remainingEvidence": "Run the latest server and static Playwright suites in a browser-capable environment, then inspect the masked pairs. Existing captures are stale.",
+      "acceptance": "All three fresh pairs pass unchanged thresholds and remaining visible differences are tracked."
+    },
+    {
       "id": "P0-QS-001",
       "priority": "P0",
       "area": "question-interface",
@@ -109,7 +120,7 @@
         "tests/import/question-import.test.ts",
         "tests/unit/question-source.test.ts"
       ],
-      "remainingEvidence": "The schema-3 private importer/provider, sealed provenance, attempt-scoped media routes and public-build guards pass 60 focused synthetic tests. Each asset persists a SHA-256 contentDigest, requires the digest in its filename and is rehashed at import, load and serve time. Ordered semantic bank versions ignore timestamp/formatting/path noise but rotate for observable question/asset order and real content changes. Unresolved visuals and incomplete tables are excluded; accepted tables gain a verified caption and statement explanations persist. VR passage metadata can now express exact whole-passage reachable counts without making any private record eligible. Source metadata contains no explicit human approvals, so zero real records are imported; selected DM/QR candidates still require manual record and per-asset approval, while VR remains structurally ineligible.",
+      "remainingEvidence": "The schema-3 private importer/provider, sealed provenance, attempt-scoped media routes and public-build guards pass 67 focused synthetic tests. Each asset persists a SHA-256 contentDigest, requires the digest in its filename and is rehashed at import, load and serve time. Ordered semantic bank versions ignore timestamp/formatting/path noise but rotate for observable question/asset order and real content changes. Unresolved visuals and incomplete tables are excluded; accepted tables gain a verified caption and statement explanations persist. Two VR passages containing eight records qualify structurally. The DM and QR exports have 3,728 and 5,822 candidates respectively. All require human approval of the record and applicable assets. No records were imported.",
       "acceptance": "A reproducible local import validates answers, explanations and image references, imports only explicitly complete/validated VR, DM and QR records, records exclusions without source mutation, and exposes no proprietary content to Git or deployment."
     },
     {

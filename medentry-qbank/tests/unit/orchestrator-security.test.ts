@@ -167,8 +167,11 @@ describe('trusted autonomous runtime boundary', () => {
     expect(rejected.stdout).toMatch(/question_data reported non-owned path/);
   });
 
-  it('launches the canonical dry run with all six private manifests present and leaves their metadata unchanged', () => {
-    const importedRoot = resolve(root, 'data/imported');
+  it('leaves all six synthetic private manifests unchanged during a canonical dry run', () => {
+    // A clean checkout must be testable without access to personal source banks.
+    const tempRoot = mkdtempSync(join(tmpdir(), 'medentry-canonical-dry-run-'));
+    const isolatedRoot = makeTestProject(tempRoot);
+    const importedRoot = join(isolatedRoot, 'data', 'imported');
     const expectedManifests = [
       'dm-validation-candidates-current.json',
       'dm-validation-candidates.json',
@@ -177,6 +180,9 @@ describe('trusted autonomous runtime boundary', () => {
       'vr-validation-candidates-current.json',
       'vr-validation-candidates.json',
     ];
+    for (const name of expectedManifests) {
+      writeFileSync(join(importedRoot, name), JSON.stringify({ synthetic: name, records: [] }));
+    }
     expect(readdirSync(importedRoot).sort()).toEqual(expectedManifests.slice().sort());
     const metadata = () => Object.fromEntries(expectedManifests.map((name) => {
       const stat = lstatSync(join(importedRoot, name));
@@ -191,9 +197,9 @@ describe('trusted autonomous runtime boundary', () => {
       }];
     }));
     const before = metadata();
-    const runtimeBase = join(mkdtempSync(join(tmpdir(), 'medentry-canonical-dry-run-')), 'trusted-runtime');
-    const dryRun = spawnSync('bash', [resolve(root, 'run.sh')], {
-      cwd: root,
+    const runtimeBase = join(tempRoot, 'trusted-runtime');
+    const dryRun = spawnSync('bash', [resolve(isolatedRoot, 'run.sh')], {
+      cwd: isolatedRoot,
       env: {
         ...process.env,
         ME_ORCHESTRATOR_RUNTIME_ROOT: runtimeBase,
@@ -221,11 +227,8 @@ describe('trusted autonomous runtime boundary', () => {
     expect(metadata()).toEqual(before);
   }, 300_000);
 
-  it('restarts its owned preview across two cycles without leaving localhost listeners', () => {
-    const tempRoot = mkdtempSync(join(tmpdir(), 'medentry-preview-lifecycle-'));
+  function makeTestProject(tempRoot: string) {
     const isolatedRoot = join(tempRoot, 'project');
-    const fakeBin = join(tempRoot, 'bin');
-    const runtimeBase = join(tempRoot, 'runtime-base');
     mkdirSync(isolatedRoot);
     for (const path of [
       'AGENTS.md', 'index.html', 'package.json', 'run.sh', 'status.sh', 'stop.sh',
@@ -234,6 +237,14 @@ describe('trusted autonomous runtime boundary', () => {
     ]) cpSync(resolve(root, path), join(isolatedRoot, path), { recursive: true });
     symlinkSync(resolve(root, 'node_modules'), join(isolatedRoot, 'node_modules'));
     mkdirSync(join(isolatedRoot, 'data', 'imported'), { recursive: true });
+    return isolatedRoot;
+  }
+
+  it('restarts its owned preview across two cycles without leaving localhost listeners', () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'medentry-preview-lifecycle-'));
+    const isolatedRoot = makeTestProject(tempRoot);
+    const fakeBin = join(tempRoot, 'bin');
+    const runtimeBase = join(tempRoot, 'runtime-base');
     mkdirSync(fakeBin);
     const fakeCodex = join(fakeBin, 'codex');
     writeFileSync(fakeCodex, `#!/bin/bash

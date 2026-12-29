@@ -1,9 +1,13 @@
 # Latest verification results
 
 Date: 29 Dec 2026
-Commit under test: dirty integration worktree based on `1359db7`
+## Follow-up on qbank-integration after 7c726ba
 
-## Current integration gate
+The full regression stopped at the unit stage. TypeScript and ESLint passed. Of 114 tests, 107 passed and seven supervisor tests failed under macOS restrictions on nested sandboxing and process inspection. The lifecycle test now creates six synthetic manifests in an isolated test project. It no longer enumerates an operator's private import directory.
+
+The eight product test files passed all 100 tests separately and the production build succeeded. Playwright discovered 134 server workflows. Fresh browser execution is still required. The local environment denied loopback listeners and Chrome exited on launch. The desktop task also failed to load the native Rolldown binding. The visual comparison command rejected stale Attempt Details, Answer Review and Practice Category captures. It now generates masked side-by-side views in the ignored diff folder for each fresh pair. Never reuse the old figures as current results.
+
+## Earlier integration gate based on 1359db7
 
 Command: `npm run test:regression`; downstream build, browser and visual components were continued separately after the canonical command stopped at Vitest.
 

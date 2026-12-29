@@ -12,16 +12,18 @@ Completed:
 - Moved the only permitted reviewed-media output from Vite `public/` to ignored `data/imported/assets/<section>/`. Private bundles now retain relative subdirectories such as `assets/dm/<hashed-file>` and the CLI rejects public/dist output.
 - Existing ignored local candidate manifests remain entirely unvalidated and zero real records were imported. They use the prior schema and must be regenerated before human review rather than migrated into implicit approval.
 - Schema-3 bundles carry a canonical `bundleContentDigest` over the full bundle payload. Runtime activation requires the matching out-of-band `MEDENTRY_TRUSTED_BUNDLE_DIGESTS` entry for every configured file; the validation-manifest digest remains sealed provenance and is not a runtime trust token.
-- The current synthetic-only importer/provider suite passes 62/62 tests. No existing question database was read or modified.
+- A separate read-only audit on 29 Dec 2026 identified 8 VR candidates in two complete passages from 14,466 records, 3,728 DM candidates from 5,307 and 5,822 QR candidates from 6,579. No real candidate was approved or imported. No manifest, source file or asset was changed.
+- Nested VR captures require four siblings, exact option boundaries, matching answer and explanation review labels, matching choice text and no unresolved review flags. A malformed or duplicate sibling excludes the entire group. The importer checks every sibling approval before copying any media.
+- The importer rejects malformed or duplicate choices, malformed extra statements and non-boolean media approvals. The synthetic importer/provider suite passed 67/67, focused ESLint and the Node TypeScript project passed.
 
 Restart point:
 
 1. Regenerate the ignored VR/DM/QR candidate manifests with the schema-2 audit command. Do not carry any prior approval forward automatically.
-2. Manually review selected DM/QR candidates and set `validated: true`, the exact `sourceDigest`, record-level `mediaReviewed: true`, and each asset's `mediaReviewed: true`. Keep `source-capture` unless a human explicitly chooses `question` or `explanation`.
+2. Have a human review the selected questions, including every member of any selected VR passage. Only approved records may have `validated: true` with the exact `sourceDigest`. For media, require record-level `mediaReviewed: true` and each asset's `mediaReviewed: true`. Keep `source-capture` unless a human explicitly chooses `question` or `explanation`.
 3. Run the importer to ignored local output, inspect the hashed exclusions and normalised schema-3 contract, and record the printed trusted bundle digest.
 4. Configure exactly one ordered `MEDENTRY_TRUSTED_BUNDLE_DIGESTS` value per ordered `MEDENTRY_IMPORTED_BANK_FILES` entry. Never substitute the validation-manifest digest. Regenerate legacy schema-2 bundles; the provider rejects them and the former validation-digest-only setting with migration guidance.
 5. Keep reviewed relative media behind the attempt-scoped server route that rechecks role, attempt membership, real-path containment and regular-file status below `data/imported/assets/`; never use Vite `public/` or expose a source path.
-6. Keep VR excluded until a source with complete answers, explanations and explicit validation is available.
+6. Leave all other records excluded. Never infer approval from automated review flags or reuse old candidate manifests.
 
 ## Historical adversarial boundary audit checkpoint
 

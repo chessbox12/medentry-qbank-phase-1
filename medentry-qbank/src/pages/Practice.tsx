@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { AlertTriangle, ChevronLeft, Info, Play, RotateCcw, Sparkles } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, Info, Play } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAppState } from '../context';
@@ -107,6 +107,8 @@ export function Practice() {
   const supportsQuestionCount = (questions: number) => questions > 0 && (supportedQuestionCounts
     ? supportedQuestionCounts.includes(questions)
     : questions <= eligibleQuestionCount);
+  const timedCountIsValid = timedChoices[activeSection].some((choice) => choice.questions === count)
+    && supportsQuestionCount(count);
 
   useEffect(() => {
     if (step === 'subtest') return;
@@ -168,14 +170,12 @@ export function Practice() {
 
   const chooseSection = (value: Section) => {
     editConfiguration();
-    const fixtureCount = data?.fixtureCounts[value] ?? questionsPerUnit[value];
-    const firstTimedChoice = timedChoices[value][0].questions;
     setSection(value);
     setSelectedCategories([]);
     setCategoryScope('specific');
     setMode('timed');
     setUnitsInput('1');
-    setCount(Math.min(firstTimedChoice, fixtureCount));
+    setCount(timedChoices[value][0].questions);
     sessionStorage.setItem('practice-section', value);
     sessionStorage.removeItem('practice-categories');
     sessionStorage.removeItem('practice-category-scope');
@@ -191,6 +191,7 @@ export function Practice() {
   };
   const start = async () => {
     if (startPendingRef.current || clearPendingRef.current) return;
+    if (mode === 'timed' && !timedCountIsValid) return;
     if (mode === 'untimed' && !unitsAreValid) {
       setActionError(unitsValidation || 'Choose a valid number of units.');
       return;
@@ -270,27 +271,28 @@ export function Practice() {
     : fixtureCount;
   const unitQuestionCounts = scopedSelection?.unitQuestionCounts;
   const unitSize = Math.max(1, Math.min(questionsPerUnit[activeSection], availableQuestionCount));
-  const maxUnits = unitQuestionCounts?.length ?? Math.max(1, Math.floor(availableQuestionCount / unitSize));
+  const maxUnits = unitQuestionCounts?.length ?? Math.floor(availableQuestionCount / unitSize);
   const parsedUnits = Number(unitsInput);
   const unitsAreWhole = /^\d+$/.test(unitsInput) && Number.isInteger(parsedUnits);
   const unitsAreValid = unitsAreWhole && parsedUnits >= 1 && parsedUnits <= maxUnits;
-  const unitsValidation = unitsInput === ''
-    ? 'Enter the number of units.'
-    : !unitsAreWhole
-      ? 'Number of units must be a whole number.'
-      : parsedUnits < 1
-        ? 'Number of units must be at least 1.'
-        : parsedUnits > maxUnits
-          ? `Max questions limit is ${unitQuestionCounts?.at(-1) ?? maxUnits * unitSize}.`
-          : '';
+  const unitsValidation = !maxUnits
+    ? 'No practice units are available for this selection.'
+    : unitsInput === ''
+      ? 'Enter the number of units.'
+      : !unitsAreWhole
+        ? 'Number of units must be a whole number.'
+        : parsedUnits < 1
+          ? 'Number of units must be at least 1.'
+          : parsedUnits > maxUnits
+            ? `Max questions limit is ${unitQuestionCounts?.at(-1) ?? maxUnits * unitSize}.`
+            : '';
   const questionsForUnits = (units: number) => unitQuestionCounts?.[units - 1] ?? units * unitSize;
   const supportedCountKey = supportedQuestionCounts?.join(',') ?? `range:${eligibleQuestionCount}`;
   const unitCountKey = unitQuestionCounts?.join(',') ?? `fixed:${unitSize}:${maxUnits}`;
   useEffect(() => {
     if (step !== 'time' || !data) return;
     if (mode === 'timed') {
-      const countIsSupported = count > 0 && (supportedQuestionCounts ? supportedQuestionCounts.includes(count) : count <= eligibleQuestionCount);
-      if (!countIsSupported) {
+      if (!timedCountIsValid) {
         setCount(timedChoices[activeSection].find((choice) => supportedQuestionCounts
           ? supportedQuestionCounts.includes(choice.questions)
           : choice.questions <= eligibleQuestionCount)?.questions ?? 0);
@@ -298,7 +300,7 @@ export function Practice() {
       return;
     }
     if (unitsAreValid) setCount(unitQuestionCounts?.[parsedUnits - 1] ?? parsedUnits * unitSize);
-  }, [activeSection, count, data, eligibleQuestionCount, mode, parsedUnits, step, supportedCountKey, supportedQuestionCounts, unitCountKey, unitQuestionCounts, unitSize, unitsAreValid]);
+  }, [activeSection, data, eligibleQuestionCount, mode, parsedUnits, step, supportedCountKey, supportedQuestionCounts, timedCountIsValid, unitCountKey, unitQuestionCounts, unitSize, unitsAreValid]);
   const chooseMode = (value: 'timed' | 'untimed') => {
     editConfiguration();
     setMode(value);
@@ -334,15 +336,21 @@ export function Practice() {
       <div className="page-card practice-page">
         <div className={`practice-heading ${incomplete.length > 0 ? 'has-incomplete' : ''}`}>
           <h1>Practice</h1>
-          {incomplete.length > 0 && <div className="incomplete-banner"><span>{staleIncomplete.length > 0 ? `${staleIncomplete.length} unfinished QBank practice ${staleIncomplete.length === 1 ? 'attempt uses' : 'attempts use'} an older question bank. Clear ${staleIncomplete.length === 1 ? 'it' : 'them'} to restart safely.` : `You have ${incomplete.length} incomplete QBank practice ${incomplete.length === 1 ? 'attempt' : 'attempts'}.`}</span><div>{resumableIncomplete[0] && <button className="button primary" onClick={() => navigate(`/attempt/${resumableIncomplete[0].id}`)}>CONTINUE</button>}<button ref={clearTriggerRef} className="button outline" onClick={() => setDialog(staleIncomplete.length > 0 ? 'stale' : 'all')}>{staleIncomplete.length > 0 ? 'CLEAR & RESTART' : 'CLEAR'}</button></div></div>}
+          {incomplete.length > 0 && <div className="incomplete-banner"><span>{staleIncomplete.length > 0 ? `${staleIncomplete.length} unfinished QBank practice ${staleIncomplete.length === 1 ? 'attempt uses' : 'attempts use'} an older question bank. Clear ${staleIncomplete.length === 1 ? 'it' : 'them'} to restart safely.` : `You have ${incomplete.length} incomplete QBank practice ${incomplete.length === 1 ? 'attempt' : 'attempts'}.`}</span><div>{resumableIncomplete[0] && <button className="button primary" onClick={() => navigate(incomplete.length > 1 ? '/ucat/qbank/history?attemptState=inprogress' : `/attempt/${resumableIncomplete[0].id}`)}>CONTINUE</button>}<button ref={clearTriggerRef} className="button outline" onClick={() => setDialog(staleIncomplete.length > 0 ? 'stale' : 'all')}>{staleIncomplete.length > 0 ? 'CLEAR & RESTART' : 'CLEAR'}</button></div></div>}
         </div>
         <div className="practice-layout">
           <aside className="setup-rail">
             <button type="button" aria-current={step === 'subtest' ? 'step' : undefined} className={`setup-step ${step === 'subtest' ? 'current' : ''} ${section ? 'done' : ''}`} onClick={() => navigate(`${practiceRoot}/subtest`)}><span>1</span><span><small>{step !== 'subtest' ? 'Subtest' : ''}</small>{step !== 'subtest' ? sectionNames[activeSection] : 'Subtest'}</span></button>
             <button type="button" disabled={step !== 'time'} aria-current={step === 'category' ? 'step' : undefined} className={`setup-step ${step === 'category' ? 'current' : ''} ${categoriesAreValid ? 'done' : ''}`} onClick={() => navigate(`${practiceRoot}/category`)}><span>2</span><span><small>{step === 'time' ? 'Category' : ''}</small>{step === 'time' ? (categoryScope === 'all' && categoriesAreValid && selectedCategories.length === activeCategories.length ? 'All Question Types' : selectedCategories.join(', ')) : 'Category'}</span></button>
             <div aria-current={step === 'time' ? 'step' : undefined} className={`setup-step ${step === 'time' ? 'current' : ''}`}><span>3</span><div>Time</div></div>
-            <label className="switch-row" title="Power Up with AI is unavailable in the isolated Phase 1 build"><input type="checkbox" disabled aria-label="Power Up with AI (unavailable in Phase 1)" /><i /><span><Sparkles size={16} />Power Up with AI</span><Info size={14} /></label>
-            <label className="switch-row"><input type="checkbox" checked={retryIncorrect} disabled={busy} onChange={(event) => { editConfiguration(); setRetryIncorrect(event.target.checked); }} /><i /><span><RotateCcw size={16} />Retry incorrect</span><Info size={14} /></label>
+            <label className="switch-row" title="Power Up with AI is unavailable in the isolated Phase 1 build">
+              <input type="checkbox" disabled aria-label="Power Up with AI (unavailable in Phase 1)" />
+              <i aria-hidden="true" /><span>Power Up with AI</span><Info size={16} aria-hidden="true" />
+            </label>
+            <label className="switch-row" title="Only include questions you previously missed in this selection">
+              <input type="checkbox" checked={retryIncorrect} disabled={busy} onChange={(event) => { editConfiguration(); setRetryIncorrect(event.target.checked); }} />
+              <i aria-hidden="true" /><span>Retry incorrect</span><Info size={16} aria-hidden="true" />
+            </label>
           </aside>
           <section className={`setup-content setup-content-${step}`} key={step}>
             {step !== 'subtest' && <button type="button" className="practice-mobile-back" onClick={() => navigate(`${practiceRoot}/${step === 'time' ? 'category' : 'subtest'}`)}><ChevronLeft size={14} />{step === 'time' ? 'Category' : 'Subtest'}</button>}
@@ -375,7 +383,7 @@ export function Practice() {
                   return <button key={questions} className={count === questions ? 'selected' : ''} disabled={busy || unavailable} aria-pressed={count === questions} aria-label={`${duration} — ${questions} Questions${unavailable ? ' (unavailable)' : ''}`} title={unavailable ? 'This size will be available when the complete bank is integrated.' : undefined} onClick={() => { editConfiguration(); setCount(questions); }}><strong>{duration}</strong><span>{questions}{'\u00a0'}Questions</span></button>;
                 })}</div>
                 <p className="practice-recommendation">If you would like to do longer timed practice, we recommend you do a <button onClick={() => navigate('/ucat/qbank/subtest-mocks')}>Subtest Mock</button> or a <button onClick={() => navigate('/ucat/qbank/full-exam-mocks')}>Full Mock</button>.</p>
-                <button className="button primary start-practice" disabled={busy || !supportsQuestionCount(count)} onClick={start}>START PRACTICE <Play size={18} /></button>
+                <button className="button primary start-practice" disabled={busy || !timedCountIsValid} onClick={start}>START PRACTICE <Play size={18} /></button>
               </div> : <div id="practice-panel-untimed" className="mode-panel untimed-panel" role="tabpanel" aria-label="UNTIMED" aria-labelledby="practice-tab-untimed" key="untimed">
                 <div className="untimed-advice"><Info size={15} /><p>We recommend that you select timed practice to simulate the live UCAT and so more accurate feedback can be provided.</p></div>
                 <h3>How many questions / units would you like to practice?</h3>

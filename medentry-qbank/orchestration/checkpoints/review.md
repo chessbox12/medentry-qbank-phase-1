@@ -131,3 +131,11 @@ Integrator handoff: run `npx playwright test tests/e2e/review.spec.ts --project=
 - `npm run typecheck`, owned-file ESLint and `git diff --check` passed. Playwright was not run from this worker, per role constraints.
 
 Integrator handoff: run `npx playwright test tests/e2e/review.spec.ts --project=desktop-chrome`. The new bookmark workflow must retain `aria-pressed=false` while the first PATCH is blocked and after reload; every hostile-score iteration must show unavailable grade/performance/unit data and no retry action.
+
+## Review resume, navigation and Results grouping — 29 Dec 2026
+
+- The completed Review follow-up in `evaluation/workstreams/autonomous-reference.md` records reopening at the last question. Results now links to the latest valid number saved for that attempt in the same browser. Explicit question URLs take precedence. Only the position is saved. Invalid or inaccessible storage falls back to question one.
+- Navigating Back to a question outside the active filter clears the stale filter. The existing stable Not yet reviewed snapshot remains intact when navigating within it. The numeric rail scrolls to the active question on navigation and resize. Each question starts at the top of the desktop panes or mobile reading area.
+- The expand control recorded in `evaluation/workstreams/reference-question-ui.md` now enters and exits browser fullscreen. An embedded browser that denies fullscreen can expand Review inside its own viewport. The precise live expansion transition still needs paired verification.
+- Results uses explicit passage identifiers to keep distinct passages separate even when their categories overlap. It lists ungrouped questions separately. A wide outcome chart scrolls horizontally and supports Home and End without adding unsupported timing data.
+- TypeScript, focused ESLint and the owned diff check passed. The integrator owns browser execution of the 19 Review and Results workflows, including the new resume, fullscreen and 44-question cases. Exact same-state live parity and cross-device resume remain unverified.

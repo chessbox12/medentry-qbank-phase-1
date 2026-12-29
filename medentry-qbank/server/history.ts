@@ -1,0 +1,45 @@
+import type { Attempt, HistoryItem, Section } from '../src/types.js';
+
+// Only include category names in history. The active bank may have changed
+// since submission, so a submitted attempt uses its saved review snapshot.
+export function historySummary(attempt: Attempt, bankVersion: string): HistoryItem {
+  const { questions, review, ...summary } = attempt;
+  if (attempt.activityType !== 'practice') return summary;
+  const source = attempt.status === 'submitted' ? review
+    : attempt.bankVersion === bankVersion ? questions : [];
+  const categories = new Set((source ?? []).map(item => item.category).filter(Boolean));
+  return { ...summary, historyCategories: [...categories] };
+}
+
+const subtests: Record<Section, string> = { VR: '1', DM: '2', QR: '3', SJT: '5' };
+const observed: Record<Section, Map<string, string>> = {
+  VR: new Map([['T/F/CT', '1'], ['Reading Comprehension', '2']]),
+  DM: new Map([
+    ['Conclusions Yes/No - Interpreting Information', '3'], ['Interpreting Information', '3'],
+    ['Conclusions Yes/No - Syllogisms', '4'], ['Syllogisms', '4'],
+    ['Logic Games', '5'], ['Recognising Assumptions', '6'], ['Probability', '7'], ['Venn Diagrams', '8'],
+  ]),
+  QR: new Map([['Percentages', '22']]),
+  SJT: new Map([['Appropriateness', '12'], ['Importance', '13']]),
+};
+
+export function sectionForHistory(id: string | null): Section | '' {
+  return (Object.keys(subtests) as Section[]).find(key => subtests[key] === id) ?? '';
+}
+
+// Unmapped bank categories get an explicit local namespace. Never infer an
+// official numeric identifier from the order of the available categories.
+export function historyCategoryId(section: Section, label: string) {
+  return observed[section].get(label) ?? 'local-' + label;
+}
+
+export function historySearch(section: Section | '', category: string, status: string) {
+  const search = new URLSearchParams();
+  if (section) {
+    search.set('subtest', subtests[section]);
+    if (category) search.set('category', historyCategoryId(section, category));
+  }
+  if (status === 'active') search.set('attemptState', 'inprogress');
+  if (status === 'submitted') search.set('attemptState', 'complete');
+  return search.toString();
+}

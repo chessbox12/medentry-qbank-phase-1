@@ -197,7 +197,7 @@ function question(value: unknown, section: ImportSection, importedRoot: string, 
       }
     }
   }
-  if (renderer === 'table') {
+  if (renderer === 'table' || value.table !== undefined) {
     if (!object(value.table) || !Array.isArray(value.table.columns) || !Array.isArray(value.table.rows)) throw new Error('Imported table is incomplete');
     imported.table = {
       caption: text(value.table.caption),
@@ -315,6 +315,7 @@ export function createQuestionSource(
     return {
       bankVersion: FIXTURE_BANK_VERSION,
       source: 'synthetic-fixtures' as const,
+      isImportedSection: () => false,
       questionById: (id: string) => fixtureMap.get(id),
       questionIds: (section: Section) => fixtureQuestions.filter((item) => item.section === section).map((item) => item.id),
     };
@@ -337,6 +338,7 @@ export function createQuestionSource(
     if (sealedBundleDigest !== trustedBundleDigests[index]) {
       throw new Error('Imported question bundle does not match its trusted bundle digest');
     }
+    if (!bundle.questions.length) throw new Error('Configured question bundle contains no approved questions');
     for (const item of bundle.questions) {
       const parsed = question(item, bundle.section, importedRoot, trustedRoot);
       imported.push(parsed);
@@ -368,6 +370,7 @@ export function createQuestionSource(
   return {
     bankVersion: `local-import-${versionDigest}`,
     source: 'private-local-import' as const,
+    isImportedSection: (section: Section) => importedSections.has(section),
     questionById: (id: string) => lookupMap.get(id),
     questionIds: (section: Section) => activeQuestions.filter((item) => item.section === section).map((item) => item.id),
   };
@@ -388,6 +391,7 @@ const activeSource = createQuestionSource(configuredFiles, resolve(process.cwd()
 
 export const BANK_VERSION = activeSource.bankVersion;
 export const QUESTION_SOURCE = activeSource.source;
+export const isImportedSection = activeSource.isImportedSection;
 export const questionById = activeSource.questionById;
 export const questionIds = activeSource.questionIds;
 export const rehearsalQuestionIds = (section: Section) => fixtureQuestions.filter((item) => item.section === section).map((item) => item.id);

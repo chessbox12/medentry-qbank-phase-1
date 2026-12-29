@@ -131,10 +131,48 @@
   text-align: center;
 }
 
-.performance-panel.full .chart-unavailable::before,
-.performance-panel.full .chart-unavailable::after {
-  display: none;
-  content: none;
+.performance-panel.full .chart-unavailable {
+  background: #f9f9f9;
+}
+
+/* Reserve the left-hand plot for status and the right-hand plot for launch. */
+@media (min-width: 1024px) {
+  .performance-panel.full .chart-unavailable > span {
+    position: absolute;
+    inset: 0 calc(100% + 16px) 0 auto;
+    width: 250px;
+    display: grid;
+    align-content: center;
+    background: #f9fafb;
+    padding: 24px;
+  }
+
+  .mocks-page.full .mock-row.official {
+    min-height: 102px;
+    border-color: #e5e7eb;
+  }
+
+  .mocks-page.subtest .mock-row.official { border-color: #e0e0e0; }
+  .vue-row { border-color: #e5e7eb; }
+}
+
+@media (max-width: 1023px) {
+  .mocks-page.full .performance-panel.full .chart-unavailable {
+    height: auto;
+    min-height: 88px;
+    margin-left: 0;
+    padding: 12px 16px;
+  }
+  .mocks-page.full .performance-panel { margin-bottom: 0; }
+  .mocks-page.full .launch-panel {
+    height: auto;
+    min-height: 210px;
+    margin: 0 0 18px;
+    padding: 12px 8px 22px;
+    background: #f9f9f9;
+    text-align: center;
+  }
+  .mocks-page.full .launch-panel button { max-width: 100%; white-space: normal; }
 }
 
 .chart-unavailable > span {
@@ -229,6 +267,12 @@
 
 .history-filter h3 {
   margin: 0;
+}
+
+.history-filter select {
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
 }
 
 .history-filter input[type="date"]:disabled {

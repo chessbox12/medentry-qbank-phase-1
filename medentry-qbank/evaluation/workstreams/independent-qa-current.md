@@ -89,4 +89,3 @@ Do not call the cycle settled until:
 
 1. the sequential full regression and three named visual comparisons pass after all parallel workers stop editing;
 2. the client-asserted expiry timestamp is either documented as a controlled-client trust assumption or replaced if hostile loopback clients are in scope.
-

@@ -4,6 +4,27 @@ Updated: 29 Dec 2026
 
 This file is the persistent index of observed reference states, local routes, interaction evidence and unverified areas. The authorised MedEntry website is the source of truth. A local automated test proves implementation behaviour only; it does not by itself prove visual or behavioural parity.
 
+## Practice at 698 × 789 on 29 Dec 2026
+
+Measured in CSS pixels on the signed-in site. The Practice heading starts at (16, 72) with a 666 × 64 box and 24px type. The Subtest heading is at (40, 206) with 20px type and the introduction at (40, 250) with 16px type. In VR All, Timed and Untimed start at (40, 338) and (133, 338), measuring 93 × 50 and 114 × 50. The untimed Start Practice button sits at (40, 670), measures 194 × 48 and uses 12px type on #f2473a.
+
+Timed offers 4 through 44 in increments of four. Selecting 12, switching to untimed and back resets to four. Entering two units in untimed, switching to timed and back resets to one unit of four. Start was left untouched. These are live measurements only. Fresh local confirmation is pending.
+
+## Practice History on 29 Dec 2026
+
+With multiple unfinished attempts the Continue link targets `/ucat/qbank/history?attemptState=inprogress`. On the observed live navigation the site cleared the query and displayed All. Manually selecting In Progress produced that same target and kept the filter selected. The implementation honours the explicit link filter so the user can choose an unfinished attempt. The single-attempt transition still needs reference evidence.
+
+The Attempts radio group uses `attemptState=inprogress` or `attemptState=complete`. Questions instead offers All, Reviewed and Not Reviewed and retains the attempt query when switching back. Changing subtest removes the previous category. Clear resets the selectors, radio and query. To stays disabled without From.
+
+| Section | subtest | Observed category values |
+| --- | --- | --- |
+| VR | 1 | 1 T/F/CT, 2 Reading Comprehension |
+| DM | 2 | 3 Interpreting Information, 4 Syllogisms, 5 Logic Games, 6 Recognising Assumptions, 7 Probability, 8 Venn Diagrams |
+| QR | 3 | 22 Percentages. Other numeric mappings await verification. |
+| SJT | 5 | 12 Appropriateness, 13 Importance |
+
+The local category list comes from bank metadata. Unmapped labels use a local identifier. Category membership is derived from the saved review for submitted work and the current bank for active work. Exact reference matching for mixed-category attempts is unverified.
+
 ## Scope and evidence rules
 
 - Committed tests and the static preview use only isolated synthetic fixtures. The authorised VR/DM/QR sources have been inspected read-only for schema/count metadata; they were not modified. The ignored local adapter can accept only explicitly human-approved, digest-bound records. Approved assets persist `contentDigest`, require digest filenames and are rehashed at import, load and serve time. No real record is currently approved or imported.

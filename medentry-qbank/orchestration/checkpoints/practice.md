@@ -1,6 +1,13 @@
 # Practice worker checkpoint
 
-Updated: 27 Dec 2026 — parallel continuation
+Updated 29 Dec 2026
+
+## Current Practice handoff
+
+- The retained 1440 × 1130 Subtest and Category captures establish a 54px unfinished-attempt banner, 48px default steps, 68px completed steps and 40 × 24 switches spaced 72px apart. The switch tracks begin at x312 and y358/430 on Subtest or y378/450 on Category. Corrected the banner, row heights, centred markers, type, colours and leading icon differences in the Practice-owned files. Longer notices can grow, narrow rails keep switch labels inside the column, and keyboard focus is visible.
+- The selected timed card retains the measured two-layer shadow after pointer exit. A selection smaller than the first timed option no longer submits a hidden count. A category with zero eligible questions no longer offers an invented untimed unit.
+- Added two synthetic cases to `tests/e2e/practice.spec.ts` for those changes, including no-refresh resizing from 1440 down to 320 and back. Both TypeScript projects, focused ESLint and the owned-file diff check passed. The integrator owns browser execution and fresh visual comparison.
+- Continue with the focused Practice suite and integrated Category screenshot. Keep P0-PRA-001 open for same-state timed, untimed and Start-transition evidence. The older entries below record prior work only. The current compact setup uses the previous-step back control and hides the rail at 768px and below.
 
 ## Item continued
 

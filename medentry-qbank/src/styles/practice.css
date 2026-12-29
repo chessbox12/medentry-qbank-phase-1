@@ -1,6 +1,133 @@
 /* Practice-owned overrides. See orchestration/roles/practice.md. */
 .setup-content-category { padding-top: 6px; }
 
+/* Retained desktop Subtest and Category share a 54px alert and 86px header.
+ * Let longer restart messages and stacked actions grow the header. */
+.practice-page .incomplete-banner {
+  height: auto;
+  min-height: 54px;
+  padding: 8px 8px 8px 16px;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: #fef2f2;
+  border-radius: 8px;
+  color: #000;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.incomplete-banner > div {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.incomplete-banner .button {
+  padding-inline: 16px;
+  letter-spacing: 1.2px;
+}
+
+@media (min-width: 1101px) {
+  .practice-heading.has-incomplete {
+    height: auto;
+    min-height: 86px;
+    padding-block: 16px;
+  }
+}
+
+@media (min-width: 769px) and (max-width: 1100px) {
+  .practice-heading.has-incomplete {
+    height: auto;
+    min-height: 134px;
+    padding-bottom: 16px;
+  }
+}
+
+.practice-layout { box-shadow: none; }
+.setup-rail { border-color: #f2f2f2; }
+
+/* A completed step adds one 20px label line to the 48px row. Center the
+ * marker and its two short dashed lines even when a long summary wraps. */
+.setup-step {
+  padding: 14px 20px;
+  color: #494949;
+  overflow-wrap: anywhere;
+}
+
+.setup-step.current,
+.setup-step.done {
+  color: #202020;
+}
+
+.setup-step.current { background: #f2f2f2; }
+.setup-step.current::before { width: 1px; }
+.setup-step small { color: #a0a0a0; font-size: 14px; }
+
+.setup-step > span:first-child {
+  flex-basis: 12px;
+  width: 12px;
+  height: 12px;
+  background: transparent;
+  border-color: currentColor;
+  color: #202020;
+  font-size: 8px;
+  line-height: 1;
+}
+
+.setup-step::after,
+.setup-step:not(:first-child) > span:first-child::before {
+  content: "";
+  position: absolute;
+  left: 26px;
+  height: 13px;
+  border-left: 1px dashed #202020;
+}
+
+.setup-step::after { top: calc(50% + 8px); }
+.setup-step:not(:first-child) > span:first-child::before { bottom: calc(50% + 8px); }
+
+.setup-step + .switch-row { margin-top: 16px; }
+
+.practice-page .switch-row {
+  position: relative;
+  display: flex;
+  gap: 0;
+  padding: 24px 26px 24px 24px;
+  color: #202020;
+}
+
+.switch-row > i {
+  flex: 0 0 40px;
+  margin-right: 16px;
+  background: #d7dadf;
+}
+
+.switch-row > svg { flex: none; margin-left: auto; }
+.switch-row > span { min-width: 0; padding-right: 4px; }
+.switch-row:has(input:disabled) { cursor: not-allowed; }
+.switch-row input:focus-visible + i { outline: 2px solid #2e72a8; outline-offset: 3px; }
+
+/* Keep both the label and info glyph within the 160px setup rail. */
+@media (min-width: 769px) and (max-width: 1023px) {
+  .practice-page .switch-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px;
+    padding: 16px;
+  }
+  .switch-row > span { grid-column: 1 / -1; grid-row: 2; }
+  .switch-row > svg { grid-column: 2; grid-row: 1; }
+}
+
+.practice-page .subtest-card:not(.selected):not(:hover) { border-color: #e5e7eb; }
+.practice-page .section-bubble { background: #fff4e6; }
+.practice-page .progress-line i { background: #8ac34a; }
+
+/* Selected duration cards retain the observed two-layer shadow after the
+ * pointer leaves, including on initial and keyboard selection. */
+.size-grid button.selected:not(:disabled) {
+  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, .1), 0 4px 6px -4px rgba(0, 0, 0, .1);
+}
+
 /* The retained desktop reference keeps every section name on two lines inside
  * the fixed 256 x 158 card, including the otherwise borderline Decision
  * Making label. This also keeps icon/text proportions consistent while the

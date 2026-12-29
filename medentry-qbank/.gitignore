@@ -1,4 +1,15 @@
 node_modules/
+.env
+.env.*
+!.env.example
+*.log
+*.pem
+*.key
+*.p12
+*.pfx
+.auth/
+playwright/.auth/
+orchestration/config.env
 dist/
 data/*.sqlite*
 data/imported/

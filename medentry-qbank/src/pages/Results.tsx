@@ -6,6 +6,7 @@ import { Shell, sectionNames } from "../components/Shell";
 import { useAppState } from "../context";
 import { hasValidScore, responseOutcome } from "../scoreIntegrity";
 import type { Attempt } from "../types";
+import { lastReviewQuestion } from "./Review";
 
 export function Results() {
   const { id } = useParams();
@@ -82,14 +83,21 @@ export function Results() {
     ? Math.round((score.earned / score.possible) * 100)
     : score ? 0 : null;
   const outcomes = (attempt.review ?? []).map((question) => ({ question, ...responseOutcome(question, attempt.responses[question.id]) }));
-  const units = Array.from(outcomes.reduce((groups, outcome) => {
-    const key = `${sectionNames[outcome.question.section]} · ${outcome.question.category}`;
-    const current = groups.get(key) ?? { earned: 0, possible: 0 };
+  // A passage can contain multiple categories, and a category can span
+  // several passages. Ungrouped questions have no known shared unit.
+  const units = Array.from(outcomes.reduce((groups, outcome, index) => {
+    const { section, category, groupId, id } = outcome.question;
+    const key = groupId ? `${section}:unit:${groupId}` : `${section}:question:${id}`;
+    const current = groups.get(key) ?? {
+      title: groupId ? `Unit ${groups.size + 1}` : `Question ${index + 1}`,
+      section: sectionNames[section], categories: new Set<string>(), earned: 0, possible: 0,
+    };
+    current.categories.add(category);
     current.earned += outcome.earned;
     current.possible += 1;
     groups.set(key, current);
     return groups;
-  }, new Map<string, { earned: number; possible: number }>()).entries());
+  }, new Map<string, { title: string; section: string; categories: Set<string>; earned: number; possible: number }>()).entries());
   return (
     <Shell>
       <div className="page-card results-page">
@@ -153,7 +161,7 @@ export function Results() {
               )}
             <Link
               className="button primary wide"
-              to={`/review/${attempt.id}/1`}
+              to={`/review/${attempt.id}/${lastReviewQuestion(attempt)}`}
             >
               REVIEW QUESTIONS
             </Link>
@@ -179,6 +187,13 @@ export function Results() {
               <div
                 className="timing-chart"
                 role="img"
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  const chart = event.currentTarget;
+                  if (chart.scrollWidth <= chart.clientWidth || !['Home', 'End'].includes(event.key)) return;
+                  event.preventDefault();
+                  chart.scrollLeft = event.key === 'Home' ? 0 : chart.scrollWidth;
+                }}
                 aria-label="Per-question outcomes"
                 aria-describedby="timing-unavailable question-outcome-summary"
               >
@@ -191,7 +206,13 @@ export function Results() {
               </div>
               <div className="chart-legend"><span className="correct-dot" />Correct <span className="partial-dot" />Partially Correct <span className="incorrect-dot" />Incorrect <span className="unanswered-dot" />Unanswered</div>
             </> : <p className="result-unavailable" role="status">Question outcomes are unavailable for this attempt.</p>
-              : score && units.length ? <div className="unit-breakdown"><h2>Performance by unit</h2>{units.map(([unit, value]) => <div key={unit}><span>{unit}</span><strong>{Number(value.earned.toFixed(2))} / {value.possible}</strong></div>)}</div>
+              : score && units.length ? <div className="unit-breakdown">
+                <h2>Performance by unit</h2>
+                {units.map(([key, unit]) => <div key={key}>
+                  <span>{unit.title}<small>{unit.section} · {Array.from(unit.categories).join(' / ')}</small></span>
+                  <strong>{Number(unit.earned.toFixed(2))} / {unit.possible}</strong>
+                </div>)}
+              </div>
                 : <div className="unit-breakdown"><h2>Performance by unit</h2><p className="result-unavailable" role="status">Unit performance is unavailable for this attempt.</p></div>}
             <h2>Performance</h2>
             <div className="performance-row">
