@@ -1,0 +1,29 @@
+import type { ReactNode } from 'react';
+
+export const trainerIds = [
+  'inference', 'keyword-scanning', 'speed-reading', 'syllogisms',
+  'venn-diagram', 'arithmetic', 'graph-table', 'numeric-keypad',
+] as const;
+export type TrainerId = typeof trainerIds[number];
+export type Answers = Record<string, string>;
+export interface ScoringProps {
+  id: TrainerId;
+  level: number;
+  seed: number;
+  data: Answers;
+  elapsedMs: number;
+  limitMs: number;
+}
+export interface Score {
+  correct: number;
+  total: number;
+  explanation: string;
+}
+export interface ExerciseProps extends ScoringProps {
+  preview: boolean;
+  review: boolean;
+  update: (data: Answers) => void;
+  finish: (data: Answers) => void;
+  timer: ReactNode;
+  calculator: ReactNode;
+}

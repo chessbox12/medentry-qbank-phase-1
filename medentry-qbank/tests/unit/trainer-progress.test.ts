@@ -1,0 +1,197 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { catalogue, scoreRound, startRound, targetMs, timerValue } from '../../src/trainers/catalogue.js';
+import { trainerIds, type TrainerId } from '../../src/trainers/model.js';
+import {
+  clockText, emptyStore, finishRound, loadProgress, parseStore, saveProgress, storeKey, trainerFromSlug,
+  type Pace, type TrainerStore,
+} from '../../src/trainers/progress.js';
+import { graphCount } from '../../src/trainers/quantitative.js';
+import { readingDurationMs } from '../../src/trainers/verbal.js';
+
+const started = 1_800_000_000_000;
+const seed = 0x2357;
+const settings = (level = 1, pace: Pace = 1): TrainerStore => ({ ...emptyStore(), level, pace });
+const roundFor = (id: TrainerId, level = 1, pace: Pace = 1) => startRound(id, settings(level, pace), seed, started);
+
+describe('Trainer catalogue and clocks', () => {
+  it('exposes every trainer through exactly one route and an independent storage key', () => {
+    expect(Object.keys(catalogue).sort()).toEqual([...trainerIds].sort());
+    expect(new Set(trainerIds.map(storeKey)).size).toBe(trainerIds.length);
+    for (const id of trainerIds) {
+      expect(trainerFromSlug(id + '-trainer')).toBe(id);
+      expect(trainerFromSlug(id)).toBeUndefined();
+      const [name, seconds, instructions, tips] = catalogue[id];
+      expect(name).toBeTruthy();
+      expect(seconds).toBeGreaterThan(0);
+      expect(instructions.length).toBeGreaterThan(25);
+      expect(tips.length).toBeGreaterThan(25);
+    }
+    expect(trainerFromSlug(undefined)).toBeUndefined();
+    expect(trainerFromSlug('unknown-trainer')).toBeUndefined();
+  });
+
+  it('starts a reproducible blank round with a valid score and a positive target at all settings', () => {
+    for (const id of trainerIds) {
+      for (let level = 1; level <= 10; level++) {
+        const limits: number[] = [];
+        for (const pace of [1, 1.5, 2] as const) {
+          const round = roundFor(id, level, pace);
+          expect(round).toMatchObject({ id, level, pace, started, seed, elapsedMs: 0, data: {} });
+          expect(round.limitMs).toBeGreaterThan(0);
+          expect(roundFor(id, level, pace)).toEqual(round);
+          const score = scoreRound(round);
+          expect(score.correct).toBe(0);
+          expect(score.total).toBeGreaterThan(0);
+          expect(score.explanation).toBeTruthy();
+          limits.push(round.limitMs);
+        }
+        expect(limits[0]).toBeLessThan(limits[1]);
+        expect(limits[1]).toBeLessThan(limits[2]);
+      }
+    }
+  });
+
+  it('rounds countdowns up, countups down and crosses the minute boundary without a negative display', () => {
+    expect(clockText(59_999, true)).toBe('01:00');
+    expect(clockText(59_999)).toBe('00:59');
+    expect(clockText(60_000)).toBe('01:00');
+    expect(clockText(60_001, true)).toBe('01:01');
+    expect(clockText(-20)).toBe('00:00');
+    expect(clockText(6_000_100)).toBe('100:00');
+    for (const id of trainerIds) {
+      if (id === 'speed-reading' || id === 'graph-table') continue;
+      const round = roundFor(id);
+      expect(timerValue(round)).toEqual({ label: 'Time', value: round.limitMs, up: false });
+      expect(timerValue({ ...round, elapsedMs: round.limitMs })).toMatchObject({ value: 0 });
+      const overtime = timerValue({ ...round, elapsedMs: round.limitMs + 1_250 });
+      expect(overtime).toEqual({ label: 'Additional Time', value: 1_250, up: true });
+    }
+  });
+
+  it('gives reading and comprehension separate clocks, with extra time applied to comprehension', () => {
+    for (const level of [1, 5, 10]) {
+      const duration = readingDurationMs(seed, level);
+      for (const pace of [1, 1.5, 2] as const) {
+        const round = roundFor('speed-reading', level, pace);
+        expect(round.limitMs).toBe(duration + 60_000 * pace);
+        expect(timerValue({ ...round, elapsedMs: duration })).toMatchObject({ value: 0, up: true });
+        expect(timerValue({ ...round, elapsedMs: duration + 12_345 })).toMatchObject({ value: 12_345, up: true });
+      }
+    }
+  });
+
+  it('starts graph steps independently and freezes a checked response until the next step', () => {
+    for (const level of [1, 5, 10]) {
+      const round = roundFor('graph-table', level, 1.5);
+      const target = targetMs('graph-table', level, round.pace);
+      expect(round.limitMs).toBe(target * 2 * graphCount(level));
+      expect(timerValue(round).value).toBe(target);
+      const measure = { ...round, elapsedMs: 9_000, data: { stepStart: '5000' } };
+      expect(timerValue(measure).value).toBe(target - 4_000);
+      const checked = { ...measure, data: { ...measure.data, locked: '1', stepEnd: '8500' } };
+      expect(timerValue({ ...checked, elapsedMs: 66_000 }).value).toBe(target - 3_500);
+      expect(timerValue({ ...measure, elapsedMs: 66_000, data: { stepStart: '66000' } }).value).toBe(target);
+    }
+  });
+});
+
+describe('Trainer results and persistence', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('round-trips independent drafts and histories for all trainers without losing selections, level or timing', () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, raw: string) => values.set(key, raw),
+    });
+    for (const id of trainerIds) {
+      const draft = { ...roundFor(id, 3, 1.5), data: { answer0: '2', index: '1' }, elapsedMs: 4_576 };
+      saveProgress(id, { ...settings(3, 1.5), draft });
+    }
+    for (const id of trainerIds) {
+      const state = loadProgress(id);
+      const draft = state.draft!;
+      expect(draft).toMatchObject({ id, pace: 1.5, level: 3, seed, elapsedMs: 4_576, data: { answer0: '2', index: '1' } });
+      const score = scoreRound(draft);
+      const next = finishRound(state, draft, score, started + 6_000);
+      saveProgress(id, next);
+      const loaded = loadProgress(id);
+      expect(loaded.draft).toBeUndefined();
+      expect(loaded.history).toHaveLength(1);
+      expect(loaded.history[0]).toMatchObject({ ...draft, ...score });
+      expect(scoreRound(loaded.history[0])).toEqual(score);
+    }
+    expect(values.size).toBe(trainerIds.length);
+  });
+
+  it('rejects invalid and foreign drafts and results, keeping neighbouring valid results', () => {
+    const id = 'arithmetic';
+    const draft = { ...roundFor(id), data: { answer0: '5', index: '10' } };
+    const result = finishRound(emptyStore(), draft, scoreRound(draft), started + 1).history[0];
+    const history = [result, null, { ...result, id: 'inference' }, { ...result, total: 0 },
+      { ...result, correct: -1 }, { ...result, correct: result.total + 1 },
+      { ...result, points: 251 }, { ...result, completed: -1 }, { ...result, explanation: 9 }];
+    for (const broken of [
+      { id: 'keyword-scanning' }, { seed: 2.5 }, { level: 11 }, { pace: 3 }, { started: -1 }, { elapsedMs: -1 },
+      { limitMs: 0 }, { data: [] }, { data: { index: '-1' } }, { data: { answer0: {} } },
+    ]) {
+      const raw = JSON.stringify({ draft: { ...draft, ...broken }, history, level: 0, pace: 8 });
+      const restored = parseStore(raw, id);
+      expect(restored.draft).toBeUndefined();
+      expect(restored.history).toEqual([result]);
+      expect(restored).toMatchObject({ level: 1, pace: 1, automatic: true });
+    }
+    expect(parseStore(null, id)).toEqual(emptyStore());
+    expect(parseStore('null', id)).toEqual(emptyStore());
+    expect(parseStore('{}', id)).toEqual(emptyStore());
+  });
+
+  it('keeps the in-memory round intact on quota errors and recovers when storage works again', () => {
+    const id = 'inference';
+    const state = { ...settings(4), draft: roundFor(id, 4) };
+    const blocked = () => { throw new Error('Storage unavailable'); };
+    vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked });
+    expect(loadProgress(id)).toEqual({ ...emptyStore(), unavailable: true });
+    const failed = saveProgress(id, state);
+    expect(failed).toEqual({ ...state, unavailable: true });
+    const setItem = vi.fn();
+    vi.stubGlobal('localStorage', { getItem: () => '{bad', setItem });
+    expect(loadProgress(id).history).toEqual([]);
+    expect(saveProgress(id, failed)).toEqual({ ...state, unavailable: false });
+    expect(setItem).toHaveBeenCalledOnce();
+  });
+
+  it('records a single result per attempt, keeps the newest first, and does not mutate prior data', () => {
+    const draft = { ...roundFor('arithmetic'), elapsedMs: 50_000 };
+    const original = { ...emptyStore(), draft };
+    const score = { correct: 8, total: 10, explanation: 'Eight correct.' };
+    const first = finishRound(original, draft, score, started + 50_000);
+    const duplicate = finishRound(first, draft, score, started + 50_999);
+    expect(duplicate).toBe(first);
+    expect(first.level).toBe(2);
+    expect(first.history[0].points).toBe(200);
+    expect(original.history).toEqual([]);
+    expect(original.draft).toBe(draft);
+    const retry = { ...draft, started: started + 55_000, level: 2, elapsedMs: 100_000 };
+    const second = finishRound(first, retry, score, retry.started + retry.elapsedMs);
+    expect(second.history.map(result => result.started)).toEqual([retry.started, started]);
+    expect(second.history[0].points).toBeLessThan(first.history[0].points);
+    expect(first.history).toHaveLength(1);
+    expect(second.level).toBe(2);
+  });
+
+  it('only advances on a qualifying, in-time automatic result and never goes beyond level ten', () => {
+    const draft = roundFor('arithmetic', 9);
+    function complete(correct: number, elapsedMs: number, level = 9, automatic = true) {
+      return finishRound({ ...settings(level), automatic }, { ...draft, level, elapsedMs },
+        { correct, total: 10, explanation: 'Test' }, started + elapsedMs);
+    }
+    expect(complete(0, 1).history[0].points).toBe(0);
+    expect(complete(10, draft.limitMs).history[0].points).toBe(250);
+    expect(complete(8, draft.limitMs).level).toBe(10);
+    expect(complete(7, draft.limitMs).level).toBe(9);
+    expect(complete(9, draft.limitMs + 1).level).toBe(9);
+    expect(complete(10, 1, 10).level).toBe(10);
+    expect(complete(10, 1, 3, false).level).toBe(3);
+  });
+});
