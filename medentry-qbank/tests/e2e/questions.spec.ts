@@ -2580,8 +2580,18 @@ test('VR scrolling and responsive reflow remain contained through no-refresh res
       }));
       expect(bodyMetrics.scrollable).toBe(true);
       expect(bodyMetrics.overflow).toBeLessThanOrEqual(1);
-      await mobileScroll.evaluate((element) => { element.scrollTop = Math.min(240, element.scrollHeight - element.clientHeight); });
-      await expect.poll(() => mobileScroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+      const offset = () => mobileScroll.evaluate(element => element.scrollTop);
+      await expect.poll(offset).toBe(0);
+      // Exercise the first user scroll at the breakpoint, including the
+      // pending resize observation that can run after the key event.
+      await page.keyboard.press('PageDown');
+      await expect.poll(offset).toBeGreaterThan(0);
+      const settledOffset = await mobileScroll.evaluate(element => new Promise<number>(resolve => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(element.scrollTop)));
+      }));
+      expect(settledOffset).toBeGreaterThan(0);
+      await page.keyboard.press('PageUp');
+      await expect.poll(offset).toBe(0);
     }
 
     await page.setViewportSize({ width: 1440, height: 700 });
