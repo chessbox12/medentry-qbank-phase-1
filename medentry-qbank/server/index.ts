@@ -7,6 +7,7 @@ import type { ActivityType, Attempt, ResponseValue, Section } from '../src/types
 import { assertMockSection, MockSectionConflict } from './mock-section.js';
 import { assertValidQuestionResponse, practiceVisits, updatedFlags } from './response-validation.js';
 import { practiceClocks } from './practice-clock.js';
+import { practiceFilter } from './practice-selection.js';
 import { historySummary } from './history.js';
 import { databaseIdentity, db, resetForTests } from './db.js';
 import { authorizeAttemptAsset, BANK_VERSION, definitions, isImportedSection, publicQuestion, QUESTION_SOURCE, questionById, questionIds, rehearsalQuestionIds, readImportedAsset, scopeImportedAssets } from './question-source.js';
@@ -202,6 +203,7 @@ function attemptFromRow(row: Row): Attempt {
     currentIndex: row.current_index,
     ...(row.activity_type === 'practice' && {
       visitedIndexes: practiceVisits(parse(row.visited_indexes, []), flat.length, row.current_index),
+      practiceFilter: parse<Attempt['practiceFilter']>(row.practice_filter, undefined),
     }),
     currentSection: row.current_section,
     transitionPending: Boolean(row.transition_pending),
@@ -371,12 +373,15 @@ function createAttempt(input: StartInput) {
   }
 
   const created = now.toISOString();
+  const filter = input.activityType === 'practice' && section
+    ? practiceFilter(section, input.categories, Object.keys(categoryCounts(section)), input.retryQuestionIds !== undefined)
+    : undefined;
   const deadline = mode === 'timed' ? now.getTime() + durationSeconds * 1000 : null;
   db.prepare(`INSERT INTO attempts (
     id, activity_type, label, definition_id, section, mode, status, bank_version, created_at, updated_at,
-    deadline, active_started_at, timing_version, question_ids, responses, flags, locked_sections, review_meta
-  ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, 1, ?, '{}', '[]', '[]', '{}')`)
-    .run(id, input.activityType, label, definitionId, section, mode, BANK_VERSION, created, created, deadline, now.getTime(), JSON.stringify(ids));
+    deadline, active_started_at, timing_version, question_ids, responses, flags, locked_sections, review_meta, practice_filter
+  ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, 1, ?, '{}', '[]', '[]', '{}', ?)`)
+    .run(id, input.activityType, label, definitionId, section, mode, BANK_VERSION, created, created, deadline, now.getTime(), JSON.stringify(ids), filter ? JSON.stringify(filter) : null);
   const createdRow = getRow(id)!;
   practiceNow(createdRow);
   return attemptFromRow(createdRow);

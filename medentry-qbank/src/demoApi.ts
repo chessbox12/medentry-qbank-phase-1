@@ -5,6 +5,7 @@ import { assertMockSection } from '../server/mock-section.js';
 import { assertValidQuestionResponse, practiceVisits, updatedFlags } from '../server/response-validation.js';
 import { historySummary } from '../server/history.js';
 import { practiceClocks } from '../server/practice-clock.js';
+import { practiceFilter } from '../server/practice-selection.js';
 import { activePracticeIds, completePassageGroups, retrySelection, leastSeenFirst, practiceAvailability, readableQuestion, readableReview, retryInventory, validateDmCategories, validatePracticeCount } from '../server/practice-selection.js';
 
 const clocks = practiceClocks();
@@ -405,6 +406,9 @@ function createAttempt(input: StartInput) {
     elapsedSeconds: 0,
     currentIndex: 0,
     ...(input.activityType === 'practice' && { visitedIndexes: [0] }),
+    ...(input.activityType === 'practice' && section && {
+      practiceFilter: practiceFilter(section, input.categories, Object.keys(categoryCounts(section)), input.retryQuestionIds !== undefined),
+    }),
     currentSection: 0,
     transitionPending: false,
     questionIds: ids,

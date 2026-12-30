@@ -51,6 +51,8 @@ export type Attempt = {
   visitedIndexes?: number[];
   /** Static adapter persistence for an explicitly quit Practice set. */
   practiceReserved?: boolean;
+  /** Topics requested at setup, including any absent from a short draw. */
+  practiceFilter?: { all: boolean; categories: string[] };
   currentSection: number;
   transitionPending: boolean;
   questionIds: Record<Section, string[]>;

@@ -122,7 +122,7 @@ it('covers all 23 DM and QR topics and scores every new exercise from the saved 
   expect(data.categories.DM).toHaveLength(6);
   expect(data.categories.QR).toHaveLength(17);
   for (const section of ['DM', 'QR'] as const) {
-    const original = practiceIds(section).filter(id => /^(topic|assumption)-v1-/.test(id));
+    const original = practiceIds(section).filter(id => /^(topic|assumption)-v\d+-/.test(id));
     expect(original).toHaveLength(section === 'DM' ? 12 : 112);
     for (let start = 0; start < original.length; start += 30) {
       const ids = original.slice(start, start + 30);
@@ -169,6 +169,16 @@ it('keeps mixed QR topics in short sessions with fresh items, readable charts an
 });
 
 it('retains old keys for grading without offering superseded questions in new sets', async () => {
+  for (const i of [2, 3]) {
+    const oldId = 'assumption-v1-' + i;
+    const original = practiceQuestion(oldId)!;
+    const current = activePracticeQuestion('assumption-v2-' + i)!;
+    expect(original.stimulus).not.toBe(current.stimulus);
+    expect(current.options).toEqual(original.options);
+    expect(current.correct).toEqual(original.correct);
+    expect(activePracticeQuestion(oldId)).toBeUndefined();
+    expect(practiceIds('DM')).not.toContain(oldId);
+  }
   const fixtures = createQuestionSource();
   for (const q of legacyQuestions) {
     expect(activePracticeQuestion(q.id)).toBeUndefined();

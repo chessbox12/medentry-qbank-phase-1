@@ -37,9 +37,19 @@ export function continuationPath(attempt: Attempt, data: Bootstrap | null, same:
   const section = attempt.section;
   const review = attempt.review;
   if (!section || !data || !canPracticeAgain(attempt, data) || !review?.length || review.some(q => !q.category)) return null;
-  const categories = [...new Set(review.map(q => q.category))];
+  const drawn = [...new Set(review.map(q => q.category))];
   const counts = data.categoryCounts[section];
   const active = new Set(data.categories[section].filter(category => (section !== 'QR' && section !== 'DM') || counts[category] > 0));
+  // Older attempts have only the actual draw. Never invent a broader
+  // selection for those, or restore damaged or obsolete category keys.
+  const filter = attempt.practiceFilter;
+  if (filter !== undefined && (!filter || attempt.activityType !== 'practice'
+    || (section !== 'DM' && section !== 'QR') || typeof filter.all !== 'boolean'
+    || !Array.isArray(filter.categories) || !filter.categories.length
+    || filter.categories.length !== new Set(filter.categories).size
+    || drawn.some(key => !filter.categories.includes(key))
+    || filter.all !== (filter.categories.length === active.size))) return null;
+  const categories = filter?.categories ?? drawn;
   if (categories.some(category => !active.has(category))) return null;
   const all = categories.length === active.size;
   if (!all) {

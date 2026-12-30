@@ -23,6 +23,27 @@ async function submit(page: Page) {
   await page.locator('.timing-chart a').first().click();
 }
 
+test('Keep Practicing restores All after a four-question QR set and a page reload', async ({ page }) => {
+  await page.goto('/medentry-qbank-phase-1/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: /^Quantitative Reasoning/ }).click();
+  await page.getByRole('button', { name: 'All Quantitative Reasoning Question Types' }).click();
+  await page.getByRole('tab', { name: 'UNTIMED' }).click();
+  await page.getByRole('spinbutton').fill('1');
+  await page.getByRole('button', { name: 'START PRACTICE' }).click();
+  await page.getByRole('button', { name: 'Navigator', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Navigator' }).getByRole('button', { name: 'Question 4', exact: true }).click();
+  await page.keyboard.press('Alt+n');
+  await page.getByRole('button', { name: 'End Review' }).click();
+  await page.getByRole('dialog', { name: 'End Review' }).getByRole('button', { name: 'Yes', exact: true }).click();
+  const keep = page.getByRole('button', { name: 'KEEP PRACTICING' });
+  await expect(keep).toBeVisible();
+  await page.reload();
+  await keep.click();
+  await page.getByRole('dialog', { name: 'Keep practicing' }).getByRole('button', { name: 'GO' }).click();
+  await expect(page).toHaveURL(/practice\/time$/);
+  await expect(page.locator('.setup-step').nth(1)).toContainText('All Question Types');
+});
+
 test('Recognising Assumptions opens a full question and keeps its answer in Review', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await startSet(page, 'Decision Making', ['Recognising Assumptions']);

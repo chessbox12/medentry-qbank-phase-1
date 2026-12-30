@@ -116,6 +116,38 @@ describe('static demo attempt integrity', () => {
     expect((await demoApi.attempt(dm.id)).section).toBe('DM');
   });
 
+  it.each([['DM', 5], ['DM', 10], ['QR', 4], ['QR', 8], ['QR', 12]] as const)(
+    'continues the entire selected %s bank after a short draw of %i questions', async (section, questionCount) => {
+      const storage = new MemoryStorage();
+      vi.stubGlobal('sessionStorage', storage);
+      const categories = (await demoApi.bootstrap()).categories[section];
+      const start = await demoApi.start({ activityType: 'practice', section, questionCount, mode: 'timed', categories });
+      await demoApi.submit(start.id);
+      const saved = await demoApi.attempt(start.id);
+      const data = await demoApi.bootstrap();
+      expect(saved.practiceFilter).toEqual({ all: true, categories });
+      expect(continuationPath(saved, data, true)).toBe('/ucat/qbank/practice/time');
+      expect(storage.getItem('practice-category-scope')).toBe('all');
+      expect(JSON.parse(storage.getItem('practice-categories')!)).toEqual(categories);
+      for (const malformed of [[], categories.slice(1), [...categories.slice(1), 'unknown'], [...categories, categories[0]]]) {
+        expect(continuationPath({ ...saved, practiceFilter: { all: true, categories: malformed } }, data, true)).toBeNull();
+      }
+      expect(data.attempts).toHaveLength(1);
+    });
+
+  it('restores all chosen topics when fewer than the number selected were drawn', async () => {
+    const storage = new MemoryStorage();
+    vi.stubGlobal('sessionStorage', storage);
+    const categories = ['Recognising Assumptions', 'Probability', 'Syllogisms'];
+    const start = await demoApi.start({ activityType: 'practice', section: 'DM', questionCount: 1, mode: 'untimed', categories });
+    const saved = await demoApi.submit(start.id);
+    expect(continuationPath(saved, await demoApi.bootstrap(), true)).toBe('/ucat/qbank/practice/time');
+    expect(storage.getItem('practice-category-scope')).toBe('specific');
+    expect(JSON.parse(storage.getItem('practice-categories')!)).toEqual(categories);
+    expect(continuationPath({ ...saved, practiceFilter: undefined }, await demoApi.bootstrap(), true)).toBe('/ucat/qbank/practice/time');
+    expect(JSON.parse(storage.getItem('practice-categories')!)).toEqual([categories[0]]);
+  });
+
   it('retains a DM multi-selection through submission, retry and Keep Practicing', async () => {
     const storage = new MemoryStorage();
     vi.stubGlobal('sessionStorage', storage);

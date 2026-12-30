@@ -34,6 +34,7 @@ db.exec(`
     current_index INTEGER NOT NULL DEFAULT 0,
     visited_indexes TEXT NOT NULL DEFAULT '[]',
     practice_reserved INTEGER NOT NULL DEFAULT 0,
+    practice_filter TEXT,
     current_section INTEGER NOT NULL DEFAULT 0,
     transition_pending INTEGER NOT NULL DEFAULT 0,
     question_ids TEXT NOT NULL,
@@ -60,6 +61,9 @@ if (!attemptColumns.some((column) => column.name === 'visited_indexes')) {
 
 if (!attemptColumns.some(column => column.name === 'practice_reserved')) {
   db.exec('ALTER TABLE attempts ADD COLUMN practice_reserved INTEGER NOT NULL DEFAULT 0');
+}
+if (!attemptColumns.some(column => column.name === 'practice_filter')) {
+  db.exec('ALTER TABLE attempts ADD COLUMN practice_filter TEXT');
 }
 
 export function resetForTests() {

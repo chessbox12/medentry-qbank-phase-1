@@ -5,6 +5,17 @@ import { isValidQuestionResponse } from './response-validation.js';
 
 export const dmMaximumCategories = 4;
 
+export function practiceFilter(section: Section, requested: string[] | undefined, available: string[], retry: boolean): Attempt['practiceFilter'] {
+  if (section !== 'DM' && section !== 'QR') return;
+  if (!requested?.length && retry) return;
+  const topics = requested?.length ? requested : available;
+  const active = new Set(available);
+  if (!topics.length || new Set(topics).size !== topics.length || topics.some(key => !active.has(key))) {
+    throw new Error('Choose distinct, available Practice categories.');
+  }
+  return { all: topics.length === active.size, categories: [...topics] };
+}
+
 // Explicit selections must fit one subtest. A caller omitting a count is
 // requesting the entire eligible set, including saved incorrect-only retries.
 export function validatePracticeCount(requested: number | undefined, available: number, maximum: number) {

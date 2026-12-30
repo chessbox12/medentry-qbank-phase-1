@@ -9,6 +9,19 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post(`${api}/test/reset`)).ok()).toBeTruthy();
 });
 
+test('Short Practice keeps its original topic selection through SQLite submission and reload', async ({ request }) => {
+  const categories = ['Syllogisms', 'Probability', 'Logical Puzzles'];
+  const start = await request.post(`${api}/attempts`, {
+    data: { activityType: 'practice', section: 'DM', categories, questionCount: 1, mode: 'untimed' },
+  });
+  expect(start.status()).toBe(201);
+  const url = `${api}/attempts/${(await start.json()).id}`;
+  expect((await request.post(url + '/submit')).ok()).toBe(true);
+  const saved = await (await request.get(url)).json();
+  expect(saved.review).toHaveLength(1);
+  expect(saved.practiceFilter).toEqual({ all: false, categories });
+});
+
 test('Practice visit history accepts only validated saved positions and survives reloading the attempt', async ({ request }) => {
   const created = await request.post(`${api}/attempts`, {
     data: { activityType: 'practice', section: 'QR', questionCount: 4, mode: 'untimed' },

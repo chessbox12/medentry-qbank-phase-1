@@ -11,11 +11,11 @@ const argumentsByTopic = [
     'The gallery owns its web server.', 'Some people who would otherwise stay away will be persuaded to visit by the online guide.',
     'Every current visitor reads the guide.', 'The exhibition will be extended.',
     'The guide must bring in someone who would not have come anyway. Existing visitors can ignore it.'],
-  ['Installing a second ticket machine will shorten the queue because two customers can buy tickets at once.',
+  ['The station has one ticket machine. Adding an identical machine will allow the station to process more purchases per minute during the morning rush.',
     'Both machines will always have equal queues.', 'The two machines can process purchases at the same time.',
     'All customers pay in cash.', 'The new machine is faster than the old one.',
-    'The proposed mechanism requires concurrent purchases. A second machine can help even if it is slower.'],
-  ['Replacing paper forms with shorter online forms will reduce the total time spent checking applications.',
+    'Each machine works at the same speed. If only one can process payments at a time, adding a machine cannot raise the maximum processing rate.'],
+  ['The office processes the same number of applications each month. Replacing its paper forms with shorter online forms will reduce the total checking time by removing several checks.',
     'No applicant will ever make a mistake.', 'Any extra checks needed for the online system will take less time than the checks it removes.',
     'The number of applicants will fall.', 'All staff prefer the new forms.',
     'If the new checks consumed all the time saved, total checking time would not fall.'],
@@ -60,10 +60,22 @@ function choices(index: number, answer: string, alternatives: string[]) {
   return { correct: 'ABCD'[position], options: labels.map((text, i) => ({ id: 'ABCD'[i], text })) };
 }
 
+const earlierArguments = new Map([
+  [2, { stimulus: 'Installing a second ticket machine will shorten the queue because two customers can buy tickets at once.',
+    explanation: 'The proposed mechanism requires concurrent purchases. A second machine can help even if it is slower.' }],
+  [3, { stimulus: 'Replacing paper forms with shorter online forms will reduce the total time spent checking applications.' }],
+]);
+
 export const assumptions: ReviewQuestion[] = argumentsByTopic.map(([stimulus, a, answer, b, c, explanation], i) => ({
-  id: 'assumption-v1-' + i, section: 'DM', category: 'Recognising Assumptions', renderer: 'single',
+  id: (earlierArguments.has(i) ? 'assumption-v2-' : 'assumption-v1-') + i,
+  section: 'DM', category: 'Recognising Assumptions', renderer: 'single',
   stimulus, prompt: 'Which assumption must the argument make?', explanation,
   ...choices(i, answer, [a, b, c]),
+}));
+
+// Retain the original wording for a set opened before the revision.
+export const earlierAssumptions = Array.from(earlierArguments, ([i, previous]) => ({
+  ...assumptions[i], ...previous, id: 'assumption-v1-' + i,
 }));
 
 function quantitativeSet(n: number): ReviewQuestion[] {
