@@ -12,7 +12,9 @@ permissions:
 
 concurrency:
   group: qbank-integration-checks-${{ github.ref }}
-  cancel-in-progress: true
+  # On main, finish the active regression and queue the newest revision.
+  # Frequent Pages releases otherwise interrupt the longer browser suite.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   supervisor:
