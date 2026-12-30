@@ -60,7 +60,7 @@ h2 { font-size: 20px; line-height: 1.3; font-weight: 600; }
 .sidebar { grid-column: 1; grid-row: 2; background: #fff; min-height: calc(100vh - 56px); position: sticky; top: 56px; height: calc(100vh - 56px); overflow: hidden; }
 .home-row { height: 50px; display: flex; align-items: center; gap: 6px; padding: 0 14px; border-bottom: 1px solid #e5e5e5; }
 .side-scroll { height: calc(100% - 50px); overflow: auto; padding: 16px 0 70px; }
-.side-label { max-height: 20px; color: #9a9a9a; font-size: 13px; margin: 0 24px 12px; opacity: 1; overflow: hidden; transition: max-height .2s cubic-bezier(.4,0,.2,1), margin .2s cubic-bezier(.4,0,.2,1), opacity .12s ease, transform .2s cubic-bezier(.4,0,.2,1), visibility 0s linear; }
+.side-label { max-height: 20px; color: #9a9a9a; font-size: 13px; margin: 0 24px 12px; opacity: 1; overflow: hidden; transition: opacity .12s ease, transform .2s cubic-bezier(.4,0,.2,1), visibility 0s linear; }
 .nav-static, .qbank-heading { width: 100%; border: 0; background: transparent; min-height: 48px; padding: 0 14px; display: flex; gap: 6px; align-items: center; text-align: left; cursor: default; transition: padding .2s cubic-bezier(.4,0,.2,1), color .15s ease, background-color .15s ease; }
 .shell-nav-icon { display: block; flex: 0 0 auto; }
 .nav-static:disabled { opacity: 1; color: inherit; }
@@ -73,22 +73,21 @@ a.nav-static.active { color: var(--red); }
 .qbank-heading { cursor: pointer; }
 .qbank-heading.active { color: var(--red); }
 .nav-chevron.rotate { transform: rotate(180deg); }
-.qbank-links { display: flex; flex-direction: column; max-height: 192px; opacity: 1; overflow: hidden; visibility: visible; transition: max-height .2s cubic-bezier(.4,0,.2,1), opacity .12s ease, visibility 0s linear; }
+/* Place every target at its final position before accepting input. Animating
+   the available height previously moved History through the other rows. */
+.qbank-links { display: flex; flex-direction: column; }
 .analytics-nav-links, .teaching-nav-links, .interviews-nav-links { transform-origin: top center; animation: shell-subnav-enter .16s cubic-bezier(.2,.7,.3,1) both; }
-.qbank-links a { position: relative; height: 48px; display: flex; align-items: center; padding-left: 36px; text-decoration: none; color: #494949; white-space: nowrap; }
+.qbank-links a { position: relative; flex: 0 0 48px; height: 48px; display: flex; align-items: center; padding-left: 36px; text-decoration: none; color: #494949; white-space: nowrap; }
 .qbank-links a.active { color: var(--red); }
 .qbank-links a.active::after { position: absolute; content: ""; right: 0; top: 0; width: 2px; height: 100%; background: var(--red); }
 .sidebar-collapsed .home-row span, .sidebar-collapsed .side-label, .sidebar-collapsed .nav-static span, .sidebar-collapsed .nav-static small, .sidebar-collapsed .nav-chevron, .sidebar-collapsed .qbank-heading span { opacity: 0; transform: translateX(-8px); visibility: hidden; transition: opacity .08s ease, transform .2s cubic-bezier(.4,0,.2,1), visibility 0s linear .2s; }
 .sidebar-collapsed .side-label { max-height: 0; margin-top: 0; margin-bottom: 0; }
-.qbank-links[inert] { max-height: 0; opacity: 0; visibility: hidden; transition: max-height .2s cubic-bezier(.4,0,.2,1), opacity .08s ease, visibility 0s linear .2s; }
+.qbank-links[inert] { display: none; }
 .sidebar-collapsed .side-scroll { padding-top: 0; overflow-x: hidden; }
 .sidebar-collapsed .nav-static, .sidebar-collapsed .qbank-heading, .sidebar-collapsed .home-row { padding-inline: 12px; overflow: hidden; }
 .sidebar-collapsed .nav-static span, .sidebar-collapsed .nav-static small, .sidebar-collapsed .qbank-heading span, .sidebar-collapsed .nav-chevron { position: absolute; }
 .sidebar-collapsed .interviews-nav-group { border-top: 1px solid #e5e7eb; }
 @media (min-width: 769px) {
-  /* Closing a fixed flyout must never animate its rows back into the rail.
-     That moves the next trigger underneath a stationary pointer. */
-  .sidebar-collapsed .sidebar .qbank-links[inert] { display: none; }
   /* The sticky rail creates its own stacking context. Lift it above the
      animated workspace only while its menu extends outside the rail. */
   .sidebar-collapsed .sidebar:has(.nav-flyout) { z-index: 45; }
