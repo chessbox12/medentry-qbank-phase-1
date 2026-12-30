@@ -3,9 +3,11 @@ import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'nod
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { QuestionAsset, ReviewQuestion, Section } from '../src/types.js';
 import { parseImportJson } from '../scripts/question-import/contract.js';
+import { displayText, vrPassageIssues } from '../scripts/question-import/validate.js';
 import {
   BANK_VERSION as FIXTURE_BANK_VERSION,
   definitions,
+  legacyQuestions,
   publicQuestion,
   questions as fixtureQuestions,
   responseScore,
@@ -157,6 +159,11 @@ function question(value: unknown, section: ImportSection, importedRoot: string, 
     throw new Error('Imported non-VR question cannot declare a passage group');
   }
   if (renderer === 'tfct' && section !== 'VR') throw new Error('Imported TFCT question must belong to VR');
+  if (renderer === 'yesno' && section !== 'DM') throw new Error('Imported five-statement question must belong to DM');
+  if (section === 'VR' && (renderer === 'table' || value.table !== undefined)) throw new Error('Unsupported imported VR table');
+  if (renderer === 'yesno' ? value.options !== undefined : value.statements !== undefined || value.statementExplanations !== undefined) {
+    throw new Error('Imported question has conflicting answer formats');
+  }
   const importedCorrect = correct(value.correct);
   const imported: ReviewQuestion = {
     id: text(value.id),
@@ -174,7 +181,8 @@ function question(value: unknown, section: ImportSection, importedRoot: string, 
     imported.statements = statements(value.statements);
     const expectedIds = imported.statements.map((statement) => statement.id).sort();
     const answerEntries = typeof importedCorrect === 'object' ? Object.entries(importedCorrect) : [];
-    if (imported.statements.length !== 5 || answerEntries.length !== 5 || answerEntries.some(([id, answer]) => !expectedIds.includes(id) || !['Yes', 'No'].includes(answer))) {
+    if (imported.statements.length !== 5 || new Set(imported.statements.map(row => displayText(row.text))).size !== 5
+      || answerEntries.length !== 5 || answerEntries.some(([id, answer]) => !expectedIds.includes(id) || !['Yes', 'No'].includes(answer))) {
       throw new Error('Imported five-statement answer is invalid');
     }
     if (value.statementExplanations !== undefined) {
@@ -188,7 +196,9 @@ function question(value: unknown, section: ImportSection, importedRoot: string, 
   } else {
     imported.options = options(value.options);
     const optionIds = imported.options.map((option) => option.id);
-    if (imported.options.length < 2 || new Set(optionIds).size !== optionIds.length || typeof importedCorrect !== 'string' || !optionIds.includes(importedCorrect)) {
+    if (imported.options.length < 2 || new Set(optionIds.map(id => id.toUpperCase())).size !== optionIds.length
+      || new Set(imported.options.map(option => displayText(option.text))).size !== optionIds.length
+      || typeof importedCorrect !== 'string' || !optionIds.includes(importedCorrect)) {
       throw new Error('Imported single-choice answer is invalid');
     }
     if (renderer === 'tfct') {
@@ -334,7 +344,7 @@ export function createQuestionSource(
     throw new Error('Each imported question bundle requires one trusted bundle digest in the same order');
   }
   if (!bundleFiles.length) {
-    const fixtureMap = new Map(fixtureQuestions.map((item) => [item.id, item]));
+    const fixtureMap = new Map([...legacyQuestions, ...fixtureQuestions].map((item) => [item.id, item]));
     return {
       bankVersion: FIXTURE_BANK_VERSION,
       source: 'synthetic-fixtures' as const,
@@ -388,23 +398,31 @@ export function createQuestionSource(
     }
   }
 
-  const ids = new Set<string>();
-  const vrStimuliByGroup = new Map<string, string>();
+  const ids = new Set([...legacyQuestions, ...fixtureQuestions].map(item => item.id));
+  const passages = new Map<string, ReviewQuestion[]>();
   for (const item of imported) {
-    if (ids.has(item.id) || fixtureQuestions.some((fixture) => fixture.id === item.id)) throw new Error('Duplicate imported question id');
+    if (ids.has(item.id)) throw new Error('Duplicate imported question id');
     ids.add(item.id);
     if (item.section === 'VR' && item.groupId) {
-      const existingStimulus = vrStimuliByGroup.get(item.groupId);
-      if (existingStimulus !== undefined && existingStimulus !== item.stimulus) throw new Error('Imported VR passage group has inconsistent stimulus text');
-      vrStimuliByGroup.set(item.groupId, item.stimulus ?? '');
+      const group = passages.get(item.groupId) ?? [];
+      group.push(item);
+      passages.set(item.groupId, group);
     }
+  }
+  for (const group of passages.values()) {
+    const issues = vrPassageIssues(group.map(item => ({
+      stimulus: item.stimulus!, prompt: item.prompt, type: item.renderer,
+      options: item.options!.map(option => [option.id, option.text]),
+    })));
+    if (issues.includes('inconsistent-passage-group')) throw new Error('Imported VR passage group has inconsistent stimulus text');
+    if (issues.length) throw new Error('Invalid imported VR passage: ' + issues.join(', '));
   }
   const importedSections = new Set(imported.map((item) => item.section));
   const activeQuestions = [
     ...imported,
     ...fixtureQuestions.filter((item) => !importedSections.has(item.section)),
   ];
-  const lookupMap = new Map([...fixtureQuestions, ...imported].map((item) => [item.id, item]));
+  const lookupMap = new Map([...legacyQuestions, ...fixtureQuestions, ...imported].map((item) => [item.id, item]));
   const versionDigest = objectDigest({
     fixtureBankVersion: FIXTURE_BANK_VERSION,
     questions: semanticQuestions,

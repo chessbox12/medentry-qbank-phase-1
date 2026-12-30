@@ -153,8 +153,14 @@ function flattenSource(root: unknown): SourceRecord[] {
       return questions.map((value) => {
         // A malformed member must invalidate its group, not silently disappear.
         const question = object(value) ? normalizeVrCapture(value, questions.length) : {};
+        // Two partial source passages must never combine into one complete group.
+        const conflict = (Object.hasOwn(question, 'stimulus') && text(question.stimulus) !== passageText)
+          || (Object.hasOwn(question, 'group_id') && (!text(question.group_id)
+            || ![groupId, explicitPassageId].includes(text(question.group_id))));
         return {
           ...question,
+          ...(questions.length !== 4 ? { __partialVrPassage: true } : {}),
+          ...(conflict ? { __conflictingVrPassage: true } : {}),
           ...(decisions.length ? { __passageReview: review } : {}),
           group_id: groupId,
           stimulus: passageText,
@@ -182,9 +188,8 @@ export function recordsFromRoot(root: unknown): SourceRecord[] {
     return row;
   });
   for (const group of groups.values()) {
-    // The capture adapter already requires exactly four records. Preserve
-    // its existing review digests. Variable-size normalized groups need a
-    // separate membership check to detect a deleted sibling on reimport.
+    // Preserve reviewed capture digests. Normalized records bind the sibling
+    // roster even when a replacement keeps the total at four questions.
     if (group.length === 4 && group.every(row => object(row.explanation_read) && text(row.explanation_read.capture))) continue;
     const refs = group.map((row, index) => sourceRef(row, 'VR', index)).sort();
     const roster = createHash('sha256').update(canonical(refs)).digest('hex');
@@ -396,6 +401,9 @@ export function auditRecord(record: SourceRecord, section: ImportSection, index:
   if (section === 'VR') {
     if (!/^vrg-[a-f0-9]{24}$/.test(text(record.group_id))) reasons.push(text(record.group_id) ? 'invalid-vr-passage-group' : 'missing-vr-passage-group');
     if (!text(record.stimulus)) reasons.push('missing-vr-stimulus');
+    if (record.__partialVrPassage) reasons.push('invalid-vr-passage-size');
+    if (record.__conflictingVrPassage) reasons.push('inconsistent-passage-group');
+    if (hasQuestionTable(record)) reasons.push('unsupported-vr-table');
   }
   if (!prompt) reasons.push('missing-prompt');
   if (!explanation || !object(record.explanation_read) || record.explanation_read.status !== 'captured') reasons.push('missing-captured-explanation');
@@ -428,18 +436,28 @@ export function auditRecord(record: SourceRecord, section: ImportSection, index:
       || (object(raw) && Object.entries(raw).some(([key, value]) => !text(key) || key !== key.trim() || !text(value)))) {
       reasons.push('malformed-choice');
     }
-    if (new Set(choices.map(([, value]) => value)).size !== choices.length) reasons.push('duplicate-choice-text');
+    if (new Set(choices.map(([, value]) => displayText(value))).size !== choices.length) reasons.push('duplicate-choice-text');
     if (new Set(choices.map(([id]) => id)).size !== choices.length) reasons.push('duplicate-choice-id');
+    if (record.statements != null && (!Array.isArray(record.statements) || record.statements.length)) reasons.push('conflicting-answer-format');
   }
   let resolvedChoice: [string, string] | undefined;
   if (format === 'five_yes_no') {
+    // The collection exports a second, ordered copy of the five labels.
+    // It may be absent on older captures, but must agree when supplied.
+    if (answer != null && (!Array.isArray(answer) || answer.length !== 5
+      || answer.some((label, index) => text(label).toLowerCase() !== text(statements[index]?.answer).toLowerCase()))) {
+      reasons.push('conflicting-statement-answer');
+    }
+    if (record.choices != null && (!(object(record.choices) || Array.isArray(record.choices)) || Object.keys(record.choices).length)) {
+      reasons.push('conflicting-answer-format');
+    }
     const completeStatements = Array.isArray(record.statements) && record.statements.length === 5
       && statements.length === 5 && statements.every((statement) => text(statement.statement) && ['yes', 'no'].includes(text(statement.answer).toLowerCase()));
     if (!completeStatements) reasons.push('incomplete-five-statement-answer');
     if (statements.some(statement => statement.explanation != null && typeof statement.explanation !== 'string')) {
       reasons.push('malformed-statement-explanation');
     }
-    const statementTexts = statements.map((statement) => text(statement.statement).replace(/\s+/g, ' '));
+    const statementTexts = statements.map((statement) => displayText(text(statement.statement)));
     if (new Set(statementTexts).size !== statementTexts.length) reasons.push('duplicate-statement-text');
   } else if (format === 'true_false_cant_tell') {
     const canonicalAnswer = canonicalTfctAnswer(answer);
@@ -481,6 +499,35 @@ export function auditRecord(record: SourceRecord, section: ImportSection, index:
   };
 }
 
+export function displayText(value: string) {
+  return value.normalize('NFC').trim().replace(/\s+/g, ' ');
+}
+
+// Shared by source auditing and sealed bundle loading. A changed source ID
+// or shuffled options cannot turn a repeated item into a distinct sibling.
+export function vrPassageIssues(rows: Array<{
+  stimulus: string; prompt: string; type: string; options: [string, string][];
+}>) {
+  const reasons: string[] = [];
+  if (rows.length !== 4) reasons.push('invalid-vr-passage-size');
+  if (rows.some(row => !text(row.prompt))) reasons.push('missing-prompt');
+  if (rows.some(row => !text(row.stimulus))) reasons.push('missing-vr-stimulus');
+  if (new Set(rows.map(row => row.stimulus)).size > 1) reasons.push('inconsistent-passage-group');
+  if (new Set(rows.map(row => row.type)).size > 1) reasons.push('mixed-vr-question-types');
+  if (rows.some(row => row.type === 'single' && (row.options.length !== 4
+    || row.options.some(([id, value], i) => id !== 'ABCD'[i] || !text(value))
+    || new Set(row.options.map(([, value]) => displayText(value))).size !== 4))) reasons.push('invalid-vr-choice-options');
+  if (rows.some(row => row.type === 'tfct' && (row.options.length !== 3
+    || new Set(row.options.map(([id]) => id.toUpperCase())).size !== 3
+    || new Set(row.options.map(([, value]) => canonicalTfctAnswer(value)).filter(Boolean)).size !== 3))) {
+    reasons.push('invalid-tfct-options');
+  }
+  const fingerprints = rows.map(row => JSON.stringify([displayText(row.prompt),
+    row.type === 'tfct' ? [] : row.options.map(([, value]) => displayText(value)).sort()]));
+  if (new Set(fingerprints).size !== rows.length) reasons.push('duplicate-vr-question');
+  return reasons;
+}
+
 export function auditSource(root: unknown, section: ImportSection, assetsRoot?: string): AuditRecord[] {
   const records = recordsFromRoot(root);
   const audits = records.map((record, index) => auditRecord(record, section, index, assetsRoot));
@@ -503,30 +550,31 @@ export function auditSource(root: unknown, section: ImportSection, assetsRoot?: 
     audit.reasons.push(section === 'VR' ? 'duplicate-source-ref' : 'conflicting-source-revisions');
   }
   if (section !== 'VR') return audits;
-  const stimuliByGroup = new Map<string, Set<string>>();
-  const incompleteGroups = new Set<string>();
+  const groups = new Map<string, number[]>();
   records.forEach((record, index) => {
     const groupId = text(record.group_id);
     if (!groupId) return;
-    const audit = audits[index];
-    if (!audit.eligible) incompleteGroups.add(groupId);
-    const stimuli = stimuliByGroup.get(groupId) ?? new Set<string>();
-    stimuli.add(text(record.stimulus));
-    stimuliByGroup.set(groupId, stimuli);
+    const group = groups.get(groupId) ?? [];
+    group.push(index);
+    groups.set(groupId, group);
   });
-  records.forEach((record, index) => {
-    const groupId = text(record.group_id);
-    const audit = audits[index];
-    if ((stimuliByGroup.get(groupId)?.size ?? 0) > 1) audit.reasons.push('inconsistent-passage-group');
-    audit.eligible = audit.reasons.length === 0;
-  });
-  records.forEach((record, index) => {
-    const audit = audits[index];
-    if (audit.eligible && incompleteGroups.has(text(record.group_id))) {
+  for (const group of groups.values()) {
+    const issues = vrPassageIssues(group.map(index => {
+      const row = records[index];
+      return {
+        stimulus: text(row.stimulus), prompt: text(row.prompt_or_combined_text),
+        type: text(row.format) === 'single_choice' ? 'single' : text(row.format) === 'true_false_cant_tell' ? 'tfct' : 'invalid',
+        options: choiceEntries(row),
+      };
+    }));
+    if (!issues.length && group.every(index => audits[index].eligible)) continue;
+    for (const index of group) {
+      const audit = audits[index];
+      audit.reasons = [...new Set([...audit.reasons, ...issues])];
+      if (!audit.reasons.length) audit.reasons.push('incomplete-vr-passage');
       audit.eligible = false;
-      audit.reasons.push('incomplete-vr-passage');
     }
-  });
+  }
   return audits;
 }
 

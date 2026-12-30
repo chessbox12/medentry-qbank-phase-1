@@ -12,7 +12,7 @@ describe('question response validation', () => {
   it('accepts only declared option identifiers for option-based renderers', () => {
     for (const [id, valid] of [
       ['fx-vr-01', 'C'],
-      ['fx-vr-02', 'True'],
+      ['fx-vr-05-v2', 'True'],
       ['fx-qr-01', 'B'],
       ['fx-sjt-01', 'A'],
     ]) {

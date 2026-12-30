@@ -1198,11 +1198,11 @@ test('Retry incorrect counts a final partial unit and excludes mistakes from oth
   await page.getByRole('checkbox', { name: 'Retry incorrect' }).check();
   await page.getByRole('button', { name: 'T/F/CT', exact: true }).click();
   await page.getByRole('tab', { name: 'UNTIMED', exact: true }).click();
-  await expect(page.locator('.untimed-question-count')).toHaveText('2 Questions');
+  await expect(page.locator('.untimed-question-count')).toHaveText('1 Question');
   const filtered = await startAndReadAttempt(page);
   createdAttemptId = filtered.id;
-  expect(filtered.request).toMatchObject({ questionCount: 2, retryQuestionIds: [missed[1], missed[3]] });
-  expect(filtered.attempt.questionIds.VR).toEqual([missed[1], missed[3]]);
+  expect(filtered.request).toMatchObject({ questionCount: 1, retryQuestionIds: [missed[4]] });
+  expect(filtered.attempt.questionIds.VR).toEqual([missed[4]]);
 });
 
 test('Retry incorrect distinguishes empty, unavailable and stale counts without starting a session', async ({ page }) => {

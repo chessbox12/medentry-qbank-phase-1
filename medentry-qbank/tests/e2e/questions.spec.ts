@@ -307,8 +307,8 @@ test('compact DM corrections keep every keyboard choice and toolbar control reac
     await expect(no).toHaveCount(5);
     for (const row of await page.locator('.yesno-options').all()) await row.getByText('No', { exact: true }).click();
     await expect(page.locator('.yesno-options input:checked')).toHaveCount(5);
-    const mai = page.getByRole('button', { name: 'Chat with Mai' });
-    await expect(mai).toHaveCSS('width', '50px');
+    const timing = page.getByRole('button', { name: 'Question timing' });
+    await expect(timing).toHaveCSS('width', '50px');
     await page.setViewportSize({ width: 568, height: 320 });
     await page.locator('.yesno-options').first().getByText('No', { exact: true }).click();
     for (let i = 0; i < 5; i++) {
@@ -343,7 +343,7 @@ test('compact DM corrections keep every keyboard choice and toolbar control reac
         }
         await expect.poll(() => page.locator('.answer-pane').evaluate(e => e.scrollTop)).toBeGreaterThan(0);
       }
-      for (const name of ['Open calculator', 'Flag for review', 'Chat with Mai']) {
+      for (const name of ['Open calculator', 'Flag for review', 'Question timing']) {
         const button = page.getByRole('button', { name, exact: true });
         await expect(button).toBeEnabled();
         await expect.poll(() => button.evaluate(el => {
@@ -355,11 +355,11 @@ test('compact DM corrections keep every keyboard choice and toolbar control reac
     }
     await page.locator('.yesno-options').last().getByText('Yes', { exact: true }).click();
     await expect(yes.last()).toBeChecked();
-    await mai.click();
-    const dialog = page.getByRole('dialog', { name: 'Chat with Mai' });
+    await timing.click();
+    const dialog = page.getByRole('dialog', { name: 'Question timing' });
     await expect(dialog).toBeVisible();
-    await dialog.getByRole('button', { name: 'CLOSE' }).click();
-    await expect(mai).toBeFocused();
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(timing).toBeFocused();
     await page.getByRole('button', { name: 'Navigator', exact: true }).click();
     const navigator = page.getByRole('dialog', { name: 'Navigator' });
     await expect(navigator.locator('tbody tr').first()).toContainText('Complete');
@@ -992,6 +992,88 @@ test('QR retained canvas keeps the observed single-pane table and control geomet
     await captureVisualAudit(page, 'local-qr-table-1800.png');
   } finally {
     expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).ok()).toBeTruthy();
+  }
+});
+
+test('Exam shortcuts select, correct, flag and navigate without leaking into dialogs or the calculator', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const created = await request.post(root, {
+    data: { activityType: 'practice', section: 'VR', questionCount: 8, mode: 'untimed' },
+  });
+  expect(created.ok()).toBeTruthy();
+  const { id, questionIds } = await created.json() as Attempt;
+  const position = page.locator('.exam-status');
+  const flag = page.getByRole('button', { name: 'Flag for review' });
+  const radios = page.getByRole('radio');
+  const calculator = page.getByRole('dialog', { name: 'Calculator' });
+  const navigator = page.getByRole('dialog', { name: 'Navigator' });
+  try {
+    await page.goto(`/attempt/${id}`);
+    await expect(position).toContainText('1 of 8');
+    await page.keyboard.press('Alt+p');
+    await page.keyboard.press('d');
+    await expect(radios.nth(3)).toBeChecked();
+    await page.keyboard.press('Alt+f');
+    await expect(flag).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Alt+c');
+    await expect(calculator).toBeVisible();
+    await page.keyboard.press('7');
+    await page.keyboard.press('Alt+c');
+    await expect(calculator.locator('.calculator-display')).toHaveText('7');
+    await page.keyboard.press('a');
+    await expect(radios.nth(3)).toBeChecked();
+    await page.keyboard.press('Alt+n');
+    await expect(calculator).toBeHidden();
+    await expect(position).toContainText('2 of 8');
+    await expect(flag).toHaveAttribute('aria-pressed', 'false');
+    await page.keyboard.press('Alt+p');
+    await expect(position).toContainText('1 of 8');
+    await expect(radios.nth(3)).toBeChecked();
+    await page.keyboard.press('Alt+f');
+    await expect(flag).toHaveAttribute('aria-pressed', 'false');
+    await page.keyboard.press('Alt+v');
+    await expect(navigator).toBeVisible();
+    for (const key of ['a', 'Alt+f', 'Alt+n', 'Alt+c']) await page.keyboard.press(key);
+    await expect(calculator).toBeHidden();
+    await expect(position).toContainText('1 of 8');
+    await expect(flag).toHaveAttribute('aria-pressed', 'false');
+    await expect(radios.nth(3)).toBeChecked();
+    await navigator.getByRole('button', { name: 'Question 5', exact: true }).click();
+
+    const rows = page.locator('.option-row');
+    await expect(rows).toHaveText(['A. True', 'B. False', "C. Can't Tell"]);
+    await page.setViewportSize({ width: 769, height: 320 });
+    await page.getByRole('separator').press('End');
+    for (const [index, key] of ['a', 'b', 'c'].entries()) {
+      await page.keyboard.press(key);
+      await expect(radios.nth(index)).toBeChecked();
+      await expectAnswerReachable(radios.nth(index));
+      await expect(page.locator('.option-row.selected')).toHaveCount(1);
+    }
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expectAnswerReachable(radios.last());
+    await expect.poll(() => rows.evaluateAll(labels => labels.every(label => {
+      const [letter, copy] = label.querySelectorAll('span');
+      return letter.getBoundingClientRect().right <= copy.getBoundingClientRect().left
+        && label.scrollWidth <= label.clientWidth + 1;
+    }))).toBe(true);
+    await page.keyboard.press('d');
+    await page.keyboard.press('Alt+f');
+    await expect.poll(async () => {
+      const saved = await (await request.get(`${root}/${id}`)).json() as Attempt;
+      return [saved.currentIndex, saved.flags, saved.responses[questionIds.VR[4]]];
+    }).toEqual([4, [questionIds.VR[4]], "Can't Tell"]);
+    await page.reload();
+    await expect(radios.last()).toBeChecked();
+    await expect(flag).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Alt+v');
+    await navigator.getByRole('button', { name: 'Question 8', exact: true }).click();
+    await page.keyboard.press('Alt+n');
+    await expect(page.getByRole('heading', { name: /Review Prescore/ })).toBeVisible();
+    await page.keyboard.press('Alt+p');
+    await expect(position).toHaveCount(0);
+  } finally {
+    expect((await request.delete(`${root}/${id}`)).ok()).toBeTruthy();
   }
 });
 
@@ -2134,8 +2216,13 @@ test('VR scrolling and responsive reflow remain contained through no-refresh res
     await page.goto(`/attempt/${attempt.id}`);
     const stimulus = page.locator('.stimulus-pane');
     await expect.poll(() => stimulus.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
-    await stimulus.evaluate((element) => { element.scrollTop = 180; });
+    await page.keyboard.press('PageDown');
     await expect.poll(() => stimulus.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await page.keyboard.press('PageUp');
+    await expect.poll(() => stimulus.evaluate((element) => element.scrollTop)).toBe(0);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => stimulus.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await expect(page.locator('.option-row.selected')).toHaveCount(0);
 
     await page.setViewportSize({ width: 1024, height: 700 });
     await expect(page.locator('.question-divider')).toBeVisible();

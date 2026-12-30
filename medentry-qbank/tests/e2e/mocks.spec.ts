@@ -1437,9 +1437,9 @@ test('History activity tabs use the official routes and survive Back, reload and
 });
 
 test('Continue lets a student choose among unfinished attempts and History restores the category URL', async ({ page, request }) => {
-  const vr = { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' };
+  const vr = { activityType: 'practice', section: 'VR', questionCount: 8, mode: 'untimed' };
   await startAttempt(request, vr);
-  await startAttempt(request, { ...vr, section: 'DM' });
+  await startAttempt(request, { ...vr, section: 'DM', questionCount: 4 });
   await submitAttempt(request, vr);
   await page.goto('/ucat/qbank/practice/subtest');
   await page.locator('.incomplete-banner').getByRole('button', { name: 'CONTINUE' }).click();
@@ -1455,11 +1455,11 @@ test('Continue lets a student choose among unfinished attempts and History resto
   await expect(page.getByLabel('Category')).toHaveValue('T/F/CT');
   await expect(page.getByLabel('Complete')).toBeChecked();
   await page.getByRole('button', { name: 'QUESTIONS' }).click();
-  await expect(page.locator('.question-history-row')).toHaveCount(2);
+  await expect(page.locator('.question-history-row')).toHaveCount(4);
   await expect(page.locator('.question-history-row').first()).toContainText('T/F/CT');
   await page.getByRole('button', { name: 'CLEAR', exact: true }).click();
   await expect(page).toHaveURL(/\/history$/);
-  await expect(page.locator('.question-history-row')).toHaveCount(4);
+  await expect(page.locator('.question-history-row')).toHaveCount(8);
   await expect(page.getByLabel('Category')).toHaveCount(0);
 });
 

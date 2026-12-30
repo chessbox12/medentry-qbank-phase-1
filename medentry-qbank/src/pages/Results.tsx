@@ -6,6 +6,7 @@ import { Shell, sectionNames } from "../components/Shell";
 import { useAppState } from "../context";
 import { canPracticeAgain, continuationPath } from "../practiceContinuation";
 import { submittedQuestions } from "../reviewSnapshot";
+import { displayDuration, readDurations } from "../questionTiming";
 import { hasValidScore, responseOutcome, validResponseMap, validSection } from "../scoreIntegrity";
 import type { Attempt } from "../types";
 import { createReviewPositions, historyForReview } from "./Review";
@@ -181,6 +182,7 @@ export function Results() {
   const score = hasValidScore(attempt.score, attempt) ? attempt.score : null;
   const retryAvailable = canPracticeAgain(attempt, availabilityError ? null : data);
   const legacyTiming = attempt.timingVersion !== 1;
+  const times = readDurations(attempt.id);
   const percent = score?.possible
     ? Math.round((score.earned / score.possible) * 100)
     : score ? 0 : null;
@@ -199,7 +201,8 @@ export function Results() {
       summary: `Question ${number}: ${result.state === "partial" ? "partially correct" : result.state}`,
     };
   });
-  // A passage can contain multiple categories, and a category can span
+  const peak = outcomes.reduce((longest, q) => Math.max(longest, times[q.question.id] ?? 0), 0);
+  // A passage can contain multiple categories in historical snapshots. A category can span
   // several passages. Ungrouped questions have no known shared unit.
   const units = Array.from(outcomes.reduce((groups, outcome, index) => {
     const { section, category, groupId } = outcome.question;
@@ -303,8 +306,8 @@ export function Results() {
               </div>
             </div>
             {outcomes.length ? <>
-              <p className="timing-unavailable" id="timing-unavailable">
-                {attempt.bankVersion?.startsWith('phase1-fixtures-')
+              <p className={peak ? 'timing-unavailable measured' : 'timing-unavailable'} id="timing-unavailable">
+                {peak ? 'Time on questions · longest ' + displayDuration(peak) : attempt.bankVersion?.startsWith('phase1-fixtures-')
                   ? 'Per-question timing is unavailable for Phase 1 fixtures.'
                   : 'Per-question timing is unavailable for this attempt.'}
               </p>
@@ -313,6 +316,7 @@ export function Results() {
               </ol>
               <div
                 className="timing-chart"
+                data-measured={peak ? '' : undefined}
                 data-fit={attempt.activityType !== "full" && outcomes.length > 8 && outcomes.length <= 44 ? "" : undefined}
                 ref={chartRef}
                 role="group"
@@ -333,11 +337,14 @@ export function Results() {
               >
                 {outcomes.map((outcome) => {
                   const unit = unitLabels.get(outcome.number);
+                  const ms = times[outcome.question.id];
+                  const duration = ms === undefined ? undefined : displayDuration(ms);
                   const label = unit ? `${unit} · ${outcome.summary}` : outcome.summary;
                   return (
                     <Link key={outcome.question.id} to={outcome.path} data-review-link={`mark-${outcome.number}`}
-                      title={label} aria-label={`Review ${label}`}>
-                      <span className={outcome.state} aria-hidden="true" />
+                      title={duration ? label + ' · ' + duration : label} aria-label={`Review ${label}`} data-duration={duration}
+                      aria-description={duration ? 'Time on question ' + duration : undefined}>
+                      <span className={outcome.state} aria-hidden="true" style={peak ? { height: ms ? 'max(4px, ' + ms * 85 / peak + '%)' : '2px' } : undefined} />
                       <small>{outcome.number}</small>
                     </Link>
                   );

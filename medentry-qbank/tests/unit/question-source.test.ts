@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { BANK_VERSION } from '../../server/fixtures.js';
+import { BANK_VERSION, legacyQuestions } from '../../server/fixtures.js';
 import { authorizeAttemptAsset, createQuestionSource, publicQuestion, readImportedAsset, resolveImportedAsset, scopeImportedAssets } from '../../server/question-source.js';
 import checkServer from '../e2e/check-server.js';
 
@@ -18,7 +18,8 @@ function bundle(section: 'VR' | 'DM' | 'QR', id: string) {
       category: 'Synthetic provider test',
       renderer: 'single',
       prompt: 'Which synthetic option is correct?',
-      options: [{ id: 'A', text: 'Alpha' }, { id: 'B', text: 'Beta' }],
+      options: [{ id: 'A', text: 'Alpha' }, { id: 'B', text: 'Beta' },
+        ...(section === 'VR' ? [{ id: 'C', text: 'Gamma' }, { id: 'D', text: 'Delta' }] : [])],
       correct: 'B',
       explanation: 'Beta is the synthetic answer.',
       source: { ref: `${section.toLowerCase()}-synthetic-source`, digest: hash(`${section}:${id}:source`) },
@@ -27,6 +28,17 @@ function bundle(section: 'VR' | 'DM' | 'QR', id: string) {
     summary: { total: 1, imported: 1, excluded: 0, exclusionReasons: {} },
     provenance: {},
   });
+}
+
+function completePassage(doc: ReturnType<typeof bundle>) {
+  const first = doc.questions[0];
+  for (let index = 1; index < 4; index++) {
+    doc.questions.push({
+      ...structuredClone(first), id: first.id + '-' + index, prompt: first.prompt + ' ' + index,
+      source: { ref: first.source.ref + '-' + index, digest: hash(first.source.digest + index) },
+    });
+  }
+  return seal(doc);
 }
 
 function canonical(value: unknown): string {
@@ -175,10 +187,10 @@ describe('local imported question provider', () => {
       ],
       correct: "Can't Tell",
     });
-    writeFileSync(vr, JSON.stringify(seal(document)));
+    writeFileSync(vr, JSON.stringify(completePassage(document)));
 
     const source = createQuestionSource([vr], directory, [trustedBundleDigest(document)]);
-    expect(source.questionIds('VR')).toEqual(['imported-synthetic-vr-tfct']);
+    expect(source.questionIds('VR')).toEqual(document.questions.map(item => item.id));
     expect(source.isImportedSection('VR')).toBe(true);
     expect(source.questionById('imported-synthetic-vr-tfct')).toMatchObject({
       groupId: 'vrg-111111111111111111111111',
@@ -235,10 +247,10 @@ describe('local imported question provider', () => {
     const vr = join(directory, 'vr.bundle.json');
     const document = bundle('VR', 'imported-vr-versioned-group');
     Object.assign(document.questions[0], { groupId: 'vrg-444444444444444444444444', stimulus: 'Versioned synthetic passage.' });
-    writeFileSync(vr, JSON.stringify(seal(document)));
+    writeFileSync(vr, JSON.stringify(completePassage(document)));
     const first = createQuestionSource([vr], directory, [trustedBundleDigest(document)]).bankVersion;
 
-    Object.assign(document.questions[0], { groupId: 'vrg-555555555555555555555555' });
+    for (const item of document.questions) Object.assign(item, { groupId: 'vrg-555555555555555555555555' });
     writeFileSync(vr, JSON.stringify(seal(document)));
     expect(createQuestionSource([vr], directory, [trustedBundleDigest(document)]).bankVersion).not.toBe(first);
   });
@@ -374,6 +386,43 @@ describe('local imported question provider', () => {
       return createQuestionSource(paths, directory, documents.map(trustedBundleDigest));
     }
 
+    it('keeps old attempts addressable without listing retired questions for new sessions', () => {
+      expect(legacyQuestions.length).toBeGreaterThan(0);
+      for (const source of [createQuestionSource(), load(bundle('DM', 'active-import'))]) {
+        for (const item of legacyQuestions) {
+          expect(source.questionById(item.id)).toEqual(item);
+          expect(source.questionIds(item.section)).not.toContain(item.id);
+        }
+      }
+    });
+
+    it('rechecks all four distinct VR siblings, type and option shape in a newly sealed bundle', () => {
+      const doc = bundle('VR', 'valid-four');
+      Object.assign(doc.questions[0], { groupId: 'vrg-' + '9'.repeat(24), stimulus: 'Synthetic passage' });
+      expect(load(completePassage(doc)).questionIds('VR')).toHaveLength(4);
+      const invalid = (change: (rows: Sample['questions']) => void, reason: RegExp) => {
+        const changed = structuredClone(doc);
+        change(changed.questions);
+        expect(() => load(seal(changed))).toThrow(reason);
+      };
+      invalid(rows => rows.pop(), /invalid-vr-passage-size/);
+      invalid(rows => Object.assign(rows[3], { groupId: 'vrg-' + '8'.repeat(24) }), /invalid-vr-passage-size/);
+      invalid(rows => rows[1].options.pop(), /invalid-vr-choice-options/);
+      invalid(rows => { rows[2].prompt = rows[1].prompt; }, /duplicate-vr-question/);
+      invalid(rows => Object.assign(rows[1], {
+        renderer: 'tfct', correct: 'True', options: ['True', 'False', "Can't Tell"].map(id => ({ id, text: id })),
+      }), /mixed-vr-question-types/);
+    });
+
+    it.each(['DM', 'QR'] as const)('rejects conflicting or indistinguishable approved %s options', section => {
+      const doc = bundle(section, 'bad-options');
+      Object.assign(doc.questions[0], { statements: [{ id: 's1', text: 'Unexpected' }] });
+      expect(() => load(seal(doc))).toThrow(/conflicting answer formats/);
+      const duplicate = bundle(section, 'duplicate-options');
+      duplicate.questions[0].options = [{ id: 'A', text: 'First option' }, { id: 'B', text: 'First  option' }];
+      expect(() => load(seal(duplicate))).toThrow(/single-choice answer/);
+    });
+
     function exclude(document: Sample, source: Sample['questions'][number]['source'], reasons: string[]) {
       const provenance: Record<string, unknown> = document.provenance;
       delete provenance.bundleContentDigest;
@@ -429,12 +478,12 @@ describe('local imported question provider', () => {
       b.questions[0].source.ref += '-other';
       for (const doc of [a, b]) {
         Object.assign(doc.questions[0], { groupId: 'vrg-' + '2'.repeat(24), stimulus: 'Synthetic passage' });
-        seal(doc);
+        completePassage(doc);
       }
       expect(() => load(a, b)).toThrow(/passage.*bundles/i);
       expect(() => load(b, a)).toThrow(/passage.*bundles/i);
-      Object.assign(b.questions[0], { groupId: 'vrg-' + '3'.repeat(24) });
-      expect(load(a, seal(b)).questionIds('VR')).toEqual(['synthetic-first', 'synthetic-second']);
+      for (const item of b.questions) Object.assign(item, { groupId: 'vrg-' + '3'.repeat(24) });
+      expect(load(a, seal(b)).questionIds('VR')).toEqual([...a.questions, ...b.questions].map(item => item.id));
     });
 
     it('rejects duplicate JSON decisions even when the final property would match the seal', () => {

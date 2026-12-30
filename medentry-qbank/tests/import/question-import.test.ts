@@ -58,35 +58,26 @@ function syntheticVrRoot() {
   return {
     passages: [{
       id: 'synthetic-passage-one',
-      passage: 'A synthetic passage shared by two questions.',
-      questions: [{
-        ...common,
-        id: 'synthetic-vr-single',
-        format: 'single_choice',
-        prompt_or_combined_text: 'Which synthetic option is supported?',
-        choices: { A: 'Alpha', B: 'Beta', C: 'Gamma', D: 'Delta' },
-        correct_answer: 'B',
-        explanation: 'Beta is supported by the synthetic passage.',
-        suggested_topics: ['Reading Comprehension'],
-      }, {
-        ...common,
-        id: 'synthetic-vr-tfct',
+      passage: 'A synthetic passage shared by four questions.',
+      questions: Array.from({ length: 4 }, (_, i) => ({
+        ...structuredClone(common),
+        id: 'synthetic-vr-tfct-' + i,
         format: 'true_false_cant_tell',
-        prompt_or_combined_text: 'The passage provides enough information to decide this claim.',
+        prompt_or_combined_text: 'The passage provides enough information to decide claim ' + i,
         choices: { T: 'True', F: 'False', C: "Can't Tell" },
         correct_answer: "Can't Tell",
         explanation: 'The synthetic passage does not decide the claim.',
         suggested_topics: ['T/F/CT'],
-      }],
+      })),
     }],
   };
 }
 
-function syntheticVrCapture() {
+function syntheticVrCapture(tfct = false) {
   const questions: SourceRecord[] = Array.from({ length: 4 }, (_, index) => {
-    const label = index === 0 ? 'C' : 'B';
-    const optionText = index === 0 ? 'Can’t Tell' : 'Green';
-    const block = index === 0 ? 'OA. True\n0B. False\n©C. Can’t Tell' : 'OA. Red\nOB. Green\nOC. Yellow\nOD. Blue';
+    const label = tfct ? 'C' : 'B';
+    const optionText = tfct ? 'Can’t Tell' : 'Green';
+    const block = tfct ? 'OA. True\n0B. False\n©C. Can’t Tell' : 'OA. Red\nOB. Green\nOC. Yellow\nOD. Blue';
     return {
       id: `synthetic-capture-${index}`,
       section: 'VR',
@@ -183,8 +174,8 @@ describe('private question import boundary', () => {
     expect(manifest).toEqual(original);
   });
 
-  it('audits strictly matched legacy VR captures without inferring validation or mutating the source', () => {
-    const root = syntheticVrCapture();
+  it.each([true, false])('audits strictly matched legacy VR captures without inferring validation or mutating the source (TFCT %s)', tfct => {
+    const root = syntheticVrCapture(tfct);
     const original = structuredClone(root);
     const directory = mkdtempSync(join(tmpdir(), 'medentry-import-vr-'));
     const importedRoot = join(directory, 'data', 'imported');
@@ -197,8 +188,8 @@ describe('private question import boundary', () => {
     for (const audit of audits) manifest.entries[audit.sourceRef] = { validated: true, sourceDigest: audit.sourceDigest };
     const bundle = importSource(root, 'VR', manifest, directory, assets, importedRoot);
     expect(bundle.questions).toHaveLength(4);
-    expect(bundle.questions[0]).toMatchObject({ renderer: 'tfct', correct: "Can't Tell", prompt: 'Synthetic reading task 1' });
-    expect(bundle.questions[1]).toMatchObject({ renderer: 'single', correct: 'B', options: [
+    if (tfct) expect(bundle.questions[0]).toMatchObject({ renderer: 'tfct', correct: "Can't Tell", prompt: 'Synthetic reading task 1' });
+    else expect(bundle.questions[1]).toMatchObject({ renderer: 'single', correct: 'B', options: [
       { id: 'A', text: 'Red' }, { id: 'B', text: 'Green' }, { id: 'C', text: 'Yellow' }, { id: 'D', text: 'Blue' },
     ] });
     expect(JSON.stringify(bundle)).not.toContain('matched_original_label');
@@ -208,6 +199,54 @@ describe('private question import boundary', () => {
     const changed = importSource(root, 'VR', manifest, directory, assets, importedRoot);
     expect(changed.questions).toHaveLength(0);
     expect(changed.summary.exclusionReasons).toEqual({ 'validation-digest-mismatch': 1, 'incomplete-vr-passage': 3 });
+  });
+
+  it('rejects mixed, split, duplicated and inconsistent VR passages even with fresh approvals', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'medentry-vr-groups-'));
+    const output = join(dir, 'synthetic', 'private');
+    const { passages: [passage] } = syntheticVrRoot();
+    const rows = recordsFromRoot({ passages: [passage] });
+    const sibling = (patch: SourceRecord) => [...rows.slice(0, 3), { ...rows[3], ...patch }];
+    const nested = (patch: SourceRecord) => {
+      const changed = syntheticVrRoot();
+      Object.assign(changed.passages[0].questions[2], patch);
+      return changed;
+    };
+    const single = recordsFromRoot(syntheticVrCapture())[0];
+    const mixed = syntheticVrCapture();
+    mixed.passages[0].questions[1] = syntheticVrCapture(true).passages[0].questions[1];
+    const split = { passages: [0, 2].map(i => ({ ...passage, questions: passage.questions.slice(i, i + 2) })) };
+    for (const [input, reason] of [
+      [rows.slice(0, 3), 'invalid-vr-passage-size'],
+      [[...rows, { ...rows[0], source_ids: ['extra'] }], 'invalid-vr-passage-size'],
+      [split, 'invalid-vr-passage-size'],
+      [mixed, 'mixed-vr-question-types'],
+      [sibling({ ...single, group_id: rows[0].group_id, stimulus: rows[0].stimulus }), 'mixed-vr-question-types'],
+      [sibling({ prompt_or_combined_text: ' ' + rows[1].prompt_or_combined_text }), 'duplicate-vr-question'],
+      [sibling({ source_ids: rows[2].source_ids }), 'duplicate-source-ref'],
+      [sibling({ stimulus: 'Conflicting passage.' }), 'inconsistent-passage-group'],
+      [nested({ group_id: 'unrelated' }), 'inconsistent-passage-group'],
+      [nested({ stimulus: 'Conflicting passage.' }), 'inconsistent-passage-group'],
+      [recordsFromRoot(syntheticVrCapture()).map(row => ({ ...row, choices: { A: 'Red', B: 'Green', C: 'Yellow' } })), 'invalid-vr-choice-options'],
+    ] as const) {
+      const audits = auditSource(input, 'VR');
+      expect(audits.some(entry => entry.reasons.includes(reason))).toBe(true);
+      const manifest = candidateManifest(audits, 'VR');
+      expect(manifest.entries).toEqual({});
+      for (const audit of audits) manifest.entries[audit.sourceRef] = { validated: true, sourceDigest: audit.sourceDigest };
+      const result = importSource(input, 'VR', manifest, dir, join(output, 'assets', 'vr'), output);
+      expect(result.questions).toHaveLength(0);
+      expect(result.exclusions).toHaveLength(audits.length);
+    }
+  });
+
+  it.each(['DM', 'QR'] as const)('rejects conflicting answer formats and whitespace-only option differences in %s', section => {
+    const base = { ...cleanRecord(), section, images: [] };
+    const statements = Array.from({ length: 5 }, (_, i) => ({ statement: 'Example ' + i, answer: 'No' }));
+    expect(auditSource([{ ...base, statements }], section)[0].reasons).toContain('conflicting-answer-format');
+    expect(auditSource([{ ...base, format: 'five_yes_no', statements }], section)[0].reasons).toContain('conflicting-answer-format');
+    const duplicate = { ...base, choices: { A: 'First  option', B: 'First option' }, correct_answer: 'A' };
+    expect(auditSource([duplicate], section)[0].reasons).toContain('duplicate-choice-text');
   });
 
   it('excludes the entire captured passage for incomplete or ambiguous OCR and review evidence', () => {
@@ -245,7 +284,7 @@ describe('private question import boundary', () => {
     manifest.section = 'VR';
     const bundle = importSource(root, 'VR', manifest, directory, assets, importedRoot);
     expect(bundle.questions).toHaveLength(0);
-    expect(bundle.summary.exclusionReasons).toEqual({ 'incomplete-vr-passage': 1, 'not-explicitly-validated': 1 });
+    expect(bundle.summary.exclusionReasons).toEqual({ 'incomplete-vr-passage': 1, 'not-explicitly-validated': 3 });
     expect(existsSync(assets)).toBe(false);
   });
 
@@ -350,13 +389,14 @@ describe('private question import boundary', () => {
     const manifest = candidateManifest(audits, 'VR');
     for (const audit of audits) manifest.entries[audit.sourceRef] = { validated: true, sourceDigest: audit.sourceDigest };
     const reimport = (input: unknown) => importSource(input, 'VR', manifest, directory, assets, output);
-    expect(reimport([...records].reverse()).questions).toHaveLength(2);
+    expect(reimport([...records].reverse()).questions).toHaveLength(4);
     const truncated = structuredClone(root);
     truncated.passages[0].questions.pop();
     for (const input of [truncated, [records[0]], { row: records[0] }]) {
       const bundle = reimport(input);
       expect(bundle.questions).toHaveLength(0);
-      expect(bundle.summary.exclusionReasons).toEqual({ 'validation-digest-mismatch': 1 });
+      expect(bundle.summary.exclusionReasons).toEqual({ 'invalid-vr-passage-size': recordsFromRoot(input).length });
+      expect(auditSource(input, 'VR')[0].sourceDigest).not.toBe(audits[0].sourceDigest);
     }
     expect(root).toEqual(original);
     const second = structuredClone(root.passages[0]);
@@ -365,7 +405,7 @@ describe('private question import boundary', () => {
     const both = { passages: [...root.passages, second] };
     for (const audit of auditSource(both, 'VR')) manifest.entries[audit.sourceRef] = { validated: true, sourceDigest: audit.sourceDigest };
     const paired = reimport({ passages: [...truncated.passages, second] });
-    expect(paired.summary).toMatchObject({ imported: 2, excluded: 1, exclusionReasons: { 'validation-digest-mismatch': 1 } });
+    expect(paired.summary).toMatchObject({ imported: 4, excluded: 3, exclusionReasons: { 'invalid-vr-passage-size': 3 } });
     expect(paired.questions.map(question => question.groupId)).toEqual(recordsFromRoot({ passages: [second] }).map(row => row.group_id));
   });
 
@@ -451,7 +491,7 @@ describe('private question import boundary', () => {
     const audits = auditSource(root, 'VR');
     const manifest = candidateManifest(audits, 'VR');
     for (const audit of audits) manifest.entries[audit.sourceRef] = { validated: true, sourceDigest: audit.sourceDigest };
-    expect(importSource(root, 'VR', manifest, directory, assets, importedRoot).questions).toHaveLength(2);
+    expect(importSource(root, 'VR', manifest, directory, assets, importedRoot).questions).toHaveLength(4);
     for (const [patch, reason] of [
       [{ validated: false }, 'source-not-validated'],
       [{ correct_answer_text: 'False' }, 'conflicting-answer-text'],
@@ -462,7 +502,7 @@ describe('private question import boundary', () => {
       expect(candidateManifest(auditSource(changed, 'VR'), 'VR').entries).toEqual({});
       const bundle = importSource(changed, 'VR', manifest, directory, assets, importedRoot);
       expect(bundle.questions).toHaveLength(0);
-      expect(bundle.summary.exclusionReasons).toEqual({ [reason]: 1, 'incomplete-vr-passage': 1 });
+      expect(bundle.summary.exclusionReasons).toEqual({ [reason]: 1, 'incomplete-vr-passage': 3 });
     }
   });
 
@@ -486,23 +526,23 @@ describe('private question import boundary', () => {
     const importedRoot = join(directory, 'data', 'imported');
     const root = syntheticVrRoot();
     const records = recordsFromRoot(root);
-    expect(records).toHaveLength(2);
+    expect(records).toHaveLength(4);
     expect(records[0].group_id).toMatch(/^vrg-[a-f0-9]{24}$/);
     expect(records[1].group_id).toBe(records[0].group_id);
     expect(String(records[0].group_id)).not.toContain('synthetic-passage-one');
 
     const reordered = structuredClone(root);
     reordered.passages[0].questions.reverse();
-    expect(recordsFromRoot(reordered).map((record) => record.group_id)).toEqual([records[0].group_id, records[0].group_id]);
+    expect(recordsFromRoot(reordered).map((record) => record.group_id)).toEqual(Array(4).fill(records[0].group_id));
 
     const audits = auditSource(root, 'VR', directory);
-    expect(audits.map((audit) => audit.eligible)).toEqual([true, true]);
+    expect(audits.map((audit) => audit.eligible)).toEqual([true, true, true, true]);
     const manifest = candidateManifest(audits, 'VR');
     for (const audit of audits) manifest.entries[audit.sourceRef] = { validated: true, sourceDigest: audit.sourceDigest };
     const bundle = importSource(root, 'VR', manifest, directory, join(importedRoot, 'assets', 'vr'), importedRoot);
-    expect(bundle.summary).toMatchObject({ imported: 2, excluded: 0 });
-    expect(bundle.questions.map((question) => question.groupId)).toEqual([records[0].group_id, records[0].group_id]);
-    expect(bundle.questions[0]).toMatchObject({ renderer: 'single', correct: 'B' });
+    expect(bundle.summary).toMatchObject({ imported: 4, excluded: 0 });
+    expect(bundle.questions.map((question) => question.groupId)).toEqual(Array(4).fill(records[0].group_id));
+    expect(bundle.questions.every(item => item.renderer === 'tfct')).toBe(true);
     expect(bundle.questions[1]).toMatchObject({
       renderer: 'tfct',
       correct: "Can't Tell",
@@ -531,7 +571,7 @@ describe('private question import boundary', () => {
       questions: [{ ...structuredClone(conflict.passages[0].questions[0]), id: 'synthetic-vr-conflict' }],
     });
     const conflictAudits = auditSource(conflict, 'VR', directory);
-    expect(conflictAudits).toHaveLength(3);
+    expect(conflictAudits).toHaveLength(5);
     expect(conflictAudits.every((audit) => audit.reasons.includes('inconsistent-passage-group'))).toBe(true);
     expect(conflictAudits.every((audit) => !audit.eligible)).toBe(true);
 
@@ -1096,6 +1136,11 @@ describe('private question import boundary', () => {
       statements: Array.from({ length: 5 }, (_, index) => ({ statement: `Synthetic statement ${index + 1}`, answer: index % 2 ? 'no' : 'yes' })),
     };
     expect(auditSource([fiveStatement], 'DM', directory)[0].eligible).toBe(true);
+    const labels = fiveStatement.statements.map(row => row.answer.toUpperCase());
+    expect(auditSource([{ ...fiveStatement, correct_answer: labels }], 'DM', directory)[0].eligible).toBe(true);
+    for (const wrong of ['B', labels.slice(1), ['No', ...labels.slice(1)]]) {
+      expect(auditSource([{ ...fiveStatement, correct_answer: wrong }], 'DM', directory)[0].reasons).toContain('conflicting-statement-answer');
+    }
     const invalid = { ...fiveStatement, statements: [...fiveStatement.statements.slice(0, 4), { statement: 'Synthetic statement 5', answer: 'maybe' }] };
     expect(auditSource([invalid], 'DM', directory)[0].reasons).toContain('incomplete-five-statement-answer');
     for (const answer of ['yes', 'no']) {
@@ -1512,7 +1557,7 @@ describe('private question import boundary', () => {
       const bundle = importSource(input, 'VR', manifest, directory, join(output, 'assets', 'vr'), output);
       expect(bundle.questions).toHaveLength(0);
       expect(bundle.summary.exclusionReasons['duplicate-source-ref']).toBe(2);
-      expect(bundle.summary.exclusionReasons['incomplete-vr-passage']).toBe(1);
+      expect(bundle.summary.exclusionReasons['incomplete-vr-passage']).toBe(3);
       expect(candidateManifest(auditSource(input, 'VR'), 'VR').entries).toEqual({});
     }
   });

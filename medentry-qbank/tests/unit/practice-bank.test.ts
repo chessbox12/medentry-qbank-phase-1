@@ -1,7 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { practiceIds, practiceQuestion } from '../../src/practiceBank.js';
+import { activePracticeQuestion, practiceIds, practiceQuestion } from '../../src/practiceBank.js';
 import { leastSeenFirst, readableReview } from '../../server/practice-selection.js';
-import { questionIds as rehearsalIds, publicQuestion } from '../../server/fixtures.js';
+import { legacyQuestions, questionIds as rehearsalIds, publicQuestion, questionById } from '../../server/fixtures.js';
+import { createQuestionSource } from '../../server/question-source.js';
 import { demoApi } from '../../src/demoApi.js';
 
 beforeEach(() => {
@@ -50,6 +51,80 @@ it.each([['VR', 52, 44], ['DM', 70, 35], ['QR', 72, 36]] as const)(
     const rehearsal = await demoApi.start({ activityType: 'subtest', definitionId: 'phase1-' + section.toLowerCase() + '-mock' });
     expect(rehearsal.questionIds[section]).toEqual(rehearsalIds(section));
   });
+
+it('keeps every current passage together with exactly four questions of the same type', () => {
+  const fixtures = createQuestionSource();
+  for (const ids of [practiceIds('VR'), fixtures.questionIds('VR')]) {
+    const groupIds = new Set<string>();
+    const passages = new Set<string>();
+    for (let i = 0; i < ids.length; i += 4) {
+      const set = ids.slice(i, i + 4).map(id => activePracticeQuestion(id)!);
+      const { groupId, stimulus, renderer } = set[0];
+      expect(set).toHaveLength(4);
+      expect(groupId).toBeTruthy();
+      expect(stimulus).toBeTruthy();
+      expect(groupIds.has(groupId!)).toBe(false);
+      expect(passages.has(stimulus!)).toBe(false);
+      groupIds.add(groupId!);
+      passages.add(stimulus!);
+      const tfct = renderer === 'tfct';
+      for (const q of set) {
+        expect(q).toMatchObject({ groupId, stimulus, renderer: tfct ? 'tfct' : 'single',
+          category: tfct ? 'T/F/CT' : 'Reading Comprehension' });
+        expect(q.options?.map(o => o.id)).toEqual(tfct ? ['True', 'False', "Can't Tell"] : ['A', 'B', 'C', 'D']);
+      }
+    }
+  }
+  expect(activePracticeQuestion('fx-vr-08-v2')?.correct).toBe("Can't Tell");
+});
+
+it('classifies the original QR and DM exercises according to the calculation or answer format', () => {
+  expect(new Set(practiceIds('QR').map(id => activePracticeQuestion(id)!.category)))
+    .toEqual(new Set(['Tables', 'Percentages', 'Rates', 'Ratios']));
+  for (const id of practiceIds('QR')) {
+    const q = activePracticeQuestion(id)!;
+    if (q.category === 'Tables' || q.category === 'Rates') expect(q.table).toBeDefined();
+    if (q.category === 'Rates') {
+      expect(q.prompt).toContain('per hour');
+      const rates = q.table!.rows.map(([, total, hours]) => Number(total) / Number(hours));
+      expect(q.correct).toBe(q.options![rates.indexOf(Math.max(...rates))].id);
+    }
+    if (q.id.startsWith('data-')) {
+      const answer = q.options!.find(o => o.id === q.correct)!.text;
+      if (q.category === 'Percentages') expect(answer).toMatch(/^\d+%$/);
+      if (q.category === 'Ratios') expect(answer).toMatch(/^\d+:\d+$/);
+    }
+  }
+  for (const id of practiceIds('DM')) {
+    const q = activePracticeQuestion(id)!;
+    const matrix = q.category === 'Syllogisms' || q.category === 'Interpreting Information';
+    expect(q.renderer).toBe(matrix ? 'yesno' : 'single');
+    if (q.category === 'Venn Diagrams') expect(q.prompt).toMatch(/neither.*both/);
+  }
+});
+
+it('retains old keys for grading without offering superseded questions in new sets', async () => {
+  const fixtures = createQuestionSource();
+  for (const q of legacyQuestions) {
+    expect(activePracticeQuestion(q.id)).toBeUndefined();
+    expect(rehearsalIds(q.section)).not.toContain(q.id);
+    expect(fixtures.questionIds(q.section)).not.toContain(q.id);
+    expect(fixtures.questionById(q.id)).toEqual(q);
+    expect(practiceQuestion(q.id)).toEqual(q);
+  }
+  const a = await demoApi.start({ activityType: 'practice', section: 'VR', mode: 'untimed', questionCount: 4 });
+  const ids = ['fx-vr-01', 'fx-vr-02', 'fx-vr-03', 'fx-vr-04'];
+  const old = ids.map(id => questionById(id)!);
+  a.questionIds.VR = ids;
+  a.questions = old.map(publicQuestion);
+  a.responses = { 'fx-vr-01': 'C', 'fx-vr-02': 'True' };
+  localStorage.setItem('medentry-qbank-phase1-attempts', JSON.stringify([a]));
+  expect((await demoApi.attempt(a.id)).questions).toEqual(a.questions);
+  await demoApi.save(a.id, { response: { questionId: 'fx-vr-04', value: "Can't Tell" } });
+  expect((await demoApi.submit(a.id)).score).toMatchObject({ correct: 3, unanswered: 1 });
+  expect((await demoApi.attempt(a.id)).review).toEqual(old);
+  await expect(demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 1, retryQuestionIds: ['fx-vr-02'] })).rejects.toThrow();
+});
 
 it('keeps each category and partial retry reservation aligned to whole passages', async () => {
   const config = { activityType: 'practice' as const, section: 'VR' as const, questionCount: 4 };

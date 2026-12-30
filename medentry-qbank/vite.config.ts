@@ -20,7 +20,7 @@ export default defineConfig(({ command }) => {
   return {
     base: process.env.GITHUB_PAGES === 'true' ? '/medentry-qbank-phase-1/' : '/',
     plugins: [react(), command === 'serve' && process.env.VITE_SAVED_REVIEW === 'true'
-      && process.env.GITHUB_PAGES !== 'true' && savedReviewPlugin()],
+      && process.env.GITHUB_PAGES !== 'true' && savedReviewPlugin(process.env.MEDENTRY_HUMAN_REVIEW === '1' && process.env.NODE_ENV !== 'production')],
     server: {
       host: '127.0.0.1',
       fs: { deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx}', '**/.git/**', '**/data/imported/**', '**/data/*.sqlite*'] },

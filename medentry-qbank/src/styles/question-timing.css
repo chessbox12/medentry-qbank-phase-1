@@ -1,0 +1,24 @@
+.exam-screen .timing-backdrop { z-index: 1300; padding: 12px; }
+.question-times { width: min(440px, 100%); max-height: calc(100dvh - 24px); background: #fff; color: #192d42; display: flex; flex-direction: column; border-radius: 6px; overflow: auto; box-shadow: 0 12px 36px #00182b38; }
+.question-times header, .question-times .time-summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 18px; }
+.question-times header { background: #006aa6; color: white; }
+.question-times h2 { color: inherit; font-size: 19px; line-height: 24px; margin: 0; }
+.question-times header button { display: grid; place-items: center; width: 36px; height: 36px; border: 0; color: inherit; background: transparent; cursor: pointer; }
+.question-times header button:hover { background: #ffffff29; }
+.question-times .time-summary { font-size: 15px; padding-block: 16px; border-bottom: 1px solid #dbe4ec; }
+.question-times strong { font-variant-numeric: tabular-nums; }
+.question-times ol { min-height: 68px; max-height: 46dvh; overflow-y: auto; margin: 0; list-style: none; padding: 0; overscroll-behavior: contain; }
+.question-times li { display: grid; grid-template-columns: 95px 1fr 68px; align-items: center; padding: 10px 18px; font-size: 14px; line-height: 20px; }
+.question-times li[aria-current] { background: #e3f2ff; color: #00558b; }
+.question-times li strong { text-align: right; }
+.question-times li div { background: #edf1f6; height: 7px; border-radius: 3px; }
+.question-times li i { display: block; height: 100%; background: #78a9d9; border-radius: inherit; }
+.question-times li[aria-current] i { background: #006aa6; }
+.question-times p { font-size: 13px; line-height: 19px; border-top: 1px solid #dbe4ec; color: #536273; margin: 0; padding: 12px 18px; }
+.result-detail .timing-chart[data-measured] > a { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; padding: 0 0 23px; position: relative; }
+.result-detail .timing-chart[data-measured] > a > span { margin: 0; }
+.result-detail .timing-chart[data-measured] > a > small { position: absolute; bottom: 0; }
+.result-detail .timing-chart[data-measured] > a[data-duration]:is(:hover,:focus-visible)::before { content: attr(data-duration); position: absolute; top: 0; z-index: 1; padding: 3px 6px; color: white; background: #283e54; border-radius: 3px; font-size: 12px; }
+.result-detail .timing-chart[data-measured] > a:first-child::before { left: 0; }
+.result-detail .timing-chart[data-measured] > a:last-child::before { right: 0; }
+.result-detail .timing-unavailable.measured { pointer-events: none; font-size: 13px; }

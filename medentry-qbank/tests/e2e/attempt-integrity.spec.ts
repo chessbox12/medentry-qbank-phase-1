@@ -339,7 +339,7 @@ test('expired timed Practice accepts an in-flight mutation but rejects mutations
   const initiatedBeforeExpiry = await request.patch(`${api}/attempts/${active.id}`, {
     data: {
       mutationInitiatedAt: mutationCutoff - 1,
-      response: { questionId: secondQuestionId, value: 'True' },
+      response: { questionId: secondQuestionId, value: 'A' },
       toggleFlag: secondQuestionId,
       currentIndex: 1,
     },
@@ -349,7 +349,7 @@ test('expired timed Practice accepts an in-flight mutation but rejects mutations
     status: 'active',
     mode: 'timed',
     currentIndex: 1,
-    responses: { [secondQuestionId]: 'True' },
+    responses: { [secondQuestionId]: 'A' },
     flags: [secondQuestionId],
   });
 
@@ -377,7 +377,7 @@ test('expired timed Practice accepts an in-flight mutation but rejects mutations
     status: 'active',
     mode: 'timed',
     currentIndex: 1,
-    responses: { [secondQuestionId]: 'True' },
+    responses: { [secondQuestionId]: 'A' },
     flags: [secondQuestionId],
     reviewMeta: {},
   });
@@ -471,18 +471,18 @@ test('API deduplicates retry question IDs without changing their order', async (
       activityType: 'practice',
       section: 'VR',
       mode: 'untimed',
-      retryQuestionIds: ['fx-vr-02', 'fx-vr-01', 'fx-vr-02', 'fx-vr-01'],
+      retryQuestionIds: ['fx-vr-02-v2', 'fx-vr-01', 'fx-vr-02-v2', 'fx-vr-01'],
     },
   });
   expect(created.status()).toBe(201);
   const attempt = await created.json() as { id: string; questionIds: { VR: string[] } };
-  expect(attempt.questionIds.VR).toEqual(['fx-vr-02', 'fx-vr-01']);
+  expect(attempt.questionIds.VR).toEqual(['fx-vr-02-v2', 'fx-vr-01']);
 
   const submittedResponse = await request.post(`${api}/attempts/${attempt.id}/submit`);
   expect(submittedResponse.ok()).toBeTruthy();
   const submitted = await submittedResponse.json() as { score: { possible: number }; review: Array<{ id: string }> };
   expect(submitted.score.possible).toBe(2);
-  expect(submitted.review.map((question) => question.id)).toEqual(['fx-vr-02', 'fx-vr-01']);
+  expect(submitted.review.map((question) => question.id)).toEqual(['fx-vr-02-v2', 'fx-vr-01']);
 });
 
 test('submitted Bootstrap chronology does not move after an older review edit', async ({ request }) => {
@@ -533,7 +533,7 @@ test('migrated SQLite timing ignores mutable updatedAt when the legacy start fie
   expect(created.status()).toBe(201);
   const active = await created.json() as { id: string; questionIds: { VR: string[] } };
   expect((await request.patch(`${api}/attempts/${active.id}`, {
-    data: { currentIndex: 1, response: { questionId: active.questionIds.VR[1], value: 'False' } },
+    data: { currentIndex: 1, response: { questionId: active.questionIds.VR[1], value: 'B' } },
   })).ok()).toBeTruthy();
   expect((await request.post(`${api}/test/legacy-timing/${active.id}`, { data: { resetElapsed: true } })).ok()).toBeTruthy();
   expect((await request.post(`${api}/test/expire/${active.id}`)).ok()).toBeTruthy();

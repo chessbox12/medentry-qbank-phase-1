@@ -921,6 +921,13 @@
   width: 38px;
 }
 
+/* Keep the measured 38px letter column until the divider leaves little
+ * room for the answer. The full radio row remains a single click target. */
+.exam-body .question-layout.split .option-letter {
+  flex-basis: clamp(21px, 15%, 38px);
+  min-width: 0;
+}
+
 .question-stem p {
   margin: 0 0 16px;
   white-space: pre-line;

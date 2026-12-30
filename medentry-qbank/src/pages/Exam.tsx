@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { Clock3, Flag, X } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { newPracticeClock } from '../../server/practice-clock';
+import { QuestionTiming, useQuestionTiming } from '../components/QuestionTiming';
 import { isValidQuestionResponse } from '../../server/response-validation';
 import { api } from '../api';
 import { Brand } from '../components/Brand';
@@ -70,6 +71,48 @@ async function loadExamAttempt(id: string, isCurrent: () => boolean) {
     previousObservation = observed;
   }
   throw new Error('Could not confirm the remaining Practice time. Please try again.');
+}
+
+function examShortcut(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey
+    || event.shiftKey || event.getModifierState('AltGraph')) return;
+  const screen = document.querySelector<HTMLElement>('.exam-screen');
+  const target = event.target instanceof Element ? event.target : document.activeElement;
+  if (!screen || document.querySelector('dialog[open], [aria-modal="true"]:not(dialog)')
+    || target?.closest('input:not([type="radio"]), textarea, select, [role="textbox"], [contenteditable]:not([contenteditable="false"])')) return;
+
+  if (!event.altKey) {
+    if (target?.closest('.calculator')) return;
+    const page = event.key === 'PageUp' || event.key === 'PageDown';
+    const arrow = event.key === 'ArrowUp' || event.key === 'ArrowDown';
+    if (page || arrow) {
+      // Radios and the split divider use native/group-specific arrow keys.
+      if (arrow && target?.closest('input, [role="separator"]')) return;
+      const panes = Array.from(screen.querySelectorAll<HTMLElement>('.stimulus-pane, .answer-pane, .question-layout, .exam-body'))
+        .filter(pane => pane.scrollHeight > pane.clientHeight && getComputedStyle(pane).overflowY === 'auto');
+      const pane = panes.find(item => target && item.contains(target)) ?? panes[0];
+      if (!pane) return;
+      event.preventDefault();
+      const direction = event.key.endsWith('Up') ? -1 : 1;
+      pane.scrollTop += direction * (page ? Math.max(1, pane.clientHeight - 24) : 40);
+      return;
+    }
+  }
+
+  // macOS Option can yield a dead key. Match its physical letter for Alt
+  // shortcuts, and the typed letter for unmodified answer choices.
+  const letter = event.altKey && event.code ? event.code.replace(/^Key/, '') : event.key.toUpperCase();
+  if (!(event.altKey ? /^[NPCFV]$/ : /^[A-E]$/).test(letter)) return;
+  const shortcut = event.altKey ? `Alt+${letter}` : letter;
+  const control = screen.querySelector<HTMLElement>(`[aria-keyshortcuts="${shortcut}"]`);
+  if (!control) return;
+  event.preventDefault();
+  if (event.repeat || control.matches(':disabled')) return;
+  // Use the same radio and toolbar actions as a pointer, including save
+  // ordering, correction, deadline checks and final-question behaviour.
+  if (control instanceof HTMLInputElement) control.focus();
+  else if (letter === 'N' || letter === 'P') control.focus({ preventScroll: true });
+  control.click();
 }
 
 export function Exam() {
@@ -189,7 +232,15 @@ export function Exam() {
   const attemptId = attempt?.id;
   const attemptMode = attempt?.mode;
   const attemptStatus = attempt?.status;
+  useEffect(() => {
+    if (attemptStatus !== 'active' || prescoreOpen) return;
+    window.addEventListener('keydown', examShortcut);
+    return () => window.removeEventListener('keydown', examShortcut);
+  }, [attemptStatus, prescoreOpen]);
   const attemptDeadline = attempt?.deadline;
+  const timing = useQuestionTiming(attemptId, question?.id, attemptDeadline ?? null,
+    attemptId === id && attemptStatus === 'active' && !prescoreOpen && !navigatorOpen && !maiOpen
+      && !quitOpen && !confirmOpen && !timeExpiredOpen && !submissionBusy && !quitBusy && !timeDecisionBusy);
 
   // Answers and flags are absolute. Practice moves also record distinct visits.
   // A flush reads failures *inside* the queue, after any newer corrections.
@@ -477,6 +528,7 @@ export function Exam() {
     if (!mutation) return;
     const { current, mutationInitiatedAt } = mutation;
     const next = Math.max(0, Math.min(ids.length - 1, index));
+    if (next !== current.currentIndex) setCalculatorOpen(false);
     const optimistic = { ...current, currentIndex: next };
     attemptRef.current = optimistic;
     setAttempt(optimistic);
@@ -572,6 +624,13 @@ export function Exam() {
   const isLastFullSection = attempt.activityType === 'full' && attempt.currentSection === sectionOrder.length - 1;
   const isFinalQuestion = attempt.currentIndex === ids.length - 1;
   const isPractice = attempt.activityType === 'practice';
+  const openNavigator = () => { setNavigatorReturnToEnd(false); setNavigatorOpen(true); };
+  const advance = () => {
+    if (!isFinalQuestion) return move(attempt.currentIndex + 1);
+    setCalculatorOpen(false);
+    if (isPractice) setPrescoreOpen(true);
+    else openNavigator();
+  };
   const isRehearsal = !availabilityError && data?.bankVersion === attempt.bankVersion
     && data.definitions.some(definition => definition.id === attempt.definitionId
       && definition.type === attempt.activityType && definition.rehearsal === true && definition.available
@@ -631,22 +690,32 @@ export function Exam() {
 
   return <div className="exam-screen">
     <header className="exam-header"><div className="exam-title">MedEntry QBank ({attempt.label}) - {ids.length} Questions - Evaluation User</div><div className="exam-status"><span className="exam-timer" role="timer" aria-live="off"><Clock3 className="exam-clock-icon" size={20} />{attempt.mode === 'timed' ? timeExpiredOpen ? `Overtime ${formatTime(overtime)}` : `Time remaining ${formatTime(remaining)}` : `Time elapsed ${formatTime(elapsed)}`}</span><span aria-label={`Question ${attempt.currentIndex + 1} of ${ids.length}`}><ExamPositionIcon className="exam-glyph exam-position-icon" />{attempt.currentIndex + 1} of {ids.length}</span></div></header>
-    <div className="exam-toolbar"><button onClick={openCalculator} aria-label="Open calculator"><ExamCalculatorIcon className="exam-glyph exam-calculator-icon" />Calculator</button><button className={attempt.flags.includes(question.id) ? 'active' : ''} aria-pressed={attempt.flags.includes(question.id)} onClick={toggleFlag} aria-label="Flag for review"><ExamFlagIcon className="exam-glyph exam-flag-icon" />Flag for review</button></div>
+    <div className="exam-toolbar">
+      <button onClick={openCalculator} aria-label="Open calculator" aria-keyshortcuts="Alt+C"><ExamCalculatorIcon className="exam-glyph exam-calculator-icon" />Calculator</button>
+      <button className={attempt.flags.includes(question.id) ? 'active' : ''} aria-pressed={attempt.flags.includes(question.id)} onClick={toggleFlag} aria-label="Flag for review" aria-keyshortcuts="Alt+F"><ExamFlagIcon className="exam-glyph exam-flag-icon" />Flag for review</button>
+    </div>
     {error && !confirmOpen && !quitOpen && !timeExpiredOpen && !navigatorOpen && !maiOpen && <div className="save-error">
       <span role="alert">{error}</span>
       {saveError && <button type="button" className="text-button" disabled={retryingSave || submissionBusy || quitBusy} onClick={retrySave}>{retryingSave ? 'SAVING…' : 'RETRY SAVE'}</button>}
     </div>}
     <main className="exam-body"><QuestionView attemptId={attempt.id} question={question} response={attempt.responses[question.id]} onChange={saveResponse} /></main>
-    <button className="exam-mai" aria-label="Chat with Mai" onClick={() => setMaiOpen(true)}><ExamMaiIcon className="exam-glyph exam-mai-icon" /></button>
-    <footer className="exam-footer"><button className="exit-button" onClick={() => setQuitOpen(true)}><ExamQuitIcon className="exam-glyph exam-quit-icon" />Quit Question Bank</button><div><button disabled={attempt.currentIndex === 0} onClick={() => move(attempt.currentIndex - 1)}><ExamArrowLeftIcon className="exam-glyph exam-arrow-icon" />Previous</button><button className="navigator-button" onClick={() => { setNavigatorReturnToEnd(false); setNavigatorOpen(true); }}><ExamNavigatorIcon className="exam-glyph exam-navigator-icon" />Navigator</button>{isFinalQuestion
-      ? isPractice ? <button className="next-button terminal-next" data-evidence-state="observed-prescore" onClick={() => setPrescoreOpen(true)}>Next <ExamArrowRightIcon className="exam-glyph exam-arrow-icon" /></button> : <button className="next-button terminal-next" data-evidence-state="isolated-rehearsal" onClick={() => { setNavigatorReturnToEnd(false); setNavigatorOpen(true); }}>Next <ExamArrowRightIcon className="exam-glyph exam-arrow-icon" /></button>
-      : <button className="next-button" onClick={() => move(attempt.currentIndex + 1)}>Next <ExamArrowRightIcon className="exam-glyph exam-arrow-icon" /></button>}</div></footer>
+    <button className="exam-mai" aria-label="Question timing" title="Question timing" aria-haspopup="dialog" onClick={() => { timing.current(); setMaiOpen(true); }}><ExamMaiIcon className="exam-glyph exam-mai-icon" /></button>
+    <footer className="exam-footer">
+      <button className="exit-button" onClick={() => setQuitOpen(true)}><ExamQuitIcon className="exam-glyph exam-quit-icon" />Quit Question Bank</button>
+      <div>
+        <button disabled={attempt.currentIndex === 0} aria-keyshortcuts="Alt+P" onClick={() => move(attempt.currentIndex - 1)}><ExamArrowLeftIcon className="exam-glyph exam-arrow-icon" />Previous</button>
+        <button className="navigator-button" aria-keyshortcuts="Alt+V" onClick={openNavigator}><ExamNavigatorIcon className="exam-glyph exam-navigator-icon" />Navigator</button>
+        <button className={isFinalQuestion ? 'next-button terminal-next' : 'next-button'} aria-keyshortcuts="Alt+N"
+          data-evidence-state={isFinalQuestion ? isPractice ? 'observed-prescore' : 'isolated-rehearsal' : undefined}
+          onClick={advance}>Next <ExamArrowRightIcon className="exam-glyph exam-arrow-icon" /></button>
+      </div>
+    </footer>
     {navigatorOpen && <Navigator attempt={attempt} ids={ids} current={attempt.currentIndex} seenQuestionIds={seenQuestionIds} referenceContract={isPractice} onJump={(index) => { move(index); setNavigatorOpen(false); }} onClose={() => setNavigatorOpen(false)} onEnd={() => { setNavigatorOpen(false); setConfirmOpen(true); }} />}
     {quitDialog}
     {finishDialog}
     {isPractice ? timeExpiredDialog : expiredRehearsal}
     {calculatorOpen && <CalculatorPanel ref={calculatorRef} onClose={() => setCalculatorOpen(false)} />}
-    {maiOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="mai-dialog-title"><div className="modal"><h2 id="mai-dialog-title">Chat with Mai</h2><p>Mai is not connected to this isolated Phase 1 evaluation build. Your attempt is unchanged.</p><div className="modal-actions"><button className="button primary" onClick={() => setMaiOpen(false)}>CLOSE</button></div></div></div>}
+    {maiOpen && <QuestionTiming id={attempt.id} ids={ids} current={attempt.currentIndex} close={() => setMaiOpen(false)} />}
   </div>;
 }
 
@@ -807,7 +876,16 @@ function QuestionView({ attemptId, question, response, onChange }: { attemptId: 
             })}
           </div>
         </div>;
-      })}</div></div> : <div className="option-list">{question.options?.map((option) => <label className={`option-row ${response === option.id ? 'selected' : ''}`} key={option.id}><input type="radio" name={question.id} checked={response === option.id} onChange={() => onChange(option.id)} /><span className="option-letter">{option.id}.</span><span>{option.text}</span></label>)}</div>}
+      })}</div></div> : <div key={question.id} className="option-list">{question.options?.map((option, index) => {
+        // TFCT records store the full answer text as the response ID.
+        // The displayed letter is only a shortcut, never the saved answer.
+        const letter = question.renderer === 'tfct' ? 'ABC'[index] : option.id;
+        return <label className={`option-row ${response === option.id ? 'selected' : ''}`} key={option.id}>
+          <input type="radio" name={question.id} checked={response === option.id} aria-keyshortcuts={/^[A-E]$/.test(letter) ? letter : undefined}
+            onChange={() => onChange(option.id)} />
+          <span className="option-letter">{letter}. </span><span>{option.text}</span>
+        </label>;
+      })}</div>}
     </section>
   </div>;
 }

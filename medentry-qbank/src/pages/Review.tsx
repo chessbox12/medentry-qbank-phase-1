@@ -11,6 +11,7 @@ import {
 } from '../components/ShellIcons';
 import { responseOutcome, validResponseMap } from '../scoreIntegrity';
 import { submittedFlags, submittedQuestions } from '../reviewSnapshot';
+import { readDurations, displayDuration, overPace } from '../questionTiming';
 import { reviewReasons } from '../errorReasons';
 import type { Attempt, ResponseValue, ReviewQuestion } from '../types';
 
@@ -252,9 +253,11 @@ export function Review() {
     if (!id || attempt?.id !== id || !question) return;
     positions.write(id, index + 1);
   }, [attempt?.id, id, index, positions, question]);
+  const times = attempt ? readDurations(attempt.id) : {};
+  const overTime = (item: ReviewQuestion) => overPace(item.section, times[item.id]);
   const filteredIndexes = review.map((item, itemIndex) => ({ item, itemIndex })).filter(({ item, itemIndex }) => {
     if (!filter || !attempt) return true;
-    if (filter === 'over-time') return false;
+    if (filter === 'over-time') return overTime(item);
     if (filter === 'incorrect') return states[itemIndex] === 'incorrect';
     if (filter === 'flagged') return flagged.has(item.id);
     // The live site keeps the numeric rail stable while this filter is active,
@@ -309,7 +312,7 @@ export function Review() {
     }
   };
   const filterCounts = {
-    'over-time': 0,
+    'over-time': review.filter(overTime).length,
     incorrect: states.filter(state => state === 'incorrect').length,
     flagged: review.filter((item) => flagged.has(item.id)).length,
     'not-reviewed': filter === 'not-reviewed' && notReviewedSnapshot
@@ -367,7 +370,7 @@ export function Review() {
     setNotReviewedSnapshot(unreviewed);
     if (!value) return;
     const first = value === 'not-reviewed' ? unreviewed?.[0] : review.map((item, itemIndex) => ({ item, itemIndex })).find(({ item, itemIndex }) => {
-      if (value === 'over-time') return false;
+      if (value === 'over-time') return overTime(item);
       if (value === 'incorrect') return states[itemIndex] === 'incorrect';
       if (value === 'flagged') return flagged.has(item.id);
     })?.itemIndex;
@@ -542,7 +545,7 @@ export function Review() {
       const selected = filter === value;
       return <button role="option" aria-selected={selected} key={value} disabled={count === 0}
         className={selected ? 'selected' : ''} onClick={() => applyFilter(drawerOpen && selected ? null : value)}>
-        <span>{label}</span>{value !== 'over-time' && <small>{count}</small>}
+        <span>{label}</span>{(value !== 'over-time' || count > 0) && <small>{count}</small>}
       </button>;
     })}
     {(!drawerOpen || filter === 'not-reviewed') &&
@@ -590,7 +593,7 @@ export function Review() {
           {!hideAnswers && <ReviewExplanation attemptId={attempt.id} question={question} outcome={outcome} onAskMai={() => setMaiOpen(true)} />}
           <div className="review-metadata">
             <h3>Timing</h3>
-            <div><span>My Timing<strong>Unavailable</strong></span><span>Average Time<strong>Unavailable</strong></span></div>
+            <div><span>My Timing<strong>{times[question.id] === undefined ? 'Unavailable' : displayDuration(times[question.id])}</strong></span><span>Average Time<strong>Unavailable</strong></span></div>
             <h3><label htmlFor="review-mistake">Why do you think you made a mistake?</label></h3>
             <select id="review-mistake" value={meta.mistakeReason} onChange={event => saveMeta({ mistakeReason: event.target.value })}>
               <option value="">Select</option>
@@ -737,13 +740,13 @@ function AnswerReview({ question, response, outcome, hideAnswers }: {
     })}</div>;
   }
   const correct = typeof question.correct === 'string' ? question.correct : '';
-  return <div className="review-options">{question.options?.map((option) => {
+  return <div className="review-options">{question.options?.map((option, index) => {
     const chosen = response === option.id;
     const incorrectlyChosen = chosen && response !== correct;
     return <div className={`review-option ${chosen ? 'chosen' : ''}`} key={option.id}>
       <i />
       <span className="review-option-copy">
-        <span>{option.id}. {option.text}</span>
+        <span>{question.renderer === 'tfct' ? String.fromCharCode(65 + index) : option.id}. {option.text}</span>
         {!hideAnswers && incorrectlyChosen && <b className="your-answer-badge">Your Answer</b>}
         {!hideAnswers && correct === option.id && <b className="correct-answer-badge">Correct Answer</b>}
       </span>

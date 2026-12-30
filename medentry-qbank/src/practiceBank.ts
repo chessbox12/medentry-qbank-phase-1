@@ -1,4 +1,4 @@
-import { questions } from '../server/fixtures.js';
+import { legacyQuestions, questions } from '../server/fixtures.js';
 import { readingRound } from './trainers/verbal.js';
 import { graphRound } from './trainers/quantitative.js';
 import { syllogism } from './trainers/decision.js';
@@ -135,5 +135,7 @@ const extra = [
   ...Array.from({ length: 13 }, (_, i) => reasoning(i + 1)).flat(),
 ];
 const bank = new Map([...questions, ...extra].map(q => [q.id, q]));
-export const practiceQuestion = (id: string) => bank.get(id);
+const legacy = new Map(legacyQuestions.map(q => [q.id, q]));
+export const activePracticeQuestion = (id: string) => bank.get(id);
+export const practiceQuestion = (id: string) => activePracticeQuestion(id) ?? legacy.get(id);
 export const practiceIds = (section: Section) => [...bank.values()].filter(q => q.section === section).map(q => q.id);

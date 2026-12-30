@@ -77,8 +77,8 @@ describe('static demo attempt integrity', () => {
     const data = await demoApi.bootstrap();
     expect(continuationPath(attempt, data, true)).toBe('/ucat/qbank/practice/time');
     expect(storage.getItem('practice-section')).toBe('VR');
-    expect(storage.getItem('practice-category-scope')).toBe('all');
-    expect(JSON.parse(storage.getItem('practice-categories')!)).toEqual(data.categories.VR);
+    expect(storage.getItem('practice-category-scope')).toBe('specific');
+    expect(JSON.parse(storage.getItem('practice-categories')!)).toEqual(['Reading Comprehension']);
     expect(continuationPath(attempt, null, false)).toBe('/ucat/qbank/practice/subtest');
     expect(continuationPath(attempt, null, true)).toBeNull();
     expect(continuationPath({ ...attempt, bankVersion: 'other' }, data, true)).toBeNull();
@@ -92,6 +92,17 @@ describe('static demo attempt integrity', () => {
       VR: { all: { counts: [], unitQuestionCounts: [] }, categories: {} },
     } }, true)).toBeNull();
     expect((await demoApi.bootstrap()).attempts).toHaveLength(1);
+  });
+
+  it('continues both VR categories when the submitted set contained both passage types', async () => {
+    const storage = new MemoryStorage();
+    vi.stubGlobal('sessionStorage', storage);
+    const a = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 8, mode: 'timed' });
+    const attempt = await demoApi.submit(a.id);
+    const data = await demoApi.bootstrap();
+    expect(continuationPath(attempt, data, true)).toBe('/ucat/qbank/practice/time');
+    expect(storage.getItem('practice-category-scope')).toBe('all');
+    expect(JSON.parse(storage.getItem('practice-categories')!)).toEqual(data.categories.VR);
   });
 
   it('does not resume a different section with a damaged mock definition', async () => {
@@ -196,7 +207,7 @@ describe('static demo attempt integrity', () => {
     const active = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' });
     expect(historySummary(active, 'later-bank').historyCategories).toEqual([]);
     const summary = (await demoApi.bootstrap()).attempts[0];
-    expect(summary.historyCategories?.sort()).toEqual(['Reading Comprehension', 'T/F/CT']);
+    expect(summary.historyCategories).toEqual(['Reading Comprehension']);
     expect(summary).not.toHaveProperty('questions');
     const submitted = await demoApi.submit(active.id);
     const saved = historySummary({ ...submitted, questions: [] }, 'later-bank');
@@ -702,13 +713,13 @@ describe('static demo attempt integrity', () => {
       activityType: 'practice',
       section: 'VR',
       mode: 'untimed',
-      retryQuestionIds: ['fx-vr-02', 'fx-vr-01', 'fx-vr-02', 'fx-vr-01'],
+      retryQuestionIds: ['fx-vr-02-v2', 'fx-vr-01', 'fx-vr-02-v2', 'fx-vr-01'],
     });
 
-    expect(attempt.questionIds.VR).toEqual(['fx-vr-02', 'fx-vr-01']);
+    expect(attempt.questionIds.VR).toEqual(['fx-vr-02-v2', 'fx-vr-01']);
     const submitted = await demoApi.submit(attempt.id);
     expect(submitted.score?.possible).toBe(2);
-    expect(submitted.review?.map((question) => question.id)).toEqual(['fx-vr-02', 'fx-vr-01']);
+    expect(submitted.review?.map((question) => question.id)).toEqual(['fx-vr-02-v2', 'fx-vr-01']);
   });
 
   it('orders submitted history by submission time after older review metadata changes', async () => {

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "concurrently -k -n api,web -c blue,red \"tsx watch server/index.ts\" \"vite --host 127.0.0.1\"",
     "dev:saved": "VITE_STATIC_DEMO=true VITE_SAVED_REVIEW=true vite --host 127.0.0.1 --port 5196 --strictPort",
+    "dev:validate": "VITE_STATIC_DEMO=true VITE_SAVED_REVIEW=true MEDENTRY_HUMAN_REVIEW=1 vite --host 127.0.0.1 --port 5197 --strictPort",
     "start": "NODE_ENV=production tsx server/index.ts",
     "build": "tsc -b && vite build",
     "build:offline": "tsc -b && node scripts/build-offline.mjs",

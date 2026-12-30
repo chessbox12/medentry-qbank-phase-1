@@ -78,7 +78,7 @@ describe('private saved question review', () => {
       statement: 'Statement ' + i, answer: i % 2 ? 'Yes' : 'No', explanation: 'Reason ' + i,
     }));
     const { read } = fixture('DM', [
-      { ...sample('DM'), format: 'five_yes_no', prompt_or_combined_text: 'Full left pane', statements },
+      { ...sample('DM'), format: 'five_yes_no', choices: {}, correct_answer: null, prompt_or_combined_text: 'Full left pane', statements },
       { ...sample('DM', 'excluded'), correct_answer: '' },
       { ...sample('DM', 'unverified'), explanation_source: 'generated' },
     ]);
@@ -91,12 +91,41 @@ describe('private saved question review', () => {
   });
 
   it('preserves VR passage order and blocks incomplete groups', () => {
-    const questions = Array.from({ length: 4 }, (_, i) => sample('VR', 'sample-' + i));
+    const questions = Array.from({ length: 4 }, (_, i) => ({ ...sample('VR', 'sample-' + i),
+      prompt_or_combined_text: 'Which example supports claim ' + i + '?', choices: { A: 'One', B: 'Two', C: 'Three', D: 'Four' } }));
     const passage = { passage: 'Synthetic passage', questions };
     const { read } = fixture('VR', { passages: [passage] });
     expect(read('VR', 'all', 4)).toMatchObject({ passages: 1, total: 4, position: 4, row: { stimulus: passage.passage } });
     const partial = fixture('VR', { passages: [{ ...passage, questions: questions.slice(0, 3) }] });
-    expect(() => partial.read('VR', 'all', 1)).toThrow('Incomplete checkpoint');
+    expect(partial.read('VR', 'all', 1)).toMatchObject({ candidates: 0, row: null });
+  });
+
+  it('restricts human approval to an explicitly enabled reader and a current, complete decision', () => {
+    const { read, root, dir } = fixture('DM', [sample('DM'), { ...sample('DM', 'second'), prompt_or_combined_text: 'Another prompt' }]);
+    const validate = savedReviewReader(root, true);
+    const page = validate('DM', 'all', 1);
+    const decision = { ticket: page.review!.ticket, confirmed: true as const, roles: [] };
+    expect(read('DM', 'all', 1).review).toBeUndefined();
+    expect(() => read('DM', 'all', 1, decision)).toThrow();
+    expect(() => validate('DM', 'all', 2, decision)).toThrow();
+    expect(() => validate('DM', 'all', 1, { ...decision, ticket: '' })).toThrow();
+    expect(validate('DM', 'all', 1, decision).review?.recorded).toBe(true);
+    expect(() => validate('DM', 'all', 1, decision)).toThrow();
+    expect(validate('DM', 'all', 2).review?.recorded).toBe(false);
+    writeFileSync(join(dir, 'approved.json'), '{');
+    expect(() => validate('DM', 'all', 1)).toThrow();
+  });
+
+  it('never makes a source screenshot available as an exam diagram', () => {
+    const { root, dir } = fixture('QR', [{ ...sample('QR'), images: [{ path: 'test.png', view: 'stem-capture' }] }]);
+    mkdirSync(join(dir, 'assets'));
+    writeFileSync(join(dir, 'assets/test.png'), 'synthetic asset');
+    const validate = savedReviewReader(root, true);
+    const review = validate('QR', 'all', 1).review!;
+    expect(review.media[0].allowed).toEqual(['source-capture']);
+    expect(() => validate('QR', 'all', 1, { ticket: review.ticket, confirmed: true, roles: ['question'] })).toThrow();
+    writeFileSync(join(dir, 'assets/test.png'), 'different');
+    expect(() => validate('QR', 'all', 1, { ticket: review.ticket, confirmed: true, roles: ['source-capture'] })).toThrow();
   });
 
   it('shows QR tables and counts placement flags independently of source files', () => {

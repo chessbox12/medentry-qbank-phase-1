@@ -14,7 +14,7 @@ describe('Phase 1 scoring', () => {
 
   it('scores section totals without inventing scaled marks', () => {
     const ids: Record<Section, string[]> = { VR: questionIds('VR').slice(0, 2), DM: [], QR: [], SJT: [] };
-    const responses: Record<string, ResponseValue> = { [ids.VR[0]]: 'C', [ids.VR[1]]: 'False' };
+    const responses: Record<string, ResponseValue> = { [ids.VR[0]]: 'C', [ids.VR[1]]: 'B' };
     const score = scoreAttempt(ids, responses);
     expect(score).toMatchObject({ earned: 1, possible: 2, correct: 1, incorrect: 1, unanswered: 0 });
     expect(score.bySection.VR).toEqual({ earned: 1, possible: 2 });

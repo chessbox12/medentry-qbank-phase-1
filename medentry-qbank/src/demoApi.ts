@@ -1,5 +1,5 @@
 import { BANK_VERSION, definitions, publicQuestion, questionIds as rehearsalIds, responseScore } from '../server/fixtures.js';
-import { practiceIds as questionIds, practiceQuestion as questionById } from './practiceBank.js';
+import { activePracticeQuestion, practiceIds as questionIds, practiceQuestion as questionById } from './practiceBank.js';
 import type { Attempt, Bootstrap, ResponseValue, Section } from './types.js';
 import { assertValidQuestionResponse, practiceVisits, updatedFlags } from '../server/response-validation.js';
 import { historySummary } from '../server/history.js';
@@ -452,7 +452,7 @@ function bootstrap(): Bootstrap {
     const rightTime = right.status === 'submitted' ? right.submittedAt ?? right.createdAt : right.updatedAt;
     return rightTime.localeCompare(leftTime);
   });
-  const retry = retryInventory(sections, BANK_VERSION, questionById);
+  const retry = retryInventory(sections, BANK_VERSION, activePracticeQuestion);
   return {
     ...(store.unreadable.length && { unreadableAttempts: store.unreadable.length }),
     ...(pendingExpiry && { pendingExpiry }),
@@ -618,7 +618,7 @@ export const demoApi = {
     const attempt = withExpiry(id).attempt;
     if (attempt.status !== 'submitted') throw new Error('Submit the original attempt before retrying');
     if (attempt.bankVersion !== BANK_VERSION) throw new Error('The question bank has changed. Review is still available.');
-    if (!hasRetryReview(attempt, questionById)) throw new Error('Cannot retry an incomplete or inconsistent saved review.');
+    if (!hasRetryReview(attempt, activePracticeQuestion)) throw new Error('Cannot retry an incomplete or inconsistent saved review.');
     const section = attempt.section;
     const incorrect = attempt.review.filter(q => responseScore(q.correct, attempt.responses[q.id]).earned < 1).map(q => q.id);
     if (!incorrect.length) throw new Error('There are no incorrect questions to retry');

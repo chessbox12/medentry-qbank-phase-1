@@ -20,10 +20,15 @@ export const questions: PrivateQuestion[] = [
     correct: 'C', explanation: 'The final sentence states that a local foundation covers half of the annual cost.',
   },
   {
-    id: 'fx-vr-02', section: 'VR', category: 'T/F/CT', groupId: 'vr-a', renderer: 'tfct', stimulus: passageA,
-    prompt: 'The programme had more than twice as many members after two years as it had when it began.',
-    options: [{ id: 'True', text: 'True' }, { id: 'False', text: 'False' }, { id: "Can't Tell", text: "Can't Tell" }],
-    correct: 'True', explanation: 'Twice 180 is 360, and the programme reached 460 members.',
+    id: 'fx-vr-02-v2', section: 'VR', category: 'Reading Comprehension', groupId: 'vr-a', renderer: 'single', stimulus: passageA,
+    prompt: 'How did membership change within two years of the launch?',
+    options: [
+      { id: 'A', text: 'It more than doubled.' },
+      { id: 'B', text: 'It fell by 180 members.' },
+      { id: 'C', text: 'It rose by exactly 460 members.' },
+      { id: 'D', text: 'It more than tripled.' },
+    ],
+    correct: 'A', explanation: 'Membership rose from 180 to 460. Twice 180 is 360 and three times 180 is 540.',
   },
   {
     id: 'fx-vr-03', section: 'VR', category: 'Reading Comprehension', groupId: 'vr-a', renderer: 'single', stimulus: passageA,
@@ -32,16 +37,21 @@ export const questions: PrivateQuestion[] = [
     correct: 'B', explanation: 'The passage links the flexible return policy to weather and inexperience affecting crops.',
   },
   {
-    id: 'fx-vr-04', section: 'VR', category: 'T/F/CT', groupId: 'vr-a', renderer: 'tfct', stimulus: passageA,
-    prompt: 'Most programme members attend the monthly workshops.',
-    options: [{ id: 'True', text: 'True' }, { id: 'False', text: 'False' }, { id: "Can't Tell", text: "Can't Tell" }],
-    correct: "Can't Tell", explanation: 'The passage states that workshops exist but gives no attendance figures.',
+    id: 'fx-vr-04-v2', section: 'VR', category: 'Reading Comprehension', groupId: 'vr-a', renderer: 'single', stimulus: passageA,
+    prompt: 'Which detail about the workshops is missing from the passage?',
+    options: [
+      { id: 'A', text: 'How often they take place.' },
+      { id: 'B', text: 'Whether they cover composting.' },
+      { id: 'C', text: 'Whether they cover seed saving.' },
+      { id: 'D', text: 'How many members attend.' },
+    ],
+    correct: 'D', explanation: 'The library holds monthly workshops on composting and seed saving. No attendance figures are given.',
   },
   {
-    id: 'fx-vr-05', section: 'VR', category: 'Reading Comprehension', groupId: 'vr-b', renderer: 'single', stimulus: passageB,
-    prompt: 'What was the main observed difference between the streets?',
-    options: [{ id: 'A', text: 'Tree-lined streets were cooler in the afternoon.' }, { id: 'B', text: 'Tree-lined streets had no traffic.' }, { id: 'C', text: 'Streets without trees were cooler after sunset.' }, { id: 'D', text: 'All streets had identical buildings.' }],
-    correct: 'A', explanation: 'The study observed an average 2.4°C afternoon difference associated with mature trees.',
+    id: 'fx-vr-05-v2', section: 'VR', category: 'T/F/CT', groupId: 'vr-b', renderer: 'tfct', stimulus: passageB,
+    prompt: 'Streets with mature trees were, on average, cooler in the afternoon than nearby streets without tree cover.',
+    options: [{ id: 'True', text: 'True' }, { id: 'False', text: 'False' }, { id: "Can't Tell", text: "Can't Tell" }],
+    correct: 'True', explanation: 'The average afternoon temperature was 2.4°C lower on streets with mature trees.',
   },
   {
     id: 'fx-vr-06', section: 'VR', category: 'T/F/CT', groupId: 'vr-b', renderer: 'tfct', stimulus: passageB,
@@ -50,16 +60,16 @@ export const questions: PrivateQuestion[] = [
     correct: 'False', explanation: 'They explicitly caution that several other site characteristics differed.',
   },
   {
-    id: 'fx-vr-07', section: 'VR', category: 'Reading Comprehension', groupId: 'vr-b', renderer: 'single', stimulus: passageB,
-    prompt: 'What change is planned for the next study?',
-    options: [{ id: 'A', text: 'Removing mature trees.' }, { id: 'B', text: 'Monitoring only after sunset.' }, { id: 'C', text: 'Using matched streets for longer.' }, { id: 'D', text: 'Measuring one neighbourhood.' }],
-    correct: 'C', explanation: 'The final sentence specifies matched streets and a longer monitoring period.',
+    id: 'fx-vr-07-v2', section: 'VR', category: 'T/F/CT', groupId: 'vr-b', renderer: 'tfct', stimulus: passageB,
+    prompt: 'The researchers plan to monitor matched streets for more than six weeks in their next study.',
+    options: [{ id: 'True', text: 'True' }, { id: 'False', text: 'False' }, { id: "Can't Tell", text: "Can't Tell" }],
+    correct: 'True', explanation: 'The original study lasted six weeks. The researchers plan to use matched streets and monitor them for longer.',
   },
   {
-    id: 'fx-vr-08', section: 'VR', category: 'T/F/CT', groupId: 'vr-b', renderer: 'tfct', stimulus: passageB,
+    id: 'fx-vr-08-v2', section: 'VR', category: 'T/F/CT', groupId: 'vr-b', renderer: 'tfct', stimulus: passageB,
     prompt: 'The temperature difference was exactly 2.4°C on every afternoon measured.',
     options: [{ id: 'True', text: 'True' }, { id: 'False', text: 'False' }, { id: "Can't Tell", text: "Can't Tell" }],
-    correct: 'False', explanation: 'The 2.4°C figure is explicitly described as an average, not a value observed every day.',
+    correct: "Can't Tell", explanation: 'The average could come from identical daily differences or from varying ones. No daily readings are given.',
   },
   {
     id: 'fx-dm-01', section: 'DM', category: 'Syllogisms', renderer: 'yesno',
@@ -95,10 +105,10 @@ export const questions: PrivateQuestion[] = [
     correct: 'B', explanation: 'Two of the five counters are gold.',
   },
   {
-    id: 'fx-dm-04', section: 'DM', category: 'Venn Diagrams', renderer: 'single',
-    prompt: 'Every violinist is a musician. Some musicians are teachers. Which statement must be true?',
-    options: [{ id: 'A', text: 'Every teacher is a violinist.' }, { id: 'B', text: 'Some violinists are teachers.' }, { id: 'C', text: 'Every violinist is a musician.' }, { id: 'D', text: 'No musician is a teacher.' }],
-    correct: 'C', explanation: 'Option C repeats the only universal relationship given.',
+    id: 'fx-dm-04-v2', section: 'DM', category: 'Venn Diagrams', renderer: 'single',
+    prompt: 'In a group of 30 musicians, 16 play violin, 12 play piano and 6 play neither instrument. How many play both?',
+    options: [{ id: 'A', text: '2' }, { id: 'B', text: '6' }, { id: 'C', text: '4' }, { id: 'D', text: '8' }],
+    correct: 'C', explanation: '30 − 6 = 24 musicians play at least one instrument. The two circles count 16 + 12 = 28, so 28 − 24 = 4 musicians are in the overlap.',
   },
   {
     id: 'fx-dm-05', section: 'DM', category: 'Interpreting Information', renderer: 'yesno',
@@ -135,11 +145,11 @@ export const questions: PrivateQuestion[] = [
     correct: 'C', explanation: '25% of $120 is $30, so the sale price is $90.',
   },
   {
-    id: 'fx-qr-03', section: 'QR', category: 'Charts', renderer: 'table',
-    prompt: 'Which quarter had the highest combined total?',
-    table: { caption: 'Quarterly enrolments', columns: ['Quarter', 'North', 'South', 'West'], rows: [['Q1', '120', '90', '80'], ['Q2', '140', '105', '95'], ['Q3', '135', '130', '110'], ['Q4', '150', '145', '125']] },
-    options: [{ id: 'A', text: 'Q1' }, { id: 'B', text: 'Q2' }, { id: 'C', text: 'Q3' }, { id: 'D', text: 'Q4' }],
-    correct: 'D', explanation: 'Q4 totals 420, higher than the total for every other quarter.',
+    id: 'fx-qr-03-v2', section: 'QR', category: 'Rates', renderer: 'table',
+    prompt: 'Which branch processed the most enrolments per hour?',
+    table: { caption: 'Enrolments processed', columns: ['Branch', 'Enrolments', 'Hours'], rows: [['North', '120', '4'], ['South', '140', '5'], ['East', '135', '5'], ['West', '99', '3']] },
+    options: [{ id: 'A', text: 'North' }, { id: 'B', text: 'South' }, { id: 'C', text: 'East' }, { id: 'D', text: 'West' }],
+    correct: 'D', explanation: 'Divide each total by the hours worked. North processed 30 per hour, South 28, East 27 and West 33.',
   },
   {
     id: 'fx-qr-04', section: 'QR', category: 'Ratios', renderer: 'single',
@@ -184,6 +194,54 @@ export const questions: PrivateQuestion[] = [
   },
 ];
 
+// Historic attempts store question IDs. Retain the original wording and keys
+// for resume and grading only, outside all new practice and rehearsal lists.
+export const legacyQuestions: PrivateQuestion[] = [
+  {
+    id: 'fx-vr-02', section: 'VR', category: 'T/F/CT', groupId: 'vr-a', renderer: 'tfct', stimulus: passageA,
+    prompt: 'The programme had more than twice as many members after two years as it had when it began.',
+    options: [{ id: 'True', text: 'True' }, { id: 'False', text: 'False' }, { id: "Can't Tell", text: "Can't Tell" }],
+    correct: 'True', explanation: 'Twice 180 is 360, and the programme reached 460 members.',
+  },
+  {
+    id: 'fx-vr-04', section: 'VR', category: 'T/F/CT', groupId: 'vr-a', renderer: 'tfct', stimulus: passageA,
+    prompt: 'Most programme members attend the monthly workshops.',
+    options: [{ id: 'True', text: 'True' }, { id: 'False', text: 'False' }, { id: "Can't Tell", text: "Can't Tell" }],
+    correct: "Can't Tell", explanation: 'The passage states that workshops exist but gives no attendance figures.',
+  },
+  {
+    id: 'fx-vr-05', section: 'VR', category: 'Reading Comprehension', groupId: 'vr-b', renderer: 'single', stimulus: passageB,
+    prompt: 'What was the main observed difference between the streets?',
+    options: [{ id: 'A', text: 'Tree-lined streets were cooler in the afternoon.' }, { id: 'B', text: 'Tree-lined streets had no traffic.' }, { id: 'C', text: 'Streets without trees were cooler after sunset.' }, { id: 'D', text: 'All streets had identical buildings.' }],
+    correct: 'A', explanation: 'The study observed an average 2.4°C afternoon difference associated with mature trees.',
+  },
+  {
+    id: 'fx-vr-07', section: 'VR', category: 'Reading Comprehension', groupId: 'vr-b', renderer: 'single', stimulus: passageB,
+    prompt: 'What change is planned for the next study?',
+    options: [{ id: 'A', text: 'Removing mature trees.' }, { id: 'B', text: 'Monitoring only after sunset.' }, { id: 'C', text: 'Using matched streets for longer.' }, { id: 'D', text: 'Measuring one neighbourhood.' }],
+    correct: 'C', explanation: 'The final sentence specifies matched streets and a longer monitoring period.',
+  },
+  {
+    id: 'fx-vr-08', section: 'VR', category: 'T/F/CT', groupId: 'vr-b', renderer: 'tfct', stimulus: passageB,
+    prompt: 'The temperature difference was exactly 2.4°C on every afternoon measured.',
+    options: [{ id: 'True', text: 'True' }, { id: 'False', text: 'False' }, { id: "Can't Tell", text: "Can't Tell" }],
+    correct: 'False', explanation: 'The 2.4°C figure is explicitly described as an average, not a value observed every day.',
+  },
+  {
+    id: 'fx-dm-04', section: 'DM', category: 'Venn Diagrams', renderer: 'single',
+    prompt: 'Every violinist is a musician. Some musicians are teachers. Which statement must be true?',
+    options: [{ id: 'A', text: 'Every teacher is a violinist.' }, { id: 'B', text: 'Some violinists are teachers.' }, { id: 'C', text: 'Every violinist is a musician.' }, { id: 'D', text: 'No musician is a teacher.' }],
+    correct: 'C', explanation: 'Option C repeats the only universal relationship given.',
+  },
+  {
+    id: 'fx-qr-03', section: 'QR', category: 'Charts', renderer: 'table',
+    prompt: 'Which quarter had the highest combined total?',
+    table: { caption: 'Quarterly enrolments', columns: ['Quarter', 'North', 'South', 'West'], rows: [['Q1', '120', '90', '80'], ['Q2', '140', '105', '95'], ['Q3', '135', '130', '110'], ['Q4', '150', '145', '125']] },
+    options: [{ id: 'A', text: 'Q1' }, { id: 'B', text: 'Q2' }, { id: 'C', text: 'Q3' }, { id: 'D', text: 'Q4' }],
+    correct: 'D', explanation: 'Q4 totals 420, higher than the total for every other quarter.',
+  },
+];
+
 export const definitions: Definition[] = [
   ...(['VR', 'DM', 'QR', 'SJT'] as Section[]).map((section) => ({
     id: `phase1-${section.toLowerCase()}-mock`, type: 'subtest' as const,
@@ -215,7 +273,7 @@ export function publicQuestion(question: PrivateQuestion) {
 }
 
 export function questionById(id: string) {
-  return questions.find((question) => question.id === id);
+  return questions.find((question) => question.id === id) ?? legacyQuestions.find((question) => question.id === id);
 }
 
 export function questionIds(section: Section) {

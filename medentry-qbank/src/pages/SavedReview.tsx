@@ -9,7 +9,47 @@ type Section = ReviewPage['section'];
 type Filter = 'all' | 'cards' | 'visuals';
 const count = (value: number) => value.toLocaleString('en-AU');
 
-export function SavedCandidate({ row }: { row: NonNullable<ReviewPage['row']> }) {
+function ConfirmReview({ review, endpoint, row }: { review: NonNullable<ReviewPage['review']>; endpoint: string; row: NonNullable<ReviewPage['row']> }) {
+  const [roles, setRoles] = useState<string[]>(() => review.media.map(() => ''));
+  const [loaded, setLoaded] = useState<boolean[]>(() => review.media.map(() => false));
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  if (review.changed) return <p role="alert">The earlier approval is for a different revision. Reconcile the reviewed manifest before importing.</p>;
+  if (state === 'saved' || review.recorded) return <p role="status">Review recorded. Import checks still apply.</p>;
+  const ready = roles.every(Boolean) && loaded.every(Boolean) && (!row.questionVisual || roles.includes('question'))
+    && (!row.explanationVisual || roles.includes('explanation'));
+  const missing = (row.questionVisual && !review.media.some(m => m.allowed.includes('question')))
+    || (row.explanationVisual && !review.media.some(m => m.allowed.includes('explanation')));
+  return <form className="approval" onSubmit={async event => {
+    event.preventDefault();
+    if (!ready || state !== 'idle') return;
+    setState('saving');
+    try {
+      const result = await fetch(endpoint, { method: 'POST', mode: 'same-origin', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', 'X-Saved-Review': '1' },
+        body: JSON.stringify({ confirmed: true, ticket: review.ticket, roles }) });
+      if (!result.ok || (await result.json()).recorded !== true) throw Error();
+      setState('saved');
+    } catch { setState('error'); }
+  }}>
+    <h3>Check this question</h3>
+    {review.media.map((image, i) => <div key={i}>
+      <img alt={'Private evidence ' + (i + 1)} src={image.url}
+        onLoad={() => setLoaded(old => old.map((v, j) => i === j || v))} />
+      <label>Image {i + 1} <select required value={roles[i]} disabled={state !== 'idle'}
+        onChange={e => setRoles(roles.map((v, j) => i === j ? e.target.value : v))}>
+        <option value="">Select placement</option>
+        {image.allowed.map(role => <option key={role} value={role}>{role === 'source-capture' ? 'Evidence only' : role === 'question' ? 'Question diagram' : 'Explanation diagram'}</option>)}
+      </select></label>
+    </div>)}
+    {missing ? <p className="saved-warning">An isolated diagram is missing. This record cannot enter Practice.</p> : <>
+      <label><input required type="checkbox" disabled={!ready || state !== 'idle'}/> I checked the passage, prompt, options, answer, explanation and any diagrams against the source.</label>
+      <button disabled={!ready || state !== 'idle'}>Approve this question</button>
+    </>}
+    {state === 'error' && <p role="alert">Could not confirm this review. Reload and verify the record before retrying.</p>}
+  </form>;
+}
+
+export function SavedCandidate({ row, review, endpoint }: { row: NonNullable<ReviewPage['row']>; review?: ReviewPage['review']; endpoint?: string }) {
   const [revealed, setRevealed] = useState(false);
   const table = row.table;
   const hasContext = row.stimulus || table || row.questionVisual || row.statements.length > 0;
@@ -43,6 +83,7 @@ export function SavedCandidate({ row }: { row: NonNullable<ReviewPage['row']> })
           <p>{row.explanation || 'No supported source explanation available.'}</p>
           {row.explanationVisual && <p className="saved-warning">Explanation diagram withheld pending placement review.</p>}
         </div>}
+        {revealed && review && endpoint && <ConfirmReview review={review} endpoint={endpoint} row={row} />}
       </article>
     </div>
   );
@@ -113,7 +154,8 @@ export default function SavedReview() {
               onClick={() => select(section, filter, page.position + 1)}><ChevronRight size={18}/></button>
           </form>}
         </div>
-        {page.row ? <SavedCandidate key={section + filter + page.position} row={page.row}/> : <p>No matching saved questions.</p>}
+        {page.row ? <SavedCandidate key={section + filter + page.position} row={page.row} review={page.review}
+          endpoint={'/__saved-review/' + section + '/' + filter + '/' + page.position}/> : <p>No matching saved questions.</p>}
       </>}
   </div></Shell>;
 }

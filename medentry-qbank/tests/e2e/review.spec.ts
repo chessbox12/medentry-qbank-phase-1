@@ -761,7 +761,7 @@ test('Results matches retained geometry without inventing timing or cohort analy
   const units = page.locator('.unit-breakdown > div');
   await expect(units).toHaveCount(2);
   await expect(units.locator('strong')).toHaveText(['1 / 4', '0 / 4']);
-  await expect(units.locator('small')).toHaveText(Array(2).fill('Verbal Reasoning · Reading Comprehension / T/F/CT'));
+  await expect(units.locator('small')).toHaveText(['Verbal Reasoning · Reading Comprehension', 'Verbal Reasoning · T/F/CT']);
 });
 
 test('Results opens the exact submitted question from its bar, number and keyboard selection', async ({ page, request }) => {
@@ -2162,7 +2162,7 @@ test('a failed automatic review mark retries after leaving and returning to the 
   await expect.poll(async () => {
     const response = await request.get(`http://127.0.0.1:4173/api/attempts/${attemptId}`);
     const body = await response.json() as { reviewMeta?: Record<string, { reviewed?: boolean }> };
-    return body.reviewMeta?.['fx-vr-02']?.reviewed;
+    return body.reviewMeta?.['fx-vr-02-v2']?.reviewed;
   }).toBe(true);
 
   await page.getByRole('button', { name: 'PREV' }).click();
@@ -2187,7 +2187,7 @@ test('a damaged note or reason cannot crash review or fabricate bookmarks and re
     const snapshot = await response.json();
     snapshot.reviewMeta = {
       'fx-vr-01': { bookmarked: 'false', reviewed: 'false', note: { toString: 3 }, mistakeReason: { toString: 1 } },
-      'fx-vr-02': { bookmarked: true, reviewed: true, note: 'Intact note' },
+      'fx-vr-02-v2': { bookmarked: true, reviewed: true, note: 'Intact note' },
     };
     await route.fulfill({ response, json: snapshot });
   });
@@ -3053,7 +3053,7 @@ async function submittedPractice(request: APIRequestContext) {
   expect(created.ok()).toBeTruthy();
   const attempt = await created.json();
 
-  for (const [questionId, value] of [['fx-vr-01', 'C'], ['fx-vr-02', 'False']]) {
+  for (const [questionId, value] of [['fx-vr-01', 'C'], ['fx-vr-02-v2', 'B']]) {
     const saved = await request.patch(`http://127.0.0.1:4173/api/attempts/${attempt.id}`, {
       data: { response: { questionId, value } },
     });

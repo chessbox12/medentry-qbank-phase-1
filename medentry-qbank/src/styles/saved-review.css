@@ -36,6 +36,11 @@
 .saved-table th, .saved-table td { padding: 7px; border: 1px solid #dbe1e7; }
 .saved-table th { background: #f3f6f9; }
 .saved-table caption { text-align: left; margin-bottom: 12px; }
+.saved-review .approval { border-top: 1px solid #ccd7e0; margin-top: 20px; }
+.saved-review .approval img { display: block; max-width: 100%; height: auto; }
+.saved-review .approval label { display: flex; align-items: center; gap: 8px; margin: 16px 0; flex-wrap: wrap; }
+.saved-review .approval label:has(input) { align-items: flex-start; flex-wrap: nowrap; }
+.saved-review .approval input[type=checkbox] { min-height: 18px; flex: 0 0 18px; padding: 0; margin-top: 3px; }
 @media (max-width: 960px) {
   .saved-columns { grid-template-columns: minmax(0, 1fr); }
   .saved-review nav button { flex: 1 1 180px; }

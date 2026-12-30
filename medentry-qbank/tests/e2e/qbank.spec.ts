@@ -214,9 +214,9 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await page.mouse.move(700, activeDivider!.y + 120);
   await page.mouse.up();
   await expect.poll(async () => (await page.locator('.stimulus-pane').boundingBox())?.width ?? 0).toBeLessThan(activeStimulus!.width);
-  await page.getByRole('button', { name: 'Chat with Mai' }).click();
-  await expect(page.getByRole('dialog')).toContainText('Mai is not connected');
-  await page.getByRole('button', { name: 'CLOSE' }).click();
+  await page.getByRole('button', { name: 'Question timing' }).click();
+  await expect(page.getByRole('dialog', { name: 'Question timing' }).getByRole('listitem')).toHaveCount(8);
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.locator('.option-row', { hasText: 'A foundation pays part of the annual cost.' }).locator('input').check();
   await page.getByRole('button', { name: 'Flag for review' }).click();
   await page.getByRole('button', { name: /Next/i }).click();
@@ -270,7 +270,7 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await endReview.getByRole('button', { name: 'Yes', exact: true }).click();
   await expect(page).toHaveURL(/results/);
   await expect(page.getByText('1 / 8')).toBeVisible();
-  await expect(page.getByText('Per-question timing is unavailable for Phase 1 fixtures.')).toBeVisible();
+  await expect(page.getByText(/Time on questions · longest/)).toBeVisible();
   await page.getByRole('button', { name: 'GROUP BY UNIT' }).click();
   await expect(page.getByRole('heading', { name: 'Performance by unit' })).toBeVisible();
   await expect(page.getByText(/Verbal Reasoning · Reading Comprehension/).first()).toBeVisible();
@@ -402,10 +402,10 @@ test('Practice category and Retry Incorrect controls constrain the fixture query
   await page.getByRole('button', { name: /Verbal Reasoning/ }).click();
   await page.getByRole('button', { name: 'T/F/CT', exact: true }).click();
   await page.getByRole('button', { name: 'START PRACTICE' }).click();
-  await expect(page.getByText('The programme had more than twice as many members after two years as it had when it began.')).toBeVisible();
+  await expect(page.getByText('Streets with mature trees were, on average, cooler in the afternoon than nearby streets without tree cover.')).toBeVisible();
   const id = page.url().split('/').pop()!;
   const attempt = await (await request.get(`http://127.0.0.1:4173/api/attempts/${id}`)).json();
-  expect(attempt.questionIds.VR).toEqual(['fx-vr-02', 'fx-vr-04', 'fx-vr-06', 'fx-vr-08']);
+  expect(attempt.questionIds.VR).toEqual(['fx-vr-05-v2', 'fx-vr-06', 'fx-vr-07-v2', 'fx-vr-08-v2']);
   // Completed history is immutable, including the seed for Retry Incorrect.
   expect((await request.delete(`${endpoint}/${seed.id}`)).status()).toBe(409);
   expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${id}`)).ok()).toBeTruthy();
