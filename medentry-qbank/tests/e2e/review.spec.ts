@@ -1,7 +1,15 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { Attempt } from '../../src/types.js';
 
-test.describe.configure({ mode: 'serial' });
+// Each case resets its own fixture. Keep one worker and run sequentially,
+// but retry failures individually so they cannot skip every later review.
+test.describe.configure({ mode: 'default' });
+
+// QR's reason selector also has an "Incorrect calculation performed" option.
+// Scope checks to the result filter, including after moving it into the drawer.
+function resultOption(page: Page, name: RegExp) {
+  return page.getByRole('listbox', { name: 'Filters', exact: true }).getByRole('option', { name });
+}
 
 test.beforeEach(async ({ request }) => {
   const response = await request.post('http://127.0.0.1:4173/api/test/reset');
@@ -536,7 +544,7 @@ test('A null saved response stays unavailable while valid and omitted answers re
   await expect(page.locator('.explanation-block .correct-feedback')).toHaveText('You answered correctly');
   await expect(numbers.locator('.unanswered')).toHaveText(['4']);
   await page.getByRole('button', { name: 'Filters (0)' }).click();
-  const incorrect = page.getByRole('option', { name: /Incorrect/ });
+  const incorrect = resultOption(page, /Incorrect/);
   await expect(incorrect.locator('small')).toHaveText('1');
   await incorrect.click();
   await expect(page).toHaveURL(`/review/${attempt.id}/3`);
@@ -564,7 +572,7 @@ test('A missing or malformed response map keeps Results and Review reachable wit
     await expect(page.locator('.explanation-block .unavailable-feedback')).toBeVisible();
     await expect(page.locator('.review-pagination .unanswered, .incorrect-feedback')).toHaveCount(0);
     await page.getByRole('button', { name: 'Filters (0)' }).click();
-    await expect(page.getByRole('option', { name: /Incorrect/ })).toBeDisabled();
+    await expect(resultOption(page, /Incorrect/)).toBeDisabled();
   }
 });
 
@@ -838,7 +846,7 @@ test('Review respects Back outside a filtered rail and resumes each attempt at i
   const otherId = await submittedPractice(request);
   await page.goto(`/review/${attemptId}/4`);
   await page.getByRole('button', { name: 'Filters (0)' }).click();
-  await page.getByRole('option', { name: /Incorrect/ }).click();
+  await resultOption(page, /Incorrect/).click();
   await expect(page).toHaveURL(new RegExp(`/review/${attemptId}/2$`));
   await expect(page.locator('.review-pagination > div button')).toHaveCount(1);
   await page.goBack();
@@ -1392,7 +1400,7 @@ test('Review filter keys skip unavailable choices and release shortcuts after Ta
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/review/${id}/1`);
   const filters = page.getByRole('button', { name: /^Filters/ });
-  const incorrect = page.getByRole('option', { name: /Incorrect/ });
+  const incorrect = resultOption(page, /Incorrect/);
   const unreviewed = page.getByRole('option', { name: /Not yet reviewed/ });
   await filters.press('ArrowDown');
   await expect(incorrect).toBeFocused();
@@ -1428,7 +1436,7 @@ test('Review drawer keyboard navigation leaves Escape available for each layer',
   await launcher.press('Enter');
   const filters = page.getByRole('button', { name: /^Filters/ });
   await filters.press('ArrowUp');
-  await expect(page.getByRole('option', { name: /Incorrect/ })).toBeFocused();
+  await expect(resultOption(page, /Incorrect/)).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(filters).toBeFocused();
   await expect(filters).toHaveAttribute('aria-expanded', 'false');
