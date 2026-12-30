@@ -156,12 +156,21 @@ export function History() {
   const filterDialog = useRef<HTMLDialogElement>(null);
   const filterPanel = useRef<HTMLElement>(null);
   const focusAfterResize = useRef(false);
+  const filterScroll = useRef<number | null>(null);
+  const restoreFilterScroll = () => {
+    const top = filterScroll.current;
+    filterScroll.current = null;
+    if (top !== null && top !== window.scrollY) window.scrollTo({ top, behavior: 'instant' });
+  };
   const [compactFilters, setCompactFilters] = useState(() => window.matchMedia('(width < 640px)').matches);
   useLayoutEffect(() => {
     if (!focusAfterResize.current) return;
     focusAfterResize.current = false;
     const target = compactFilters ? filterTrigger.current : filterPanel.current?.querySelector('select');
     target?.focus({ preventScroll: true });
+    // Chrome can anchor the page to the old trigger as the sheet
+    // becomes an inline panel. Restore after the desktop grid has mounted.
+    restoreFilterScroll();
   }, [compactFilters]);
   useEffect(() => {
     const compact = window.matchMedia('(width < 640px)');
@@ -508,6 +517,7 @@ export function History() {
     </div> : <div className="history-layout"><section className="history-main"><div className="history-title"><h2>QBank History</h2><div className="segmented" role="group" aria-label="History view"><button aria-pressed={view === 'attempts'} className={view === 'attempts' ? 'selected' : ''} onClick={() => changeView('attempts')}>ATTEMPTS</button><button aria-pressed={view === 'questions'} className={view === 'questions' ? 'selected' : ''} onClick={() => changeView('questions')}>QUESTIONS</button></div></div>
       {compactFilters && <button type="button" className="button outline history-filter-trigger"
         aria-haspopup="dialog" ref={filterTrigger} onClick={() => {
+          filterScroll.current = window.scrollY;
           filterDialog.current?.showModal();
           filterPanel.current?.querySelector('select')?.focus({ preventScroll: true });
         }}>FILTER</button>}
@@ -533,7 +543,11 @@ export function History() {
         : rows ?? <EmptyState title="No matching attempts" detail="No attempts match the selected filters." />}
     </section>
     {compactFilters ? <dialog aria-label="Filter" className="history-filter-sheet" ref={filterDialog}
-      onClose={() => filterTrigger.current?.focus({ preventScroll: true })}
+      onClose={() => {
+        if (focusAfterResize.current) return;
+        filterTrigger.current?.focus({ preventScroll: true });
+        restoreFilterScroll();
+      }}
       onClick={event => { if (event.target === event.currentTarget) filterDialog.current?.close(); }}>
       <button type="button" className="icon-button" aria-label="Close filters" onClick={() => filterDialog.current?.close()}>
         <X size={18} />

@@ -1824,6 +1824,7 @@ test('History opens filters above phone results and preserves selections across 
   await page.mouse.click(5, 75);
   await expect(trigger).toBeFocused();
   await expect(rows).toHaveCount(4);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   await trigger.click();
   await sheet.getByLabel('Subtest').selectOption('VR');
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -1831,6 +1832,7 @@ test('History opens filters above phone results and preserves selections across 
   await expect(page.getByLabel('Subtest')).toBeFocused();
   await expect(page.getByLabel('Subtest')).toHaveValue('VR');
   await expect(rows).toHaveCount(4);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   await expect.poll(async () => Math.round((await rows.first().boundingBox())?.x ?? -1)).toBe(312);
   await expectBox(rows.first(), { x: 312, y: 299, width: 665, height: 79 });
   await expectBox(rows.first().locator('.question-history-icon'), { x: 312, y: 315, width: 16, height: 16 });
