@@ -130,8 +130,8 @@
   .tr-preview .tr-arithmetic { justify-content: center; }
   .tr-venn .tr-muted + h3, [data-trainer="venn-diagram"] .tr-muted + h3 { margin-top: 0; }
   .tr-page .tr-keyword { grid-template-columns: minmax(0,1fr) 312px; }
-  .tr-page .tr-inference .tr-right { min-height: 434px; }
-  .tr-page .tr-inference .tr-left { max-height: max(434px, calc(100dvh - 286px)); }
+  .tr-board:not(.tr-preview) .tr-inference .tr-right { min-height: 434px; border-left: 1px solid #dedede; }
+  .tr-board:not(.tr-preview) .tr-inference .tr-left { max-height: max(434px, calc(100dvh - 286px)); }
 }
 .tr-modal { width: min(580px, 95vw); max-height: 90dvh; padding: 32px; border: 0; border-radius: 8px; color: #222; }
 .tr-modal::backdrop { background: #0008; }
@@ -148,6 +148,7 @@
   .tr-split { grid-template-columns: minmax(0,1fr); }
   .tr-board:not(.tr-preview) .tr-right { min-height: auto; }
   .tr-board:not(.tr-preview) .tr-left { max-height: min(55vh, 460px); }
+  .tr-inference .tr-left, .tr-inference .tr-right { padding: 16px; }
   .tr-dm { padding: 24px; }
   .tr-dm h2 { font-size: 26px; line-height: 32px; }
   .tr-results .tr-left { padding: 24px 12px; }
@@ -168,11 +169,26 @@
   .tr-stats b { font-size: 16px; }
   .tr-modal { padding: 20px; }
   .tr-dm h2 { font-size: 22px; line-height: 28px; }
-  .tr-preview { max-height: 400px; }
   .tr-actions { flex-wrap: wrap; }
 }
 
-.tr-modal.tr-performance, .tr-modal.tr-leaderboard {
+@media (max-width: 639px) {
+  .tr-page > .tr-stats { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .tr-page > .tr-stats > * { min-height: 78px; padding: 16px; font-size: 12px; line-height: 16px; }
+  .tr-page > .tr-stats b { font-size: 16px; line-height: 24px; }
+  .tr-page > .tr-stats + .tr-preview { height: max(380px, calc(100dvh - 210px)); }
+  [data-trainer="arithmetic"] > .tr-stats + .tr-preview { height: max(332px, calc(100dvh - 258px)); }
+  [data-trainer="inference"] > .tr-stats + .tr-preview { height: max(270px, calc(100dvh - 468px)); }
+  [data-trainer="speed-reading"] > .tr-stats + .tr-preview { height: max(270px, calc(100dvh - 440px)); }
+  .tr-page > .tr-board.tr-preview:not(.tr-stats + *) { max-height: 400px; }
+}
+@container training (min-width: 290px) and (max-width: 400px) {
+  .tr-heading .tr-crumb { min-height: 20px; }
+  .tr-heading .tr-tools { top: -8px; }
+  .tr-info button.tr-tips { font-size: 12px; letter-spacing: 1.2px; gap: 16px; }
+}
+
+.tr-modal.tr-performance, .tr-modal.tr-leaderboard, .tr-modal.tr-inference-tips {
   width: min(762px, calc(100vw - 32px));
   max-width: none;
   max-height: 100dvh;
@@ -181,6 +197,8 @@
   overscroll-behavior: contain;
 }
 .tr-modal.tr-leaderboard { padding: 56px; border-radius: 6px; }
+.tr-inference-tips > p { margin: 24px 0 80px; }
+.tr-inference-tips > .tr-outline { width: 94px; justify-content: center; }
 .tr-leaderboard > .tr-outline { width: 94px; height: 50px; margin-top: 40px; justify-content: center; }
 .tr-board-scores > p:first-child { margin: 0; font-size: 16px; line-height: 24px; color: #494949; }
 .tr-points-info { position: relative; display: flex; justify-content: flex-end; }
@@ -204,15 +222,15 @@
 .tr-personal-score output { color: #527b28; }
 .tr-board-scores > .tr-muted { margin: 24px 0 0; border-top: 2px solid #eee; padding-top: 16px; color: #666; }
 @media (max-width: 639px) {
-  .tr-modal.tr-leaderboard { padding: 64px 24px; }
+  .tr-modal.tr-leaderboard, .tr-modal.tr-inference-tips { padding: 64px 24px; }
 }
-:is(.tr-performance,.tr-leaderboard) header { margin-bottom: 8px; }
-:is(.tr-performance,.tr-leaderboard) h2 { font-size: 24px; line-height: 24px; font-weight: 600; }
-:is(.tr-performance,.tr-leaderboard) header button {
+:is(.tr-performance,.tr-leaderboard,.tr-inference-tips) header { margin-bottom: 8px; }
+:is(.tr-performance,.tr-leaderboard,.tr-inference-tips) h2 { font-size: 24px; line-height: 24px; font-weight: 600; }
+:is(.tr-performance,.tr-leaderboard,.tr-inference-tips) header button {
   position: absolute; top: 8px; right: 8px;
   width: 40px; height: 40px; display: grid; place-items: center;
 }
-:is(.tr-performance,.tr-leaderboard) header button svg { width: 16px; height: 16px; }
+:is(.tr-performance,.tr-leaderboard,.tr-inference-tips) header button svg { width: 16px; height: 16px; }
 .tr-performance-name { color: #494949; margin-bottom: 24px; }
 .tr-performance .tr-stats { grid-template-columns: repeat(4, minmax(0,1fr)); gap: 16px; }
 .tr-performance .tr-stats > * {

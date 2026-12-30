@@ -10,6 +10,7 @@ import {
   ShellQBankIcon, ShellSkillTrainersIcon, ShellUniversityIcon,
 } from '../components/ShellIcons';
 import { responseOutcome, validResponseMap } from '../scoreIntegrity';
+import { submittedFlags, submittedQuestions } from '../reviewSnapshot';
 import type { Attempt, ResponseValue, ReviewQuestion } from '../types';
 
 type ReviewFilter = 'over-time' | 'incorrect' | 'flagged' | 'not-reviewed';
@@ -39,6 +40,22 @@ const reviewAssetPaths = {
 const reviewAssetFile = /^[a-z0-9-]+\.(?:png|jpe?g|gif|webp)$/i;
 
 const reviewPositionKey = (id: string) => `qbank:review-position:${id}`;
+
+export function historyForReview(activity: Attempt['activityType']) {
+  if (activity === 'subtest') return '/ucat/qbank/history/subtest';
+  if (activity === 'full') return '/ucat/qbank/history/full-exam';
+  return '/ucat/qbank/history';
+}
+
+function focusFilterOption(list: HTMLDivElement, key: string) {
+  const options = Array.from(list.querySelectorAll<HTMLButtonElement>('button[role="option"]:enabled'));
+  const current = options.findIndex(option => option === document.activeElement);
+  const last = options.length - 1;
+  const next = key === 'Home' ? 0 : key === 'End' ? last
+    : key === 'ArrowUp' ? (current < 0 ? last : Math.max(0, current - 1))
+    : Math.min(last, current + 1);
+  options[next]?.focus();
+}
 
 function reviewShortcut(event: KeyboardEvent) {
   if (event.defaultPrevented || event.repeat || event.isComposing || !event.altKey
@@ -87,6 +104,11 @@ export function Review() {
   const [notesOpen, setNotesOpen] = useState(false);
   const [noteDrafts, setNoteDrafts] = useState(() => new Map<string, string>());
   const [calculatorOpen, setCalculatorOpen] = useState(false);
+  const calculatorRef = useRef<{ focus: () => void }>(null);
+  const openCalculator = () => {
+    if (calculatorRef.current) calculatorRef.current.focus();
+    else setCalculatorOpen(true);
+  };
   const [filterOpen, setFilterOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [filter, setFilter] = useState<ReviewFilter | null>(null);
@@ -104,6 +126,8 @@ export function Review() {
   const previousReviewMarkKey = useRef('');
   const dragCleanup = useRef<(() => void) | null>(null);
   const filterTriggerRef = useRef<HTMLButtonElement>(null);
+  const filterListRef = useRef<HTMLDivElement>(null);
+  const filterOpeningKey = useRef('');
   const drawerTriggerRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLDialogElement>(null);
   const previousQuestionId = useRef<string | undefined>(undefined);
@@ -180,7 +204,31 @@ export function Review() {
     mobile.addEventListener('change', switchToolbar);
     return () => mobile.removeEventListener('change', switchToolbar);
   }, [drawerOpen, filterOpen]);
-  const review = attempt?.review ?? [];
+  useLayoutEffect(() => {
+    if (filterOpen && filterOpeningKey.current && filterListRef.current) {
+      focusFilterOption(filterListRef.current, filterOpeningKey.current);
+    }
+    filterOpeningKey.current = '';
+  }, [filterOpen]);
+  useEffect(() => {
+    // The desktop popover must release review shortcuts when focus leaves.
+    // The mobile list lives inside its own modal with separate dismissal.
+    if (!filterOpen || drawerOpen) return;
+    const dismiss = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Node && !filterTriggerRef.current?.contains(target) && !filterListRef.current?.contains(target)) {
+        setFilterOpen(false);
+      }
+    };
+    document.addEventListener('focusin', dismiss);
+    document.addEventListener('pointerdown', dismiss);
+    return () => {
+      document.removeEventListener('focusin', dismiss);
+      document.removeEventListener('pointerdown', dismiss);
+    };
+  }, [drawerOpen, filterOpen]);
+  const review = submittedQuestions(attempt);
+  const flagged = submittedFlags(attempt?.flags);
   const index = review.length ? Math.min(review.length - 1, requestedIndex) : 0;
   const question = review[index];
   const responses = validResponseMap(attempt?.responses) ? attempt.responses : null;
@@ -207,7 +255,7 @@ export function Review() {
     if (!filter || !attempt) return true;
     if (filter === 'over-time') return false;
     if (filter === 'incorrect') return states[itemIndex] === 'incorrect';
-    if (filter === 'flagged') return attempt.flags.includes(item.id);
+    if (filter === 'flagged') return flagged.has(item.id);
     // The live site keeps the numeric rail stable while this filter is active,
     // even after reviewed-state writes complete. Rebuild only when the filter
     // is applied again so the rail does not jump under the user.
@@ -262,7 +310,7 @@ export function Review() {
   const filterCounts = {
     'over-time': 0,
     incorrect: states.filter(state => state === 'incorrect').length,
-    flagged: review.filter((item) => attempt?.flags.includes(item.id)).length,
+    flagged: review.filter((item) => flagged.has(item.id)).length,
     'not-reviewed': filter === 'not-reviewed' && notReviewedSnapshot
       ? notReviewedSnapshot.length
       : review.filter((item) => !isReviewed(item)).length,
@@ -279,7 +327,7 @@ export function Review() {
     if (!code) return;
     event.preventDefault();
     if (code === 'KeyC') {
-      setCalculatorOpen(true);
+      openCalculator();
       return;
     }
     const target = filteredIndexes[filteredPosition + (code === 'KeyN' ? 1 : -1)];
@@ -293,6 +341,17 @@ export function Review() {
   const closeFilter = () => {
     setFilterOpen(false);
     filterTriggerRef.current?.focus({ preventScroll: true });
+  };
+  const navigateFilter = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return;
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown'
+      && !(filterOpen && (event.key === 'Home' || event.key === 'End'))) return;
+    event.preventDefault();
+    if (filterListRef.current) focusFilterOption(filterListRef.current, event.key);
+    else {
+      filterOpeningKey.current = event.key;
+      setFilterOpen(true);
+    }
   };
   const closeDrawer = () => {
     setFilterOpen(false);
@@ -309,7 +368,7 @@ export function Review() {
     const first = value === 'not-reviewed' ? unreviewed?.[0] : review.map((item, itemIndex) => ({ item, itemIndex })).find(({ item, itemIndex }) => {
       if (value === 'over-time') return false;
       if (value === 'incorrect') return states[itemIndex] === 'incorrect';
-      if (value === 'flagged') return Boolean(attempt?.flags.includes(item.id));
+      if (value === 'flagged') return flagged.has(item.id);
     })?.itemIndex;
     if (first !== undefined && first !== index) go(first);
   };
@@ -467,11 +526,11 @@ export function Review() {
       <AnswerIcon size={16} aria-hidden="true" /><span>{answerControlLabel}</span>
     </button>
   </div>;
-  const filterTrigger = <button ref={filterTriggerRef} aria-haspopup="listbox" aria-expanded={filterOpen}
+  const filterTrigger = <button ref={filterTriggerRef} onKeyDown={navigateFilter} aria-haspopup="listbox" aria-expanded={filterOpen}
     aria-controls="review-result-filter" className={filter ? 'active' : ''} onClick={() => setFilterOpen((value) => !value)}>
     Filters ({filter ? 1 : 0})<ChevronDown size={13} />
   </button>;
-  const filterList = filterOpen && <div id="review-result-filter" className="review-filter-popover" role="listbox" aria-label="Filters">
+  const filterList = filterOpen && <div ref={filterListRef} onKeyDown={navigateFilter} id="review-result-filter" className="review-filter-popover" role="listbox" aria-label="Filters">
     <strong>{drawerOpen ? 'Select' : 'Filters'}</strong>
     {filterOptions.map(([value, label]) => {
       if (drawerOpen && value === 'not-reviewed') return null;
@@ -494,7 +553,7 @@ export function Review() {
         if (event.key === 'Escape' && filterOpen) { event.preventDefault(); closeFilter(); }
       }}>
         <div>
-          <div className="breadcrumb"><Link to="/ucat/qbank/history">History</Link> / <Link aria-label="Back to results" to={`/results/${attempt.id}`}>{attempt.activityType === 'practice' ? 'Practice Review' : 'Mock Review'}</Link> / <span>{reviewTitle}</span></div>
+          <div className="breadcrumb"><Link to={historyForReview(attempt.activityType)}>History</Link> / <Link aria-label="Back to results" to={`/results/${attempt.id}`}>{attempt.activityType === 'practice' ? 'Practice Review' : 'Mock Review'}</Link> / <span>{reviewTitle}</span></div>
           <Link className="review-mobile-back" aria-label="Back to results" to={`/results/${attempt.id}`}><ChevronLeft size={14} />{reviewTitle}</Link>
           <h1>{reviewTitle}</h1>
         </div>
@@ -507,7 +566,7 @@ export function Review() {
         <div>
           <strong>Question {index + 1}</strong>
           <button aria-label="Bookmark question" aria-pressed={Boolean(meta?.bookmarked)} className={meta?.bookmarked ? 'active' : ''} onClick={() => { void toggleBookmark(); }}><Bookmark size={17} /></button>
-          <button onClick={() => setCalculatorOpen(true)} aria-label="Open calculator" aria-keyshortcuts="Alt+C"><Calculator size={17} /></button>
+          <button onClick={openCalculator} aria-label="Open calculator" aria-keyshortcuts="Alt+C"><Calculator size={17} /></button>
         </div>
         <div>
           <button aria-expanded={notesOpen} aria-controls="review-notes-panel" onClick={() => setNotesOpen((value) => !value)}>My Notes</button>
@@ -565,7 +624,7 @@ export function Review() {
         setNotesOpen(false);
       }}
       onSave={(note) => saveMeta({ note })} />}
-    {calculatorOpen && <CalculatorPanel onClose={() => setCalculatorOpen(false)} />}
+    {calculatorOpen && <CalculatorPanel ref={calculatorRef} onClose={() => setCalculatorOpen(false)} />}
     {reportOpen && <InfoModal title="Report a question" onClose={() => setReportOpen(false)}>External reporting is unavailable in this isolated Phase 1 rehearsal. No report has been sent.</InfoModal>}
     {maiOpen && <InfoModal title="Chat with Mai" onClose={() => setMaiOpen(false)}>Mai is not connected to the isolated Phase 1 evaluation build. The verified explanation remains available below the answer.</InfoModal>}
   </div>;
@@ -641,7 +700,8 @@ function mergeAttemptUpdate(current: Attempt | null, updated: Attempt, bookmarkI
   for (const [questionId, intent] of bookmarkIntents) {
     reviewMeta[questionId] = { ...reviewMeta[questionId], bookmarked: intent.desired };
   }
-  return { ...updated, questions: current.questions, review: current.review, reviewMeta };
+  // Annotation writes cannot change the submitted questions or flags.
+  return { ...current, reviewMeta };
 }
 
 function AnswerReview({ question, response, outcome, hideAnswers }: {

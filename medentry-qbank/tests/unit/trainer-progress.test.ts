@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { catalogue, scoreRound, startRound, targetMs, timerValue } from '../../src/trainers/catalogue.js';
+import { catalogue, clockStopped, responseTimeMs, scoreRound, startRound, targetMs, timerValue } from '../../src/trainers/catalogue.js';
 import { trainerIds, type TrainerId } from '../../src/trainers/model.js';
 import {
   clockText, emptyStore, finishRound, loadProgress, parseStore, progressSession, saveProgress, storeKey, trainerFromSlug,
   type Pace, type Round, type TrainerStore,
 } from '../../src/trainers/progress.js';
-import { graphCount } from '../../src/trainers/quantitative.js';
+import { graphCount, keypadSequence } from '../../src/trainers/quantitative.js';
 import { readingDurationMs } from '../../src/trainers/verbal.js';
 
 const started = 1_800_000_000_000;
@@ -70,12 +70,28 @@ describe('Trainer catalogue and clocks', () => {
     }
   });
 
+  it('stops the keypad clock on the final correct key, including after reload', () => {
+    for (const level of [1, 2, 3, 5, 7, 8, 10]) {
+      const round = roundFor('numeric-keypad', level);
+      const target = keypadSequence(round.seed, level);
+      const keys = [...target.slice(0, -1), '0'];
+      round.data.keys = keys.join(',');
+      expect(clockStopped(round)).toBe(false);
+      round.data.keys += ',=';
+      expect(clockStopped(round)).toBe(true);
+      const restored = parseStore(JSON.stringify({ ...settings(level), draft: round }), round.id);
+      expect(clockStopped(restored.draft!)).toBe(true);
+    }
+  });
+
   it('gives reading and comprehension separate clocks, with extra time applied to comprehension', () => {
     for (const level of [1, 5, 10]) {
       const duration = readingDurationMs(seed, level);
       for (const pace of [1, 1.5, 2] as const) {
         const round = roundFor('speed-reading', level, pace);
         expect(round.limitMs).toBe(duration + 60_000 * pace);
+        expect(responseTimeMs(round)).toBe(0);
+        expect(responseTimeMs({ ...round, elapsedMs: duration + 8_000 }) / 4).toBe(2_000);
         expect(timerValue({ ...round, elapsedMs: duration })).toMatchObject({ value: 0, up: true });
         expect(timerValue({ ...round, elapsedMs: duration + 12_345 })).toMatchObject({ value: 12_345, up: true });
       }

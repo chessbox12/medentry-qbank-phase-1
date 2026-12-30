@@ -527,6 +527,41 @@ test('VUE phone edits only persist for the selected paper and restore focus', as
   for (let i = 0; i < 4; i++) await expect(inputs.nth(i)).toHaveValue('');
 });
 
+test('VUE keeps the saved result and the new draft when a storage write fails, then retries', async ({ page }) => {
+  const key = 'qbank-vue-results-v1-C';
+  const original = { VR: 10, DM: 14, QR: 24, SJT: 48 };
+  await page.goto('/ucat/qbank/full-exam-mocks');
+  await page.evaluate(({ key, original }) => localStorage.setItem(key, JSON.stringify(original)), { key, original });
+  await page.reload();
+  const row = page.getByRole('article', { name: 'Practice Test C' });
+  await expect(row.getByRole('status')).toContainText('VR 10/44');
+  await row.getByRole('button', { name: /enter results/i }).click();
+  const dialog = page.getByRole('dialog');
+  const score = dialog.getByRole('spinbutton').first();
+  await score.fill('44');
+  await page.evaluate(key => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (this === localStorage && name === key) {
+        Storage.prototype.setItem = write;
+        throw new DOMException('Storage is full', 'QuotaExceededError');
+      }
+      return write.call(this, name, value);
+    };
+  }, key);
+  const save = dialog.getByRole('button', { name: /save results/i });
+  await save.click();
+  await expect(dialog.getByRole('alert')).toContainText('Unable to save these results');
+  await expect(score).toHaveValue('44');
+  const stored = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)!), key);
+  expect(await stored()).toEqual(original);
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  await expect(row.getByRole('status')).toContainText('VR 44/44');
+  expect(await stored()).toEqual({ ...original, VR: 44 });
+});
+
 test('VUE results refresh in a second tab and a stale draft cannot overwrite a newer save', async ({ page, context }) => {
   const peer = await context.newPage();
   const path = '/ucat/qbank/full-exam-mocks';
@@ -1382,6 +1417,52 @@ test('Questions History retains loaded rows and retries a failed attempt without
   await page.getByRole('button', { name: 'TRY AGAIN' }).click();
   await expect(page.locator('.question-history-row')).toHaveCount(2);
   await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('Questions History retries incomplete or reordered reviews and numbers attempts chronologically across time zones', async ({ page }) => {
+  const earlier = {
+    id: 'history-early', label: 'Earlier VR', section: 'VR', activityType: 'practice', status: 'submitted',
+    createdAt: '2026-12-29T01:00:00+11:00', submittedAt: '2026-12-29T01:01:00+11:00',
+    questionIds: { VR: ['first', 'second'] },
+  };
+  const later = {
+    ...earlier, id: 'history-late', label: 'Later VR', questionIds: { VR: ['third'] },
+    createdAt: '2026-12-28T22:00:00Z', submittedAt: '2026-12-28T22:01:00Z',
+  };
+  const question = (id: string) => ({ id, section: 'VR', category: 'Comprehension' });
+  await page.route('**/api/bootstrap', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), attempts: [later, earlier] } });
+  });
+  await page.route('**/api/attempts/history-late', route =>
+    route.fulfill({ json: { ...later, review: [question('third')] } }));
+  let review: ReturnType<typeof question>[] | undefined;
+  await page.route('**/api/attempts/history-early', route => route.fulfill({ json: { ...earlier, review } }));
+  await page.goto('/ucat/qbank/history');
+  await page.getByRole('button', { name: 'QUESTIONS', exact: true }).click();
+  const rows = page.locator('.question-history-row');
+  const retry = page.getByRole('button', { name: 'TRY AGAIN' });
+  const expectPartial = async () => {
+    await expect(page.getByRole('alert')).toContainText('Could not load questions from 1 attempt');
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toHaveAttribute('href', '/review/history-late/1');
+    await expect(rows.locator('.attempt-pill')).toHaveText('Attempt: 2');
+  };
+  await expectPartial();
+  for (const ids of [['first'], ['second', 'first']]) {
+    review = ids.map(question);
+    const reload = page.waitForResponse('**/api/attempts/history-early');
+    await retry.click();
+    await reload;
+    await expectPartial();
+  }
+  review = ['first', 'second'].map(question);
+  await retry.click();
+  await expect(rows).toHaveCount(3);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(rows.nth(1)).toHaveAttribute('href', '/review/history-early/1');
+  await expect(rows.nth(2)).toHaveAttribute('href', '/review/history-early/2');
+  await expect(rows.locator('.attempt-pill')).toHaveText(['Attempt: 2', 'Attempt: 1', 'Attempt: 1']);
 });
 
 test('Practice History filters, clears and routes attempts and questions across live resizes', async ({ page, request }) => {

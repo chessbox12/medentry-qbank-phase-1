@@ -8,7 +8,7 @@ import { useAppState } from '../context';
 import { canPracticeAgain } from '../practiceContinuation';
 import { hasValidScore } from '../scoreIntegrity';
 import { historyCategoryId, historySearch, sectionForHistory } from '../../server/history';
-import type { ActivityType, Attempt, Bootstrap, Section } from '../types';
+import type { ActivityType, Attempt, Bootstrap, HistoryItem, Section } from '../types';
 
 function practiceCategoryLabels(data: Bootstrap | null, section: Section | '') {
   const labels = new Map<string, string>();
@@ -27,6 +27,31 @@ function practiceCategoryLabels(data: Bootstrap | null, section: Section | '') {
     }
   }
   return labels;
+}
+
+function matchesQuestionHistory(summary: HistoryItem, attempt: Attempt) {
+  if (!attempt || attempt.id !== summary.id || attempt.activityType !== summary.activityType
+    || attempt.status !== 'submitted' || !Array.isArray(attempt.review) || !attempt.review.length) return false;
+  // Review links use a position across all sections. Never renumber a partial
+  // snapshot or show a row that would open a different question.
+  let position = 0;
+  const seen = new Set<string>();
+  for (const section of ['VR', 'DM', 'QR', 'SJT'] as const) {
+    const ids = summary.questionIds?.[section] ?? [];
+    if (!Array.isArray(ids)) return false;
+    for (const id of ids) {
+      const question = attempt.review[position++];
+      if (typeof id !== 'string' || !id || seen.has(id) || question?.id !== id
+        || question.section !== section || typeof question.category !== 'string') return false;
+      seen.add(id);
+    }
+  }
+  return position === attempt.review.length;
+}
+
+function historyStartTime(attempt: HistoryItem) {
+  return parseHistoryDate(attempt.createdAt)?.getTime()
+    ?? parseHistoryDate(attempt.submittedAt)?.getTime() ?? Number.MAX_SAFE_INTEGER;
 }
 
 export function History() {
@@ -113,7 +138,8 @@ export function History() {
     setActionError('');
     void Promise.allSettled(completed.map((attempt) => api.attempt(attempt.id))).then((results) => {
       if (cancelled) return;
-      const loaded = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
+      const loaded = results.flatMap((result, index) =>
+        result.status === 'fulfilled' && matchesQuestionHistory(completed[index], result.value) ? [result.value] : []);
       setQuestionAttempts(loaded);
       setFailedAttempts(results.length - loaded.length);
       setQuestionsLoading(false);
@@ -125,7 +151,7 @@ export function History() {
     const numbers = new Map<string, number>();
     [...(data?.attempts ?? [])]
       .filter((attempt) => attempt.activityType === tab && attempt.status === 'submitted')
-      .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+      .sort((left, right) => historyStartTime(left) - historyStartTime(right))
       .forEach((attempt) => {
         const sequence = attempt.activityType === 'full' ? 'full' : attempt.section ?? 'unknown';
         const next = (counts.get(sequence) ?? 0) + 1;

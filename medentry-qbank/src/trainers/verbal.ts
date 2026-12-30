@@ -37,7 +37,17 @@ interface Evidence {
   reason: string;
 }
 
-export function inferenceRound(seed: number, level: number) {
+type Clue = Omit<Evidence, 'rule'>;
+interface Story {
+  lead: string;
+  facts: Evidence[];
+  detail: string[];
+  distractions: string[];
+  background: string[];
+  clues: Clue[];
+}
+
+function inferenceSource(seed: number) {
   const random = randomSource(seed);
   const [a, b, c, d] = random.shuffle(names);
   const town = random.pick(towns);
@@ -48,9 +58,34 @@ export function inferenceRound(seed: number, level: number) {
   const theme = random.pick(['migration', 'industry', 'exploration', 'travel']);
   const workshops = random.pick(['pottery', 'weaving', 'woodcut', 'bookbinding']);
   const route = random.pick(['ridge', 'waterfall', 'valley', 'coastal']);
-  const stories: { lead: string; facts: Evidence[]; detail: string[]; distractions: string[] }[] = [
+  const stories: Story[] = [
     {
       lead: `The annual exhibition at ${town} brings together paintings from private collections across the region.`,
+      background: [
+        'Visitors enter through a courtyard shared with the city library.',
+        'The original stone floor is still visible in the entrance hall.',
+        'A volunteer at the information desk lends out folding stools.',
+      ],
+      clues: [
+        {
+          observation: 'By the time the gallery opened its doors, the queue had already stretched beyond the last of the covered walkways.',
+          prompt: 'Which sentence suggests that some visitors waited outdoors without shelter?',
+          challenge: 'What suggests that the provision for people waiting under cover proved inadequate?',
+          reason: 'The queue extended past the last shelter while the doors were still closed.',
+        },
+        {
+          observation: `The printer had already dispatched the exhibition guides when a lender withdrew ${limit} small sketches from the show.`,
+          prompt: 'What suggests the printed guides might list work that visitors cannot see?',
+          challenge: 'Which detail casts doubt on the accuracy of a publication at the time of its distribution?',
+          reason: 'The withdrawal came too late for the printer to amend the copies already sent out.',
+        },
+        {
+          observation: `The museum doubled the number of evening tours on ${day} and every additional place has since been booked.`,
+          prompt: 'Which sentence suggests that extra evening tours have been popular?',
+          challenge: 'What suggests that expanding capacity outside normal hours has left no spare places?',
+          reason: 'Bookings filled every new place even after the museum doubled its evening tours.',
+        },
+      ],
       facts: [
         {
           rule: `The curators place every painting completed before ${year} in the west wing.`,
@@ -88,6 +123,31 @@ export function inferenceRound(seed: number, level: number) {
     },
     {
       lead: `The outdoor club at ${town} has revised its arrangements for the coming season.`,
+      background: [
+        'Its members meet at the old station on the first Monday of each month.',
+        'A small committee draws up the programme each autumn.',
+        'The club newsletter carries a short report from each trip.',
+      ],
+      clues: [
+        {
+          observation: `The last bus leaves the trailhead ${limit + 5} minutes before the scheduled end of the sunset walk.`,
+          prompt: 'Which sentence suggests that walkers who stay until the end will need another way home?',
+          challenge: 'What suggests that completing a planned outing would rule out one means of returning?',
+          reason: 'The last bus will already have left when the sunset walk is due to finish.',
+        },
+        {
+          observation: 'The path beside the quarry is now wide enough for only one walker at a time.',
+          prompt: 'What suggests that walkers cannot walk side by side near the quarry?',
+          challenge: 'Which detail implies a constraint on the formation of a walking party?',
+          reason: 'A path that admits only one walker at a time requires the group to go in single file.',
+        },
+        {
+          observation: `Even after hiring all the tents in the village, the organisers are still looking for beds for ${limit} people on the camping trip.`,
+          prompt: 'Which sentence suggests that local tent supplies were insufficient?',
+          challenge: 'What suggests that exhausting a local resource failed to solve an accommodation problem?',
+          reason: `The organisers hired every local tent and still need sleeping arrangements for ${limit} people.`,
+        },
+      ],
       facts: [
         {
           rule: `Groups with more than ${limit} walkers must take a second guide.`,
@@ -125,6 +185,31 @@ export function inferenceRound(seed: number, level: number) {
     },
     {
       lead: `A former mill in ${town} now hosts a cooperative studio for artists and craftspeople.`,
+      background: [
+        'The building stands at a bend in the river.',
+        'Workers once brought sacks of grain in through the tall green doors.',
+        'One of the old millstones serves as a bench in the courtyard.',
+      ],
+      clues: [
+        {
+          observation: 'The new printing press was delivered in sections because its assembled frame was wider than every entrance to the mill.',
+          prompt: 'Which sentence suggests the printing press had to be put together inside the building?',
+          challenge: 'What suggests that the dimensions of the building dictated where a machine could be assembled?',
+          reason: 'An assembled press could not fit through any entrance, so the sections had to be joined inside.',
+        },
+        {
+          observation: `The potters now have to book the shared kiln ${limit} days ahead, even for a slot at midnight.`,
+          prompt: 'What suggests there is strong demand for the kiln even late at night?',
+          challenge: 'Which sentence implies that working at unusual hours offers little advantage when seeking access to equipment?',
+          reason: `Even the midnight slot requires ${limit} days of advance booking.`,
+        },
+        {
+          observation: 'When the roof lights were cleaned, the painters stopped switching on their lamps before lunch.',
+          prompt: 'What suggests that cleaning the roof lights improved the natural light in the studio?',
+          challenge: 'Which detail suggests that maintenance reduced reliance on artificial lighting?',
+          reason: 'After the cleaning, painters managed the morning without their lamps.',
+        },
+      ],
       facts: [
         {
           rule: 'An artist receives a key to the studio upon completing a safety induction.',
@@ -162,6 +247,31 @@ export function inferenceRound(seed: number, level: number) {
     },
     {
       lead: `A group of editors in ${town} is assembling a digital archive of personal letters.`,
+      background: [
+        'The project began with a donation of family papers to the town library.',
+        'Volunteers work at long tables in a former reading room.',
+        'The library provides a cupboard for each batch of papers awaiting inspection.',
+      ],
+      clues: [
+        {
+          observation: 'Three envelopes filed under different surnames give the same return address and bear the same distinctive handwriting.',
+          prompt: 'Which sentence suggests that one person may have addressed envelopes filed under several names?',
+          challenge: 'What suggests that the filing system may obscure a common origin for several items?',
+          reason: 'Matching handwriting and a shared address suggest a common sender despite the different filing names.',
+        },
+        {
+          observation: 'On the scans of the thinnest sheets, writing from the reverse appears between the lines on the front.',
+          prompt: 'What suggests that a reader of the scans might confuse text from opposite sides of a sheet?',
+          challenge: 'Which detail suggests that a physical property of the originals complicates interpretation of the digital copies?',
+          reason: 'Ink showing through thin paper puts text from both sides in a single image.',
+        },
+        {
+          observation: `Readers in ${limit} countries requested copies during the first week of the project.`,
+          prompt: 'Which sentence suggests that the project attracted international interest almost immediately?',
+          challenge: 'What suggests that demand extended beyond national borders from an early stage?',
+          reason: 'Requests had already arrived from several countries by the end of the first week.',
+        },
+      ],
       facts: [
         {
           rule: `A letter is available to the public only if it was written before ${year}.`,
@@ -198,6 +308,12 @@ export function inferenceRound(seed: number, level: number) {
       ],
     },
   ];
+  return { random, stories };
+}
+
+// Reproduce unversioned history exactly, including the order of random draws.
+export function inferenceRound(seed: number, level: number) {
+  const { random, stories } = inferenceSource(seed);
   const story = random.pick(stories);
   const extras = random.shuffle(story.detail).slice(0, Math.min(4, level));
   // Levels 5–7 replace direct prompts with paraphrases. Levels 8–10 add
@@ -214,6 +330,47 @@ export function inferenceRound(seed: number, level: number) {
     answers: [sentences.indexOf(rule), sentences.indexOf(observation)],
   }));
   return { questions, sentences, paragraphBreak: paragraphs[0].length };
+}
+
+// The passage, evidence indices and explanation travel together in both modes.
+// Store only the seed and version, so review can reconstruct the same exercise.
+export function inferenceItems(seed: number, level: number, version?: 2) {
+  if (version === undefined) {
+    const { questions, sentences, paragraphBreak } = inferenceRound(seed, level);
+    return questions.map(question => ({ ...question, sentences, breaks: [paragraphBreak] }));
+  }
+  const { random, stories } = inferenceSource(seed);
+  const topics = random.shuffle(stories.map((_, topic) => topic)).slice(0, 3);
+  return topics.map((topic, i) => {
+    // Draw new names and dates without repeating a topic in this round.
+    const story = i === 0 ? stories[topic] : inferenceSource(random.index(0x100000000)).stories[topic];
+    const [first, middle, last] = random.shuffle(story.clues);
+    const [intro, policy, report, closing] = random.shuffle(story.detail);
+    const background = story.background.slice(0, i === 1 ? 2 : 3);
+    const extras = random.shuffle(story.distractions).slice(0, Math.max(0, level - 7));
+    const rules = random.shuffle([policy, ...story.facts.map(f => f.rule)]);
+    const observations = random.shuffle([report, ...story.facts.map(f => f.observation), ...extras]);
+    // Later levels can put the example before its rule. Keep the two
+    // paragraphs separated so the answer still requires connecting ideas.
+    const reverse = level >= 2 && random.index(3) < Math.min(level - 1, 2);
+    const paragraphs = [
+      [story.lead, ...background, first.observation],
+      reverse ? observations : rules,
+      random.shuffle([intro, middle.observation]),
+      reverse ? rules : observations,
+      random.shuffle([last.observation, closing]),
+    ];
+    const sentences = paragraphs.flat();
+    const breaks = paragraphs.slice(1).map(p => sentences.indexOf(p[0]));
+    const pair = i === 0 ? undefined : random.pick(story.facts);
+    const fact = pair ?? random.pick(story.clues);
+    const evidence = pair ? [pair.rule, pair.observation] : [fact.observation];
+    return {
+      sentences, breaks, answers: evidence.map(sentence => sentences.indexOf(sentence)),
+      prompt: level >= 5 + i ? fact.challenge : fact.prompt,
+      reason: fact.reason,
+    };
+  });
 }
 
 // Original reading material. Keep the observation and the question in the same
@@ -446,19 +603,21 @@ export function keywordRound(seed: number, level: number) {
   const terms = random.shuffle(report.terms);
   const phrases = random.shuffle(report.phrases);
   const targets: { label: string; positions: number[]; size: number }[] = [];
-  const occupied = new Set<number>();
+  const starts = new Map<number, number>();
   const count = Math.min(6, 3 + Math.floor((level - 1) / 3));
   // Pick at most one multi-word target and never overlap two targets.
   for (const label of [...phrases.slice(0, 1), ...terms]) {
     const positions = matches(normalised, label);
     const size = label.split(' ').length;
     const indices = positions.flatMap(start => Array.from({ length: size }, (_, index) => start + index));
-    if (!positions.length || indices.some(index => occupied.has(index))) continue;
+    if (!positions.length || indices.some(index => starts.has(index))) continue;
     targets.push({ label, positions, size });
-    indices.forEach(index => occupied.add(index));
+    for (const start of positions) {
+      for (let offset = 0; offset < size; offset++) starts.set(start + offset, start);
+    }
     if (targets.length === count) break;
   }
-  return { words, breaks, targets: random.shuffle(targets) };
+  return { words, breaks, targets: random.shuffle(targets), starts };
 }
 
 export function selection(data: Answers, key: string, size = Number.MAX_SAFE_INTEGER) {
@@ -471,11 +630,22 @@ export function toggleSelection(selected: number[], index: number, maximum: numb
   return selected.length >= maximum ? selected : [...selected, index];
 }
 
+export function selectEvidence(selected: number[], index: number, required: number) {
+  return required === 1 ? [index] : toggleSelection(selected, index, required);
+}
+
 export function exactEvidence(selected: number[], answers: number[]) {
   return selected.length === answers.length && answers.every(index => selected.includes(index));
 }
 
-export function keywordScore(round: ReturnType<typeof keywordRound>, selected: number[]) {
+// A saved selection may contain any word of a phrase, or multiple words
+// from the same occurrence. Preserve unrelated words as visible mistakes.
+export function keywordSelection(starts: ReadonlyMap<number, number>, indices: number[]) {
+  return [...new Set(indices.map(i => starts.get(i) ?? i))];
+}
+
+export function keywordScore(round: ReturnType<typeof keywordRound>, indices: number[]) {
+  const selected = keywordSelection(round.starts, indices);
   const expected = round.targets.flatMap(target => target.positions);
   const correct = expected.filter(start => selected.includes(start)).length;
   const incorrect = selected.filter(start => !expected.includes(start)).length;
@@ -487,15 +657,15 @@ export function keywordScore(round: ReturnType<typeof keywordRound>, selected: n
   };
 }
 
-export function scoreVerbal({ id, seed, level, data }: ScoringProps): Score {
+export function scoreVerbal({ id, seed, level, data, inferenceVersion }: ScoringProps): Score {
   if (id === 'keyword-scanning') {
     const round = keywordRound(seed, level);
     return keywordScore(round, selection(data, 'found', round.words.length));
   }
   if (id === 'inference') {
-    const { questions, sentences } = inferenceRound(seed, level);
-    const correct = questions.filter(({ answers }, i) => exactEvidence(selection(data, `question-${i}`, sentences.length), answers)).length;
-    return { correct, total: questions.length, explanation: `You identified both pieces of evidence for ${correct} of ${questions.length} statements.` };
+    const questions = inferenceItems(seed, level, inferenceVersion);
+    const correct = questions.filter(({ answers, sentences }, i) => exactEvidence(selection(data, `question-${i}`, sentences.length), answers)).length;
+    return { correct, total: questions.length, explanation: `You identified all the evidence for ${correct} of ${questions.length} questions. Each question earns one mark for a complete, correct selection.` };
   }
   const { questions } = readingRound(seed);
   const correct = questions.filter(({ answer }, i) => data[`question-${i}`] === answer).length;

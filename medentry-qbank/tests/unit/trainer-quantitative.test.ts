@@ -3,13 +3,37 @@ import { initial, keyboardKey, press, type Key } from '../../src/trainers/calcul
 import type { Answers, ScoringProps } from '../../src/trainers/model.js';
 import {
   correctNumber, equations, graphCorrect, graphCount, graphRound, keypadProgress, keypadSequence,
-  matchesCells, scoreQuantitative,
+  matchesCells, restoreGraphStep, scoreQuantitative, selectedCells,
 } from '../../src/trainers/quantitative.js';
 
 const settings = { elapsedMs: 6500, limitMs: 17000, seed: 523, level: 2 };
 function score(id: ScoringProps['id'], data: Answers, level = settings.level) {
   return scoreQuantitative({ ...settings, id, level, data });
 }
+
+describe('Graph and table checkpoint recovery', () => {
+  it('repairs damaged selections without resetting valid work or disclosing a solution', () => {
+    const kinds = new Set<number>();
+    for (let seed = 0; seed < 32; seed++) {
+      const { questions, values } = graphRound(seed, 1);
+      kinds.add(values.length);
+      const q = questions[1];
+      const data = { index: '1', step: '2', cells1: q.cells.join(','), checked1: '1',
+        answer1: q.options[1], locked: '1', stepEnd: '6500', answer0: questions[0].answer };
+      const round = { ...settings, id: 'graph-table' as const, seed, level: 1, data };
+      expect(restoreGraphStep(round)).toBe(round);
+      expect(selectedCells({ cells1: String(values.length) }, 1, values.length)).toEqual([]);
+      for (const damage of [{ cells1: '1,' }, { cells1: '0,0' }, { cells1: String(values.length) },
+        { answer1: 'unknown' }, { checked1: '' }, { cells1: '' }, { step: '1' }]) {
+        const restored = restoreGraphStep({ ...round, data: { ...data, ...damage } });
+        expect(restored).toMatchObject({ elapsedMs: 6500, seed, data: { step: '1', index: '1',
+          cells1: '', answer1: '', checked1: '', locked: '', stepEnd: '', answer0: data.answer0 } });
+        expect(restoreGraphStep(restored)).toBe(restored);
+      }
+    }
+    expect(kinds).toEqual(new Set([10, 30]));
+  });
+});
 
 describe('Arithmetic Trainer', () => {
   it('constructs ten different, integer-answer equations per round at all ten levels', () => {

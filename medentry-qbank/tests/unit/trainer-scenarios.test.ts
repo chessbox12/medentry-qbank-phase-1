@@ -1,0 +1,153 @@
+import { describe, expect, it } from 'vitest';
+import { createElement, type ComponentType } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { scoreRound, startRound } from '../../src/trainers/catalogue.js';
+import { syllogism, venn } from '../../src/trainers/decision.js';
+import { stages } from '../../src/trainers/levels.js';
+import { trainerIds, type Answers, type ExerciseProps, type TrainerId } from '../../src/trainers/model.js';
+import { emptyStore, finishRound, parseStore } from '../../src/trainers/progress.js';
+import { equations, graphRound, keypadSequence } from '../../src/trainers/quantitative.js';
+import { inferenceItems, inferenceRound, keywordRound, readingRound } from '../../src/trainers/verbal.js';
+
+// Build answers from the exercises rather than passing a synthetic total to
+// finishRound. Each checkpoint is one answer short of full marks.
+function exercise(id: TrainerId, seed: number, level: number) {
+  function steps(content: unknown, entries: Answers[]) {
+    const cursor = id === 'inference' || id === 'speed-reading' ? 'position' : 'index';
+    const merge = (parts: Answers[]): Answers => Object.assign({ [cursor]: String(entries.length - 1) }, ...parts);
+    return { content, total: entries.length, partial: merge(entries.slice(0, -1)), full: merge(entries) };
+  }
+  switch (id) {
+    case 'inference': {
+      const questions = inferenceItems(seed, level, 2);
+      return steps(questions.map(q => q.sentences), questions.map((q, i) => ({ ['question-' + i]: q.answers.join(',') })));
+    }
+    case 'keyword-scanning': {
+      const { targets } = keywordRound(seed, level);
+      const matches = targets.flatMap(t => t.positions);
+      return { content: targets, total: matches.length,
+        partial: { found: matches.slice(0, -1).join(',') }, full: { found: matches.join(',') } };
+    }
+    case 'speed-reading': {
+      const { paragraphs, questions } = readingRound(seed);
+      return steps(paragraphs, questions.map((q, i) => ({ ['question-' + i]: q.answer })));
+    }
+    case 'syllogisms':
+    case 'venn-diagram': {
+      const board = id === 'syllogisms' ? syllogism(seed, level) : venn(seed, level);
+      return steps('cells' in board ? board.cells : board.premises,
+        board.questions.map((q, i) => ({ ['answer' + i]: q.answer })));
+    }
+    case 'arithmetic': {
+      const items = equations(seed, level);
+      return steps(items.map(q => q.formula), items.map((q, i) => ({ ['answer' + i]: String(q.answer) })));
+    }
+    case 'graph-table': {
+      const { questions, values } = graphRound(seed, level);
+      const result = steps(values, questions.map((q, i) => ({
+        ['answer' + i]: q.answer, ['cells' + i]: q.cells.join(','), ['checked' + i]: '1',
+      })));
+      // The final selection is already checked. Resume at the calculation.
+      const key = 'cells' + result.partial.index;
+      result.partial[key] = result.full[key];
+      result.partial.step = '2';
+      result.full.step = '1';
+      return result;
+    }
+    case 'numeric-keypad': {
+      const sequence = keypadSequence(seed, level);
+      return { content: sequence, total: sequence.length,
+        partial: { keys: [...sequence.slice(0, -1)].join(',') }, full: { keys: [...sequence].join(',') } };
+    }
+  }
+}
+
+describe('Trainer session scenarios', () => {
+  it('keeps unversioned Inference drafts and results tied to their original evidence', () => {
+    for (const { difficulty } of stages) {
+      const state = { ...emptyStore(), level: difficulty };
+      const draft = startRound('inference', state, 1024 + difficulty, 10_000);
+      expect(draft.inferenceVersion).toBe(2);
+      delete draft.inferenceVersion;
+      const { questions } = inferenceRound(draft.seed, difficulty);
+      draft.data = Object.fromEntries(questions.map((q, i) => ['question-' + i, q.answers.join(',')]));
+      const restored = parseStore(JSON.stringify({ ...state, draft }), 'inference');
+      const score = scoreRound(restored.draft!);
+      expect(score).toMatchObject({ correct: 3, total: 3 });
+      const finished = finishRound(restored, restored.draft!, score, 11_000);
+      const saved = parseStore(JSON.stringify(finished), 'inference').history[0];
+      expect(saved.inferenceVersion).toBeUndefined();
+      expect(scoreRound(saved)).toEqual(score);
+    }
+  });
+
+  it.each(trainerIds)('%s varies the exercise itself across ordinary and boundary seeds', id => {
+    const seeds = [0, 1, 2, 3, 4, 5, 6, 7, 0x7fffffff, 0x80000000, 0xfffffffe, 0xffffffff];
+    for (const { difficulty } of stages) {
+      const boards = new Set(seeds.map(seed => JSON.stringify(exercise(id, seed, difficulty).content)));
+      // Permit an occasional collision in finite pools, but catch a constant
+      // passage with merely shuffled answer choices or a repeated short cycle.
+      expect(boards.size).toBeGreaterThanOrEqual(10);
+    }
+  });
+
+  it.each(trainerIds)('%s resumes one answer short, then credits the final answer and promotes once', id => {
+    for (const [i, { difficulty }] of stages.entries()) for (const pace of [1, 1.5, 2] as const) {
+      const state = { ...emptyStore(), level: difficulty, pace };
+      const round = startRound(id, state, 0xffffffff - i, 10_000);
+      const { total, partial, full } = exercise(id, round.seed, difficulty);
+      const draft = { ...round, data: partial, elapsedMs: round.limitMs - 1 };
+      const restored = parseStore(JSON.stringify({ ...state, draft }), id);
+      expect(restored.draft).toEqual(draft);
+      expect(scoreRound(restored.draft!)).toMatchObject({ total, correct: total - 1 });
+      const final = { ...restored.draft!, data: full, elapsedMs: round.limitMs };
+      const score = scoreRound(final);
+      expect(score).toMatchObject({ total, correct: total });
+      const completed = finishRound(restored, final, score, round.started + round.limitMs);
+      const reopened = parseStore(JSON.stringify(completed), id);
+      expect(reopened.level).toBe(stages[i + 1]?.difficulty ?? difficulty);
+      expect(reopened.history[0].points).toBe(250);
+      expect(scoreRound(reopened.history[0])).toEqual(score);
+      expect(finishRound(reopened, final, score, round.started + round.limitMs + 1)).toBe(reopened);
+    }
+  });
+
+  it('restores either word of a saved phrase as one visible, scored match', async () => {
+    const path = '../../src/trainers/VerbalExercise.tsx';
+    const { VerbalExercise } = await import(path) as { VerbalExercise: ComponentType<ExerciseProps> };
+    const state = emptyStore();
+    const draft = startRound('keyword-scanning', state, 123, 1000);
+    const { words, targets, starts } = keywordRound(draft.seed, draft.level);
+    const phrase = targets.find(target => target.size > 1)!;
+    const first = phrase.positions[0];
+    const all = targets.flatMap(target => target.positions);
+    const other = all.filter(i => i !== first);
+    const matchedWords = targets.reduce((sum, target) => sum + target.size * target.positions.length, 0);
+    const wrong = words.findIndex((_, i) => !starts.has(i));
+    const restore = (positions: number[]) => {
+      const saved = { ...state, draft: { ...draft, data: { found: positions.join(',') } } };
+      return parseStore(JSON.stringify(saved), draft.id).draft!;
+    };
+    for (const indices of [[first + 1], [first, first + 1], [first + 1, first]]) {
+      const restored = restore([...other, ...indices]);
+      expect(scoreRound(restored)).toMatchObject({ correct: all.length, total: all.length });
+      const markup = renderToStaticMarkup(createElement(VerbalExercise, {
+        ...restored, review: true, preview: false, timer: null, calculator: null, update: () => {}, finish: () => {},
+      }));
+      expect(markup.match(/is-correct/g)).toHaveLength(matchedWords);
+      expect(markup).not.toMatch(/is-missed|is-incorrect/);
+      expect(scoreRound(restore([...other, ...indices, wrong])).correct).toBe(all.length - 1);
+    }
+  });
+
+  it('never converts a missing or damaged graph selection into cell zero', () => {
+    const round = startRound('graph-table', emptyStore(), 16, 1000);
+    const q = graphRound(round.seed, round.level).questions[0];
+    expect(q.cells).toContain(0);
+    const grade = (token: string) => scoreRound({ ...round, data: {
+      answer0: q.answer, checked0: '1', cells0: q.cells.map(i => i === 0 ? token : String(i)).join(','),
+    } }).correct;
+    expect(grade('0')).toBe(1);
+    for (const token of ['', ' ', '-0', '0e0', '0x0', '0,0', '0,999']) expect(grade(token)).toBe(0);
+  });
+});

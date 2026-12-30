@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { createElement, type ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Answers, ExerciseProps, ScoringProps } from '../../src/trainers/model.js';
+import { scoreRound, startRound } from '../../src/trainers/catalogue.js';
+import { emptyStore, parseStore } from '../../src/trainers/progress.js';
 import {
-  exactEvidence, inferenceRound, keywordRound, keywordScore, readingDurationMs, readingFrame, readingPace,
-  readingRound, scoreVerbal, selection, toggleSelection,
+  exactEvidence, inferenceItems, inferenceRound, keywordRound, keywordScore, readingDurationMs, readingFrame, readingPace,
+  readingRound, scoreVerbal, selectEvidence, selection, toggleSelection,
 } from '../../src/trainers/verbal.js';
 
 function score(id: ScoringProps['id'], seed: number, level: number, data: Answers) {
@@ -55,6 +57,80 @@ describe('Verbal trainer presentation', () => {
 });
 
 describe('Inference Trainer', () => {
+  it('uses three distinct reproducible passages and scores each against its own evidence', () => {
+    const clues = new Set<string>();
+    for (let seed = 0; seed < 150; seed++) {
+      const level = seed % 10 + 1;
+      const round = startRound('inference', { ...emptyStore(), level }, seed, 1000);
+      const items = inferenceItems(seed, level, round.inferenceVersion);
+      expect(items).toEqual(inferenceItems(seed, level, 2));
+      expect(items.map(q => q.answers.length)).toEqual([1, 2, 2]);
+      expect(new Set(items.map(q => q.sentences[0])).size).toBe(3);
+      clues.add(items[0].prompt);
+      const data: Answers = {};
+      items.forEach(({ answers, sentences, breaks }, i) => {
+        expect(sentences).toHaveLength((i === 1 ? 16 : 17) + Math.max(0, level - 7));
+        expect(new Set(sentences).size).toBe(sentences.length);
+        expect(breaks).toHaveLength(4);
+        expect(breaks.every((end, k) => end > (breaks[k - 1] ?? 0) && end < sentences.length)).toBe(true);
+        expect(answers.every(a => a > 0 && a < sentences.length)).toBe(true);
+        if (i) {
+          const paragraph = (index: number) => breaks.filter(b => b <= index).length;
+          expect(paragraph(answers[0])).not.toBe(paragraph(answers[1]));
+        }
+        data['question-' + i] = [...answers].reverse().join(',');
+      });
+      expect(scoreRound({ ...round, data })).toMatchObject({ correct: 3, total: 3 });
+      expect(scoreRound({ ...round, data: { ...data,
+        'question-1': String(items[1].answers[0]), 'question-2': '',
+      } })).toMatchObject({ correct: 1, total: 3 });
+      expect(scoreRound(round).correct).toBe(0);
+    }
+    expect(clues.size).toBeGreaterThanOrEqual(20);
+  });
+
+  it('replaces a single choice, keeps a repeated click and allows removing either half of a pair', () => {
+    expect(selectEvidence([1], 3, 1)).toEqual([3]);
+    expect(selectEvidence([3], 3, 1)).toEqual([3]);
+    expect(selectEvidence([1, 2], 3, 2)).toEqual([1, 2]);
+    expect(selectEvidence([1, 2], 2, 2)).toEqual([1]);
+    expect(selectEvidence([1, 2], 1, 2)).toEqual([2]);
+  });
+
+  it('renders a restored partial answer, an empty final prompt and the keyed single-sentence review', async () => {
+    const round = startRound('inference', emptyStore(), 9, 1000);
+    const [first, second, third] = inferenceItems(round.seed, round.level, round.inferenceVersion);
+    const data = { 'question-0': String(first.answers[0]), 'question-1': String(second.answers[0]), position: '1' };
+    const raw = JSON.stringify({ history: [], draft: { ...round, data, elapsedMs: 12000 } });
+    const draft = parseStore(raw, 'inference').draft!;
+    const current = await render('inference', draft);
+    expect(current).toContain('1 of 2 sentences selected');
+    expect(current).toContain(second.sentences[0]);
+    expect(current).not.toContain(first.sentences[0]);
+    expect(current.match(/is-selected/g)).toHaveLength(1);
+    expect(current).not.toContain('<button class="tr-outline" disabled');
+    const last = await render('inference', { ...draft, data: { ...data, position: '2' } });
+    expect(last).toContain(third.sentences[0]);
+    expect(last).toContain('0 of 2 sentences selected');
+    expect(last).toContain('<button class="tr-outline">FINISH');
+    const review = await render('inference', { ...draft, review: true });
+    expect(review).toContain('Select 1 sentence.');
+    expect(review).toContain('Evidence in sentence ' + (first.answers[0] + 1));
+    expect(review.match(/is-correct/g)).toHaveLength(1);
+    expect(review).toContain(first.reason);
+  });
+
+  it('keeps historic answer positions and the old completion requirement for unversioned drafts', async () => {
+    expect(inferenceItems(9, 1).map(q => q.answers)).toEqual([[3, 6], [4, 7], [1, 5]]);
+    expect(inferenceItems(142, 10).map(q => q.answers)).toEqual([[2, 8], [3, 9], [1, 6]]);
+    const old = await render('inference', { data: { 'question-0': '3' } });
+    expect(old).toContain('Select 2 sentences.');
+    expect(old).toContain('<button class="tr-outline" disabled');
+    const draft = startRound('inference', emptyStore(), 9, 1000);
+    const raw = JSON.stringify({ history: [], draft: { ...draft, inferenceVersion: 3 } });
+    expect(parseStore(raw, 'inference').draft).toBeUndefined();
+  });
+
   it('generates distinct, linked pairs of evidence and requires both sentences, in either order', () => {
     const prompts = new Set<string>();
     for (let seed = 0; seed < 120; seed++) {

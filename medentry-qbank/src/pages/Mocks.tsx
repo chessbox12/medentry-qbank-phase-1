@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowRight, ChartNoAxesColumnIncreasing, Info, Search } from 'lucide-react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
@@ -117,6 +117,26 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   };
   const fixtureDefinitions = useMemo(() => data?.definitions.filter((definition) => definition.type === kind && definition.available && definition.rehearsal === true && (kind === 'full' || definition.section === section)) ?? [], [data, kind, section]);
   const definitions = useMemo(() => [...catalogDefinitions(kind, section), ...fixtureDefinitions], [fixtureDefinitions, kind, section]);
+  // A quit rehearsal keeps running while the catalogue is open. Let the
+  // adapter decide whether the deadline leads to results or a section break.
+  const nextDeadline = data?.attempts.reduce((earliest, attempt) => {
+    if (attempt.activityType !== kind || attempt.status !== 'active' || attempt.mode !== 'timed'
+      || !attempt.deadline || attempt.bankVersion !== data.bankVersion || removedAttemptIds.has(attempt.id)
+      || !fixtureDefinitions.some(definition => definition.id === attempt.definitionId)) return earliest;
+    return Math.min(earliest, attempt.deadline);
+  }, Infinity) ?? Infinity;
+  useEffect(() => {
+    if (busy || !Number.isFinite(nextDeadline)) return;
+    const timer = window.setTimeout(() => { void refresh().catch(() => undefined); },
+      Math.max(0, nextDeadline - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [busy, nextDeadline, refresh]);
+  const enterStartedMock = (id: string, isCurrent: () => boolean) => {
+    // The deadline already runs. Exam loads the attempt directly, so a slow
+    // catalogue refresh must not delay access to the first question.
+    if (isCurrent()) navigate(`/attempt/${id}`);
+    void refresh().catch(() => undefined);
+  };
   const start = async (definition: Definition) => {
     if (!definition.available || definition.rehearsal !== true || actionRef.current) return;
     const operation = ++operationRef.current;
@@ -127,9 +147,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
     setActionError('');
     try {
       const attempt = await api.start({ activityType: kind, definitionId: definition.id });
-      if (!isCurrent()) { void refresh().catch(() => undefined); return; }
-      try { await refresh(); } catch { /* The destination loads the created attempt directly. */ }
-      if (isCurrent()) navigate(`/attempt/${attempt.id}`);
+      enterStartedMock(attempt.id, isCurrent);
     }
     catch (cause) { if (isCurrent()) setActionError(cause instanceof Error ? cause.message : 'The mock could not be started.'); }
     finally {
@@ -159,9 +177,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
       if (!isCurrent()) { void refresh().catch(() => undefined); return; }
       setRemovedAttemptIds((current) => new Set(current).add(attemptId));
       const attempt = await api.start({ activityType: kind, definitionId: definition.id });
-      if (!isCurrent()) { void refresh().catch(() => undefined); return; }
-      try { await refresh(); } catch { /* The destination loads the replacement directly. */ }
-      if (isCurrent()) navigate(`/attempt/${attempt.id}`);
+      enterStartedMock(attempt.id, isCurrent);
     }
     catch (cause) {
       if (removed && isCurrent()) {

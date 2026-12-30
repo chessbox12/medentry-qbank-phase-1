@@ -174,10 +174,11 @@ function GraphTable({ seed, level, data, preview, review, update, finish, timer,
   const round = useMemo(() => graphRound(seed, level), [seed, level]);
   const index = currentQuestion(data, round.questions.length);
   const question = round.questions[index];
-  const cells = selectedCells(data, index);
+  const cells = selectedCells(data, index, round.values.length);
   const calculate = data.step === '2' && matchesCells(question, cells);
   const answerKey = 'answer' + index;
-  const locked = data.locked === '1';
+  const locked = calculate && data.locked === '1' && data['checked' + index] === '1'
+    && question.options.includes(data[answerKey]);
 
   function advance(skip: boolean) {
     const next = {

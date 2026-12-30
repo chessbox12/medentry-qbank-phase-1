@@ -44,10 +44,17 @@
 }
 
 .tr-verbal-piece[aria-disabled="true"] { cursor: default; }
-.tr-inference .tr-verbal-piece { padding-block: 2px; }
+.tr-inference .tr-left .tr-verbal-muted { margin: 0 0 16px; color: #222; font-size: 16px; line-height: 24px; }
+.tr-inference-text { margin: 0 0 16px; }
+.tr-inference-text:last-child { margin-bottom: 0; }
+.tr-inference .tr-verbal-piece { padding-block: 4px; border-radius: 4px; }
+.tr-inference .tr-left { scroll-margin-top: 80px; }
+.tr-inference .tr-verbal-prompt { line-height: 28px; }
 .tr-verbal-piece:not([aria-disabled="true"]):hover { background: #ececec; }
 .tr-verbal-piece:focus-visible { outline: 2px solid #2e72a8; outline-offset: 1px; }
 .tr-verbal-piece.is-selected, .tr-verbal-piece.is-selected:not([aria-disabled="true"]):hover { background: #ffeb9d; }
+.tr-inference .tr-verbal-piece:not([aria-disabled="true"]):hover { background: #f2f2f2; }
+.tr-inference .tr-verbal-piece.is-selected, .tr-inference .tr-verbal-piece.is-selected:not([aria-disabled="true"]):hover { background: #ffc107; }
 .tr-verbal-piece.is-incorrect, .tr-reading-choices .is-incorrect { background: #ffe1df; text-decoration: line-through; }
 .tr-verbal-piece.is-correct, .tr-reading-choices .is-correct, .tr-verbal-passage .is-evidence { background: #ddf3cd; }
 .tr-verbal-piece.is-missed, .tr-reading-choices .is-missed { outline: 2px solid #4c9228; border-radius: 4px; }

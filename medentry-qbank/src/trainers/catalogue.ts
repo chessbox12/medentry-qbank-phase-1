@@ -1,13 +1,13 @@
 import type { TrainerId, ScoringProps } from './model.js';
 import { scoreDecision } from './decision.js';
 import { readingDurationMs, scoreVerbal } from './verbal.js';
-import { graphCount, scoreQuantitative } from './quantitative.js';
+import { graphCount, keypadProgress, keypadSequence, scoreQuantitative } from './quantitative.js';
 import type { Round, TrainerStore } from './progress.js';
 
 export const catalogue: Record<TrainerId, [string, number, string, string]> = {
   inference: ['Inference', 270,
-    'Select two sentences that support each conclusion. Select a sentence again to remove it. Move through the three questions, then submit to see the evidence.',
-    'Find the conclusion first. One sentence often gives a cause and the other shows its effect. Check that both are necessary.'],
+    'Choose the requested number of sentences in each passage. For one sentence, tap another to change your choice. For two, tap a selection again to remove it. You can move on with an incomplete answer. Only a complete, correct answer earns a mark.',
+    'Read the question first. Look for a detail that would be hard to explain unless the conclusion were true. For example, a queue outside a sold-out theatre suggests demand exceeded capacity. When you need two sentences, try pairing a general rule with a specific case. Check whether removing either sentence breaks the argument.'],
   'keyword-scanning': ['Keyword Scanning', 30,
     'Find every occurrence of the listed words or phrases, including plurals. Select a word again to undo. A wrong selection costs one match.',
     'Start with distinctive names and numbers. Check both ends of a phrase, then scan the rest of the paragraph for another occurrence.'],
@@ -41,7 +41,9 @@ export function startRound(id: TrainerId, store: TrainerStore, seed: number, sta
   const base = targetMs(id, level, pace);
   const limitMs = id === 'speed-reading' ? base + readingDurationMs(seed, level)
     : id === 'graph-table' ? base * 2 * graphCount(level) : base;
-  return { id, seed, started, level, pace, limitMs, elapsedMs: 0, data: {} };
+  const round: Round = { id, seed, started, level, pace, limitMs, elapsedMs: 0, data: {} };
+  if (id === 'inference') round.inferenceVersion = 2;
+  return round;
 }
 
 export function scoreRound(round: ScoringProps) {
@@ -52,9 +54,24 @@ export function scoreRound(round: ScoringProps) {
   }
 }
 
+// Recompute from the same sequence after a reload. A separate persisted
+// completion flag could leave an unfinished keypad exercise untimed.
+export function clockStopped(round: Round) {
+  if (round.id === 'graph-table') return round.data.locked === '1';
+  if (round.id !== 'numeric-keypad') return false;
+  const sequence = keypadSequence(round.seed, round.level);
+  return keypadProgress(sequence, round.data).position === sequence.length;
+}
+
+export function responseTimeMs(round: Round) {
+  if (round.id !== 'speed-reading') return round.elapsedMs;
+  const reading = round.limitMs - targetMs(round.id, round.level, round.pace);
+  return Math.max(0, round.elapsedMs - Math.max(0, reading));
+}
+
 export function timerValue(round: Round) {
   const { id, limitMs, elapsedMs, data } = round;
-  if (id === 'speed-reading') return { label: 'Time', value: elapsedMs - (limitMs - targetMs(id, round.level, round.pace)), up: true };
+  if (id === 'speed-reading') return { label: 'Time', value: responseTimeMs(round), up: true };
   let remaining = limitMs - elapsedMs;
   if (id === 'graph-table') {
     const time = data.locked === '1' && Number.isFinite(Number(data.stepEnd)) ? Number(data.stepEnd) : elapsedMs;

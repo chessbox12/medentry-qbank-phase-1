@@ -683,6 +683,10 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+@media (max-width: 767px) {
+  .skill-trainers-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 .learn-card,
 .skill-trainer-card {
   width: 100%;
@@ -717,7 +721,8 @@
 .skill-trainer-card .sidebar-catalogue-icon { width: 64px; height: 64px; }
 .skill-trainer-card .sidebar-catalogue-eyebrow { font-size: 14px; color: #888; }
 .skill-trainer-card .sidebar-catalogue-copy h2 { font-size: 16px; font-weight: 700; line-height: 20px; }
-.skill-trainer-card .skill-level-boundary { margin-top: 0; font-size: 14px; }
+.skill-trainer-card .skill-level-boundary { margin-top: 0; font-size: 14px; line-height: 20px; }
+.skill-trainer-card .sidebar-catalogue-copy { overflow-wrap: anywhere; }
 .skill-trainer-card .skill-level-boundary strong { color: #82b440; }
 
 .sidebar-catalogue-icon {
@@ -1590,8 +1595,7 @@
 }
 
 @media (max-width: 1200px) {
-  .learn-grid,
-  .skill-trainers-grid {
+  .learn-grid {
     grid-template-columns: 1fr;
   }
 
@@ -1929,8 +1933,7 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
-  .learn-card,
-  .skill-trainer-card {
+  .learn-card {
     grid-template-columns: 1fr;
     padding: 18px;
   }

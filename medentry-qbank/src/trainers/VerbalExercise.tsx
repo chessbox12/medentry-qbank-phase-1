@@ -1,7 +1,7 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import type { ExerciseProps } from './model';
-import { exactEvidence, inferenceRound, keywordRound, readingFrame, readingRound, selection, toggleSelection } from './verbal';
+import { exactEvidence, inferenceItems, keywordRound, keywordSelection, readingFrame, readingRound, selectEvidence, selection, toggleSelection } from './verbal';
 import '../styles/trainer-verbal.css';
 
 function mark(selected: boolean, answer: boolean, review: boolean) {
@@ -10,62 +10,75 @@ function mark(selected: boolean, answer: boolean, review: boolean) {
   return selected ? 'is-incorrect' : '';
 }
 
-function Inference({ seed, level, data, preview, review, update, finish, timer }: ExerciseProps) {
-  const { sentences, questions, paragraphBreak } = useMemo(() => inferenceRound(seed, level), [seed, level]);
+function Inference({ seed, level, inferenceVersion, data, preview, review, update, finish, timer }: ExerciseProps) {
+  const questions = useMemo(() => inferenceItems(seed, level, inferenceVersion), [seed, level, inferenceVersion]);
   const [reviewIndex, setReviewIndex] = useState(0);
   const position = Number(data.position);
   const index = review ? reviewIndex : (questions[position] ? position : 0);
   const question = questions[index];
+  const { sentences, breaks } = question;
+  const required = question.answers.length;
+  const noun = required === 1 ? 'sentence' : 'sentences';
   const key = `question-${index}`;
   const selected = selection(data, key, sentences.length);
-  const complete = selected.length === question.answers.length;
+  const complete = selected.length === required;
   const correct = exactEvidence(selected, question.answers);
   const last = index === questions.length - 1;
   const passage = useRef<HTMLDivElement>(null);
+  const previousIndex = useRef(index);
+
+  useLayoutEffect(() => {
+    const pane = passage.current;
+    if (!pane || index === previousIndex.current) return;
+    previousIndex.current = index;
+    pane.scrollTop = 0;
+    pane.focus({ preventScroll: true });
+    pane.scrollIntoView({ block: 'nearest' });
+  }, [index]);
 
   function goTo(next: number) {
     if (review) setReviewIndex(next);
     else update({ ...data, position: String(next) });
-    if (passage.current) {
-      passage.current.scrollTop = 0;
-      passage.current.focus({ preventScroll: true });
-    }
   }
 
   return <div className="tr-split tr-inference">
     <div className="tr-left" ref={passage} tabIndex={-1} role="group" aria-label="Passage">
-      <p className="tr-verbal-muted">Select {question.answers.length} sentences.</p>
-      {sentences.map((sentence, i) => {
-        const active = selected.includes(i);
-        const answer = question.answers.includes(i);
-        return <Fragment key={i}>
-          {i === paragraphBreak ? <><br /><br /></> : i > 0 ? ' ' : null}
-          <span role="button" aria-pressed={active} tabIndex={review || preview ? -1 : 0}
-            aria-disabled={review || preview || (complete && !active)}
-            aria-label={review && (active || answer) ? `${sentence} ${answer ? 'Evidence' : 'Incorrect'}${active ? ', selected' : ', missed'}` : undefined}
-            className={`tr-verbal-piece ${mark(active, answer, review)}`}
-            onClick={() => {
-              if (preview || review || (complete && !active)) return;
-              update({ ...data, [key]: toggleSelection(selected, i, question.answers.length).join(',') });
-            }}
-            onKeyDown={activate}>{sentence}</span>
-        </Fragment>;
-      })}
+      <p className="tr-verbal-muted">Select {required} {noun}.</p>
+      {[0, ...breaks].map((start, paragraph) => <p key={start} className="tr-inference-text">
+        {sentences.slice(start, breaks[paragraph]).map((sentence, offset) => {
+          const i = start + offset;
+          const active = selected.includes(i);
+          const answer = question.answers.includes(i);
+          const disabled = review || preview || (required > 1 && complete && !active);
+          return <Fragment key={i}>
+            {offset > 0 && ' '}
+            <span role="button" aria-pressed={active} tabIndex={disabled ? -1 : 0}
+              aria-disabled={disabled}
+              aria-label={review && (active || answer) ? `${sentence} ${answer ? 'Evidence' : 'Incorrect'}${active ? ', selected' : ', missed'}` : undefined}
+              className={`tr-verbal-piece ${mark(active, answer, review)}`}
+              onClick={() => {
+                if (disabled) return;
+                update({ ...data, [key]: selectEvidence(selected, i, required).join(',') });
+              }}
+              onKeyDown={activate}>{sentence}</span>
+          </Fragment>;
+        })}
+      </p>)}
     </div>
     <div className="tr-right">
       <div aria-live="polite">
         <p className="tr-verbal-muted">Question {index + 1}/{questions.length}</p>
-        <p className="tr-verbal-guide">Please select the relevant section of text as requested below.</p>
+        <p className="tr-verbal-guide">{selected.length} of {required} {noun} selected</p>
         <p className="tr-verbal-prompt">{question.prompt}</p>
       </div>
       {review && <div className="tr-verbal-explanation">
         <strong>{correct ? 'Correct' : selected.length ? 'Incorrect' : 'Unanswered'}</strong>
         <p>{question.reason}</p>
-        <p>Evidence in sentences {question.answers.map(answer => answer + 1).join(' and ')}.</p>
+        <p>Evidence in {noun} {question.answers.map(answer => answer + 1).join(' and ')}.</p>
       </div>}
       <div className="tr-verbal-actions">
         {review && index > 0 && <button className="tr-outline" onClick={() => goTo(index - 1)}><ArrowLeft size={16} /> Previous</button>}
-        {(!last || !review) && <button className="tr-primary" disabled={preview || (!review && !complete)}
+        {(!last || !review) && <button className="tr-outline" disabled={preview || (!review && !inferenceVersion && !complete)}
           onClick={() => last ? finish(data) : goTo(index + 1)}>
           {last ? 'FINISH' : <>NEXT <ArrowRight size={16} /></>}
         </button>}
@@ -84,15 +97,9 @@ function activate(event: KeyboardEvent<HTMLElement>) {
 // Roving focus keeps the passage accessible without adding hundreds of stops
 // before the submit button. Either half of a phrase selects the whole phrase.
 function KeywordScanning({ seed, level, data, preview, review, update, finish, timer }: ExerciseProps) {
-  const { targets, breaks, words } = useMemo(() => keywordRound(seed, level), [seed, level]);
+  const { targets, breaks, words, starts } = useMemo(() => keywordRound(seed, level), [seed, level]);
   const [focus, setFocus] = useState(0);
-  const selected = selection(data, 'found', words.length);
-  const starts = new Map<number, number>();
-  for (const { positions, size } of targets) {
-    for (const start of positions) {
-      for (let offset = 0; offset < size; offset++) starts.set(start + offset, start);
-    }
-  }
+  const selected = keywordSelection(starts, selection(data, 'found', words.length));
   function handleNavigation(event: KeyboardEvent<HTMLElement>, i: number) {
     const destinations: Record<string, number> = {
       ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: words.length - 1,

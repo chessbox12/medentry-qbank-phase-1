@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useImperativeHandle, useReducer, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type Ref } from 'react';
 import { X } from 'lucide-react';
 import { initial, keyboardKey, keys, press } from '../trainers/calculator';
 
@@ -34,13 +34,18 @@ function CalculatorDigits({ value }: { value: string }) {
   </>;
 }
 
-export function CalculatorPanel({ onClose }: { onClose: () => void }) {
+export function CalculatorPanel({ onClose, ref }: { onClose: () => void; ref?: Ref<{ focus: () => void }> }) {
   const [{ display, memory }, dispatch] = useReducer(press, initial);
   const closeButton = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
   const panel = useRef<HTMLDivElement>(null);
   const drag = useRef<{ target: HTMLElement; id: number; offsetX: number; offsetY: number } | null>(null);
   const typing = useRef(false);
+  useImperativeHandle(ref, () => ({
+    focus() {
+      if (!panel.current?.contains(document.activeElement)) closeButton.current?.focus();
+    },
+  }), []);
 
   const handleKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing) return;
@@ -56,6 +61,10 @@ export function CalculatorPanel({ onClose }: { onClose: () => void }) {
   const startDrag = (event: PointerEvent<HTMLElement>) => {
     if (drag.current || !panel.current || !event.isPrimary || event.button !== 0
       || closeButton.current?.contains(event.target as Node)) return;
+    // Moving the panel must not blur the keypad or cancel a typed expression.
+    // If the question had focus, return keyboard input to the calculator.
+    event.preventDefault();
+    if (!panel.current.contains(document.activeElement)) closeButton.current?.focus({ preventScroll: true });
     const bounds = panel.current.getBoundingClientRect();
     const target = event.currentTarget;
     target.setPointerCapture(event.pointerId);
@@ -105,7 +114,7 @@ export function CalculatorPanel({ onClose }: { onClose: () => void }) {
   }, []);
 
   return <div ref={panel} className="calculator" role="dialog" aria-label="Calculator"
-    onKeyDown={handleKey} onFocus={() => { typing.current = false; }} onClick={() => { typing.current = false; }}>
+    onKeyDown={handleKey} onFocus={() => { typing.current = false; }}>
     <header onPointerDown={startDrag} onPointerMove={move}
       onPointerUp={stopDrag} onPointerCancel={stopDrag} onLostPointerCapture={stopDrag}>
       <svg aria-hidden="true" width="14" height="18" viewBox="0 0 14 18" fill="none" stroke="currentColor" strokeWidth="1.6">
@@ -128,7 +137,7 @@ export function CalculatorPanel({ onClose }: { onClose: () => void }) {
       {keys.map((key) => (
         <button key={key} type="button" aria-label={key}
           className={key === '=' ? 'equals' : /^[\d.]$/.test(key) ? 'number' : undefined}
-          onClick={() => dispatch(key)}>
+          onClick={() => { typing.current = false; dispatch(key); }}>
           {key === 'CLEAR' ? 'ON/C' : key === '×' ? 'x' : key}
         </button>
       ))}

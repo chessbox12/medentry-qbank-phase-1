@@ -3,6 +3,7 @@ import { Award, Check, Crown, Flame, Gem, Ghost, Info, Leaf, Play, Smile, SmileP
 import { clockText, type Result, type TrainerStore } from './progress';
 import type { TrainerId } from './model';
 import { displayLevel, stages } from './levels';
+import { responseTimeMs } from './catalogue';
 import '../styles/trainer-levels.css';
 
 const badges = [Ghost, SmilePlus, Award, Flame, Leaf, Crown, Gem];
@@ -149,7 +150,7 @@ export function Rank({ history }: { history: Result[] }) {
 }
 
 export function ResultsPanel({ history, result, retry }: { history: Result[]; result: Result; retry: () => void }) {
-  const { correct, total, points, elapsedMs, explanation } = result;
+  const { correct, total, points, explanation } = result;
   const scanning = result.id === 'keyword-scanning';
   const keypad = result.id === 'numeric-keypad';
   return <div className="tr-results tr-split">
@@ -158,7 +159,7 @@ export function ResultsPanel({ history, result, retry }: { history: Result[]; re
       <Smile size={22} className="tr-good" />
       <h3>{correct / total >= 0.8 ? 'Well Done' : 'Keep Practising'}</h3>
       <div><Check /><span>{scanning ? 'Net matches' : 'Accuracy'}<br />{correct} / {total} {scanning ? 'after penalties' : keypad ? 'correct keys' : 'correct answers'}</span></div>
-      <div><Check /><span>Speed<br />{(elapsedMs / total / 1000).toFixed(1)} sec/{keypad ? 'key' : scanning ? 'match' : 'question'}</span></div>
+      <div><Check /><span>{result.id === 'speed-reading' ? 'Comprehension speed' : 'Speed'}<br />{(responseTimeMs(result) / total / 1000).toFixed(1)} sec/{keypad ? 'key' : scanning ? 'match' : 'question'}</span></div>
       <div><Star /><span>Total Score<br /><strong className="tr-good">{points} points</strong></span></div>
       <button className="tr-outline" onClick={retry}>TRY AGAIN <Play size={14} /></button>
       <details><summary>How scoring works</summary>

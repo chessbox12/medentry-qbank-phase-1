@@ -181,13 +181,41 @@ export function graphRound(seed: number, level: number) {
   return { chart, caption, category, rows, columns, values, questions };
 }
 
-export function selectedCells(data: Answers, index: number) {
+export function selectedCells(data: Answers, index: number, count = 30) {
   const chosen = data['cells' + index];
-  return chosen ? chosen.split(',').map(Number) : [];
+  // Number('') and Number(' ') are both zero. A broken list must never
+  // create a selection in the top left corner or an invisible extra cell.
+  if (!chosen || chosen.length > count * 3 || !/^(?:0|[1-9]\d?)(?:,(?:0|[1-9]\d?))*$/.test(chosen)) return [];
+  const cells = chosen.split(',').map(Number);
+  return cells.every(cell => cell < count) && new Set(cells).size === cells.length ? cells : [];
 }
 
 export function matchesCells(question: DataQuestion, cells: number[]) {
   return question.cells.length === cells.length && question.cells.every(cell => cells.includes(cell));
+}
+
+// Reconstruct the current step from this exact grid before resuming the
+// clock. Keep previous questions and elapsed time when a selection is damaged.
+export function restoreGraphStep<T extends ScoringProps>(round: T): T {
+  if (round.id !== 'graph-table') return round;
+  const { data } = round;
+  const { questions, values } = graphRound(round.seed, round.level);
+  const index = Number(data.index ?? 0);
+  const question = questions[index];
+  const cells = selectedCells(data, index, values.length);
+  const calculation = question && data.step === '2' && matchesCells(question, cells);
+  const checked = data['checked' + index] === '1';
+  const answer = data['answer' + index];
+  const locked = data.locked === '1';
+  if (question && (!data['cells' + index] || cells.length)
+    && (data.step !== '2' || calculation) && checked === locked
+    && (!locked || (calculation && answer)) && (!answer || (calculation && question.options.includes(answer)))) return round;
+  const current = question ? index : 0;
+  return { ...round, data: {
+    ...data, index: String(current), step: '1', locked: '', stepEnd: '',
+    ['cells' + current]: '', ['checked' + current]: '', ['answer' + current]: '',
+    error: 'This selection could not be restored. Select the relevant data again.',
+  } };
 }
 
 export function correctNumber(answer: number, entry?: string) {

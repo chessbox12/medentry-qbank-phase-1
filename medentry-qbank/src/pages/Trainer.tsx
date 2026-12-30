@@ -3,11 +3,12 @@ import { Link, Navigate, useParams } from 'react-router-dom';
 import { Calculator, ChartNoAxesCombined, ChevronDown, ChevronLeft, Lightbulb, Pause, Play, RotateCcw, Trophy, X } from 'lucide-react';
 import { CalculatorPanel } from '../components/CalculatorPanel';
 import { Shell } from '../components/Shell';
-import { catalogue, scoreRound, startRound, targetMs, timerValue } from '../trainers/catalogue';
+import { catalogue, clockStopped, scoreRound, startRound, targetMs, timerValue } from '../trainers/catalogue';
 import { DecisionExercise } from '../trainers/DecisionExercise';
 import { QuantitativeExercise } from '../trainers/QuantitativeExercise';
 import { VerbalExercise } from '../trainers/VerbalExercise';
 import { readingPace } from '../trainers/verbal';
+import { restoreGraphStep } from '../trainers/quantitative';
 import { displayLevel, stages } from '../trainers/levels';
 import type { Answers, TrainerId } from '../trainers/model';
 import { clockText, finishRound, progressSession, storeKey, trainerFromSlug, type TrainerStore, type Result, type Pace, type Round } from '../trainers/progress';
@@ -25,7 +26,7 @@ function Timer({ round }: { round: Round }) {
   </div>;
 }
 
-function Modal({ children, title, close }: { children: ReactNode; title: string; close: () => void }) {
+function Modal({ children, title, close, id }: { children: ReactNode; title: string; close: () => void; id: TrainerId }) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current!;
@@ -36,11 +37,12 @@ function Modal({ children, title, close }: { children: ReactNode; title: string;
   }, []);
   const performance = title === 'Progress';
   const leaderboard = title === 'Rank';
-  const variant = leaderboard ? ' tr-leaderboard' : performance ? ' tr-performance' : '';
+  const inferenceTips = id === 'inference' && title === 'Tips and Tricks';
+  const variant = leaderboard ? ' tr-leaderboard' : performance ? ' tr-performance' : inferenceTips ? ' tr-inference-tips' : '';
   return <dialog className={'tr-modal' + variant} ref={ref} aria-labelledby="trainer-title" onCancel={e => { e.preventDefault(); close(); }}>
     <header><h2 id="trainer-title">{performance ? 'Performance Graph' : leaderboard ? 'Leaderboard - ANZ' : title}</h2><button aria-label="Close dialog" onClick={close}><X size={20} /></button></header>
     {children}
-    <button className={performance || leaderboard ? 'tr-outline' : 'tr-primary'} onClick={close}>Close</button>
+    <button className={variant ? 'tr-outline' : 'tr-primary'} onClick={close}>Close</button>
   </dialog>;
 }
 
@@ -69,9 +71,13 @@ function Settings({ id, store, save }: { id: TrainerId; store: TrainerStore; sav
 type Panel = 'Tips and Tricks' | 'Progress' | 'Rank' | 'Level and timing' | 'Restart this round?' | 'Progress could not be saved';
 type Phase = 'setup' | 'running' | 'paused' | 'results';
 
+function restoredStore(store: TrainerStore): TrainerStore {
+  return store.draft ? { ...store, draft: restoreGraphStep(store.draft) } : store;
+}
+
 function Session({ id }: { id: TrainerId }) {
   const [session] = useState(() => progressSession(id, true));
-  const [store, setStore] = useState(session.read);
+  const [store, setStore] = useState(() => restoredStore(session.read()));
   const [phase, setPhase] = useState<Phase>(store.draft ? 'paused' : 'setup');
   const [panel, setPanel] = useState<Panel>();
   const [expanded, setExpanded] = useState(false);
@@ -89,12 +95,13 @@ function Session({ id }: { id: TrainerId }) {
   const { draft, history } = store;
   const unsaved = store.unavailable && (!!draft || history.length > 0);
   const [name, , instructions, tip] = catalogue[id];
-  const title = (id === 'graph-table' ? 'Graph / Table' : name) + ' Trainer';
+  const title = name + ' Trainer';
   const round = review && result ? result : draft ? { ...draft, elapsedMs: elapsed } : startRound(id, store, 1234, 0);
   const Exercise = id === 'syllogisms' || id === 'venn-diagram' ? DecisionExercise :
     id === 'inference' || id === 'keyword-scanning' || id === 'speed-reading' ? VerbalExercise : QuantitativeExercise;
 
-  function restore(state: TrainerStore) {
+  function restore(saved: TrainerStore) {
+    const state = restoredStore(saved);
     clock.current = null;
     latest.current = state;
     setStore(state);
@@ -170,7 +177,7 @@ function Session({ id }: { id: TrainerId }) {
 
   function resume() {
     if (!draft) return;
-    if (draft.data.locked !== '1') clock.current = performance.now() - draft.elapsedMs;
+    clock.current = clockStopped(draft) ? null : performance.now() - draft.elapsedMs;
     setPhase('running');
   }
 
@@ -197,13 +204,13 @@ function Session({ id }: { id: TrainerId }) {
       setCalculator(false);
       return;
     }
-    if (id === 'graph-table') {
-      if (data.stepStart !== current.draft.data.stepStart) next.data = { ...data, stepStart: String(elapsedMs) };
-      if (data.locked === '1') {
-        next.data = { ...next.data, stepEnd: String(elapsedMs) };
-        clock.current = null;
-      } else if (clock.current === null) clock.current = performance.now() - elapsedMs;
+    if (id === 'graph-table' && data.stepStart !== current.draft.data.stepStart) {
+      next.data = { ...data, stepStart: String(elapsedMs) };
     }
+    if (clockStopped(next)) {
+      if (id === 'graph-table') next.data = { ...next.data, stepEnd: String(elapsedMs) };
+      clock.current = null;
+    } else if (clock.current === null) clock.current = performance.now() - elapsedMs;
     if (save({ ...current, draft: next })) setElapsed(elapsedMs);
   }
 
@@ -283,7 +290,9 @@ function Session({ id }: { id: TrainerId }) {
           <button className="tr-tips" onClick={() => { if (pause()) setPanel('Tips and Tricks'); }}><Lightbulb size={16} />Tips and Tricks</button>}
       </div>
       <div hidden={!expanded} id="tr-instructions">
-        <p>{instructions}</p>
+        <p>{id === 'inference' && !round.inferenceVersion
+          ? 'Select two sentences that support each conclusion. Select a sentence again to remove it. Complete each pair before moving on.'
+          : instructions}</p>
         <p>{setup ? 'Select Level to adjust difficulty and timing, then press Start.' : 'Use the Skill Trainers link to return to the catalogue.'}</p>
       </div>
       {setup && <TrainerStats id={id} store={store} settings={() => setPanel('Level and timing')} />}
@@ -300,7 +309,7 @@ function Session({ id }: { id: TrainerId }) {
       </div>
       {review && <button className="tr-skip tr-return" onClick={() => { setResult(undefined); setPhase('setup'); page.current?.scrollIntoView(); }}>Back to trainer</button>}
       {calculator && <CalculatorPanel onClose={() => setCalculator(false)} />}
-      {panel && <Modal title={panel} close={close}>
+      {panel && <Modal title={panel} id={id} close={close}>
         {panel === 'Tips and Tricks' && <p>{tip}</p>}
         {panel === 'Progress could not be saved' && <>
           <p>Your latest work is still in this tab. Check browser storage and try again. Leaving now will lose any unsaved changes.</p>

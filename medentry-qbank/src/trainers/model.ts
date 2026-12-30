@@ -8,6 +8,8 @@ export type TrainerId = typeof trainerIds[number];
 export type Answers = Record<string, string>;
 export interface ScoringProps {
   id: TrainerId;
+  // Unversioned Inference drafts and results used one passage for all three questions.
+  inferenceVersion?: 2;
   level: number;
   seed: number;
   data: Answers;

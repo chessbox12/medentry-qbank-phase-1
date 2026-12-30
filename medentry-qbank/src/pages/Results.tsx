@@ -5,9 +5,10 @@ import { api } from "../api";
 import { Shell, sectionNames } from "../components/Shell";
 import { useAppState } from "../context";
 import { canPracticeAgain, continuationPath } from "../practiceContinuation";
+import { submittedQuestions } from "../reviewSnapshot";
 import { hasValidScore, responseOutcome, validResponseMap, validSection } from "../scoreIntegrity";
 import type { Attempt } from "../types";
-import { createReviewPositions } from "./Review";
+import { createReviewPositions, historyForReview } from "./Review";
 
 // Both browser Back and the Review breadcrumb return to the selected view.
 // Keep it only for this visit, separate from the saved review position.
@@ -183,7 +184,7 @@ export function Results() {
   // Review indexes the submitted snapshot across all sections. A category,
   // passage or section can contain nonconsecutive positions in that array.
   const responses = validResponseMap(attempt.responses) ? attempt.responses : null;
-  const outcomes = (attempt.review ?? []).map((question, index) => {
+  const outcomes = submittedQuestions(attempt).map((question, index) => {
     // Missing keys in a readable map are unanswered. A missing or damaged
     // map cannot establish which questions were answered.
     const result = responses ? responseOutcome(question, Object.hasOwn(responses, question.id) ? responses[question.id] : undefined)
@@ -231,7 +232,7 @@ export function Results() {
         if (link) rememberOrigin({ attemptId: attempt.id, link });
       }}>
         {error && <p className="error-text" role="alert">{error}</p>}
-        <div className="breadcrumb"><Link to="/ucat/qbank/history">History</Link> / {attempt.label}</div>
+        <div className="breadcrumb"><Link to={historyForReview(attempt.activityType)}>History</Link> / {attempt.label}</div>
         <h1>{attempt.label}</h1>
         <div className="results-layout">
           <aside className="attempt-summary">

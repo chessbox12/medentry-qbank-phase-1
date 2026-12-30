@@ -15,6 +15,45 @@ async function chooseDifferentQuestionType(page: Page) {
   await menu.getByRole('button', { name: 'GO' }).click();
 }
 
+for (const [activityType, definitionId, tab, path] of [
+  ['practice', null, 'Practice', '/ucat/qbank/history'],
+  ['subtest', 'phase1-vr-mock', 'Subtest Mocks', '/ucat/qbank/history/subtest'],
+  ['full', 'phase1-full-rehearsal', 'Full Mocks', '/ucat/qbank/history/full-exam'],
+] as const) {
+  test(`Results and question Review return to the submitted ${activityType} in History`, async ({ page, request }) => {
+    const base = 'http://127.0.0.1:4173/api/attempts';
+    const data = definitionId ? { activityType, definitionId } : { activityType, section: 'VR', questionCount: 4, mode: 'untimed' };
+    const created = await request.post(base, { data });
+    expect(created.ok()).toBeTruthy();
+    const { id } = await created.json();
+    if (activityType === 'full') {
+      for (let section = 0; section < 3; section++) {
+        expect((await request.post(`${base}/${id}/section/submit`)).ok()).toBeTruthy();
+        expect((await request.post(`${base}/${id}/section/begin`)).ok()).toBeTruthy();
+      }
+    }
+    const submitted = await request.post(`${base}/${id}/submit`);
+    expect(submitted.ok()).toBeTruthy();
+    const { label } = await submitted.json();
+    const history = page.locator('.breadcrumb').getByRole('link', { name: 'History', exact: true });
+    const checkHistory = async () => {
+      await expect(history).toHaveAttribute('href', path);
+      await history.press('Enter');
+      await expect(page).toHaveURL(path);
+      await expect(page.getByRole('tab', { name: tab, exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('.history-row', { hasText: label }).getByRole('button', { name: 'REVIEW' })).toBeVisible();
+    };
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`/results/${id}`);
+    await checkHistory();
+    await page.goBack();
+    await expect(page).toHaveURL(`/results/${id}`);
+    await page.locator('.timing-chart a').first().click();
+    await expect(page).toHaveURL(`/review/${id}/1`);
+    await checkHistory();
+  });
+}
+
 test('Keep Practicing repositions, retains the radio choice and opens local setup without starting an attempt', async ({ page, request }) => {
   const id = await submittedPractice(request);
   let starts = 0;
@@ -417,6 +456,50 @@ test('Results never coerce a malformed or missing subtest into a valid section',
     await expect(page.locator('.timing-chart a')).toHaveCount(4);
     await expect(page.locator('.timing-chart a').last()).toHaveAttribute('href', `/review/${attempt.id}/4`);
   }
+});
+
+test('Results and direct Review refuse shifted positions before creating links or marking questions reviewed', async ({ page, request }) => {
+  const attempt = await submittedQrPractice(request);
+  let review = attempt.review!;
+  let writes = 0;
+  await page.route(`**/api/attempts/${attempt.id}`, route => {
+    if (route.request().method() === 'PATCH') writes++;
+    return route.fulfill({ json: { ...attempt, review } });
+  });
+  for (review of [attempt.review!.slice(1), attempt.review!.slice().reverse(), [attempt.review![1], ...attempt.review!.slice(1)]]) {
+    await page.goto(`/results/${attempt.id}`);
+    await expect(page.getByText('Question outcomes are unavailable for this attempt.')).toBeVisible();
+    await expect(page.locator('.timing-chart a, [data-review-link]')).toHaveCount(0);
+    await page.goto(`/review/${attempt.id}/1`);
+    await expect(page.getByText('Answer review is unavailable for this attempt.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Back to results' })).toHaveAttribute('href', `/results/${attempt.id}`);
+  }
+  expect(writes).toBe(0);
+});
+
+test('Review skips unreadable flags and filters only exact saved IDs even after annotation writes', async ({ page, request }) => {
+  const attempt = await submittedQrPractice(request);
+  const ids = attempt.questionIds.QR;
+  let flags: unknown;
+  await page.route(`**/api/attempts/${attempt.id}`, route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { ...attempt, flags } }) : route.continue());
+  const filters = page.getByRole('button', { name: /^Filters/ });
+  const flagged = page.getByRole('option', { name: /Flagged/ });
+  for (flags of [null, undefined, {}, ids[0]]) {
+    await page.goto(`/review/${attempt.id}/1`);
+    await filters.click();
+    await expect(flagged).toBeDisabled();
+    await expect(page.locator('.review-pagination > div button')).toHaveCount(ids.length);
+  }
+  flags = [ids[3], null, ids[1], ids[3], 'not-in-this-attempt'];
+  await page.goto(`/review/${attempt.id}/1`);
+  await filters.click();
+  await expect(flagged).toContainText('2');
+  await flagged.click();
+  await expect(page).toHaveURL(`/review/${attempt.id}/2`);
+  await page.keyboard.press('Alt+n');
+  await expect(page).toHaveURL(`/review/${attempt.id}/4`);
+  await expect(page.locator('.review-pagination > div button')).toHaveText(['2', '4']);
 });
 
 test('A null saved response stays unavailable while valid and omitted answers retain their own Review states', async ({ page, request }) => {
@@ -1296,6 +1379,56 @@ test('Results reserves scrollbar space only during overflow and adapts to text s
   await expect(mark).toHaveCSS('margin-bottom', '0px');
 });
 
+test('Review filter keys skip unavailable choices and release shortcuts after Tab or an outside click', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`/review/${id}/1`);
+  const filters = page.getByRole('button', { name: /^Filters/ });
+  const incorrect = page.getByRole('option', { name: /Incorrect/ });
+  const unreviewed = page.getByRole('option', { name: /Not yet reviewed/ });
+  await filters.press('ArrowDown');
+  await expect(incorrect).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(unreviewed).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(incorrect).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(unreviewed).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(filters).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: 'Bookmark question' })).toBeFocused();
+  await page.keyboard.press('Alt+n');
+  await expect(page).toHaveURL(`/review/${id}/2`);
+  await filters.press('ArrowUp');
+  await expect(unreviewed).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(incorrect).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(filters).toBeFocused();
+  await expect(filters).toHaveText('Filters (1)');
+  await filters.click();
+  await page.locator('.review-heading h1').click();
+  await expect(filters).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.review-pagination > div button')).toHaveText(['2']);
+});
+
+test('Review drawer keyboard navigation leaves Escape available for each layer', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/review/${id}/1`);
+  const launcher = page.getByRole('button', { name: 'Open review filters' });
+  await launcher.press('Enter');
+  const filters = page.getByRole('button', { name: /^Filters/ });
+  await filters.press('ArrowUp');
+  await expect(page.getByRole('option', { name: /Incorrect/ })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(filters).toBeFocused();
+  await expect(filters).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Escape');
+  await expect(launcher).toBeFocused();
+  await expect(page).toHaveURL(`/review/${id}/1`);
+});
+
 test('Review shortcuts navigate within the filtered rail and reopen neither the current page nor the calculator', async ({ page, request }) => {
   const id = await longReview(page, request);
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -1316,6 +1449,17 @@ test('Review shortcuts navigate within the filtered rail and reopen neither the 
   await page.keyboard.press('Alt+c');
   await expect(calculator).toHaveCount(1);
   await expect(calculator.locator('.calculator-display')).toHaveText('7');
+  await page.getByRole('button', { name: 'Open calculator' }).click();
+  await page.keyboard.press('-');
+  await page.keyboard.press('2');
+  await page.keyboard.press('Alt+c');
+  await page.keyboard.press('Enter');
+  await expect(calculator.locator('.calculator-display')).toHaveText('5');
+  await filters.press('Alt+c');
+  await page.keyboard.press('+');
+  await page.keyboard.press('1');
+  await page.keyboard.press('Enter');
+  await expect(calculator.locator('.calculator-display')).toHaveText('6');
   await calculator.getByRole('button', { name: 'Close calculator' }).click();
   await filters.click();
   await page.getByRole('option', { name: /Flagged/ }).click();

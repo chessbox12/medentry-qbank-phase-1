@@ -54,7 +54,7 @@ for (const { width, height, touch } of [
       return review;
     }
 
-    test('Inference enforces two selections, handles deselection and grades all three prompts', async ({ page }) => {
+    test('Inference switches passages, replaces single choices and limits paired evidence', async ({ page }) => {
       const board = await start(page, 'inference');
       const sentences = board.locator('.tr-inference .tr-verbal-piece');
       // The centre of a wrapped inline element's bounding box can land on a
@@ -64,7 +64,7 @@ for (const { width, height, touch } of [
         const selected = await sentence.getAttribute('aria-pressed');
         await sentence.scrollIntoViewIfNeeded();
         const point = await sentence.evaluate(element => {
-          const pane = element.parentElement!.getBoundingClientRect();
+          const pane = element.closest('.tr-left')!.getBoundingClientRect();
           const line = Array.from(element.getClientRects())
             .filter(rect => rect.top >= Math.max(0, pane.top) && rect.bottom <= Math.min(innerHeight, pane.bottom))
             .sort((a, b) => b.width - a.width)[0];
@@ -76,27 +76,34 @@ for (const { width, height, touch } of [
         await expect(sentence).toHaveAttribute('aria-pressed', selected === 'true' ? 'false' : 'true');
       }
       const prompts = new Set<string>();
+      const passages = new Set<string>();
       for (let index = 0; index < 3; index++) {
         await expect(board.locator('.tr-right .tr-verbal-muted')).toHaveText(`Question ${index + 1}/3`);
         prompts.add(await board.locator('.tr-verbal-prompt').innerText());
         const advance = board.getByRole('button', { name: index === 2 ? /^finish$/i : /^next$/i });
-        await expect(advance).toBeDisabled();
+        passages.add(await sentences.first().innerText());
+        await expect(advance).toBeEnabled();
+        await expect(board.locator('.tr-verbal-piece[aria-pressed="true"]')).toHaveCount(0);
         // The opening sentence introduces the topic. It never proves an inference.
         if (touch) await selectText(0);
         else await sentences.first().press('Space');
-        await expect(advance).toBeDisabled();
+        await expect(sentences.first()).toHaveAttribute('aria-pressed', 'true');
         await selectText(1);
-        await expect(sentences.nth(2)).toHaveAttribute('aria-disabled', 'true');
-        await expect(advance).toBeEnabled();
         if (index === 0) {
+          await expect(sentences.first()).toHaveAttribute('aria-pressed', 'false');
+          await expect(board.locator('.tr-verbal-piece[aria-pressed="true"]')).toHaveCount(1);
+          await selectText(0);
+        } else {
+          await expect(sentences.nth(2)).toHaveAttribute('aria-disabled', 'true');
           await selectText(1);
-          await expect(advance).toBeDisabled();
+          await expect(sentences.nth(2)).toHaveAttribute('aria-disabled', 'false');
           await selectText(2);
           await expect(board.locator('.tr-verbal-piece[aria-pressed="true"]')).toHaveCount(2);
         }
         await activate(advance);
       }
       expect(prompts.size).toBe(3);
+      expect(passages.size).toBe(3);
       const review = await results(page, 0, 3);
       await expect(review.locator('.tr-verbal-explanation')).toContainText('Incorrect');
       await activate(review.getByRole('button', { name: /^next$/i }));
@@ -289,6 +296,7 @@ for (const { width, height, touch } of [
     });
 
     test('Numeric keypad recovers from a wrong key and scores physical and on-screen input', async ({ page }) => {
+      await page.clock.install();
       const board = await start(page, 'numeric-keypad');
       const task = board.getByRole('group', { name: 'Numeric keypad' });
       const keys = board.locator('.tr-ti108');
@@ -307,6 +315,14 @@ for (const { width, height, touch } of [
       await expect(keys.locator('.calculator-display')).toHaveText('0');
       for (const key of target) await type(key);
       await expect(task.getByRole('status')).toHaveText('Sequence complete');
+      const timer = board.getByRole('timer');
+      const frozen = await timer.getAttribute('aria-label');
+      await page.clock.fastForward(30_000);
+      await expect(timer).toHaveAttribute('aria-label', frozen!);
+      await page.reload();
+      await activate(page.getByRole('button', { name: 'RESUME', exact: true }));
+      await page.clock.fastForward(30_000);
+      await expect(timer).toHaveAttribute('aria-label', frozen!);
       const accuracy = Math.round(100 * target.length / (target.length + 1));
       await expect(task).toContainText(`${accuracy}%`);
       await expect(keys.locator('button:enabled')).toHaveCount(0);
