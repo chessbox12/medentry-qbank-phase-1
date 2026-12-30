@@ -42,4 +42,43 @@ test('Pages keeps the completed four-section paper after retrying missed DM item
   await choice.getByRole('button', { name: 'REVIEW' }).click();
   await expect(page).toHaveURL(resultUrl);
   await expect(breakdown).toBeVisible();
+
+  await page.goto('/medentry-qbank-phase-1/ucat/qbank/history/full-exam');
+  const saved = page.locator('.history-row');
+  await expect(saved).toHaveCount(1);
+  await saved.getByRole('button', { name: 'RETRY', exact: true }).click();
+  await retry.getByRole('button', { name: /Quantitative Reasoning/ }).click();
+  await expect(page).toHaveURL(/\/attempt\//);
+  await page.goBack();
+  await expect(saved).toHaveCount(1);
+  await saved.getByRole('button', { name: 'REVIEW', exact: true }).click();
+  await expect(page).toHaveURL(resultUrl);
+  await expect(breakdown).toBeVisible();
+});
+
+test('Subtest history keeps the selected section through resize and links to the correct paper list', async ({ page }) => {
+  const base = '/medentry-qbank-phase-1/ucat/qbank';
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(base + '/history/subtest');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const title = (name: string) => page.getByRole('heading', { name, exact: true });
+  await expect(title('Verbal Reasoning')).toBeVisible();
+  await button('Decision Making').click();
+  await expect(title('Decision Making')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'here', exact: true })).toHaveAttribute('href', base + '/subtest-mocks/2');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const trigger = button('Choose mock section');
+  await trigger.click();
+  const menu = page.getByRole('dialog', { name: 'Mock sections' });
+  await expect(menu.getByRole('button', { name: 'Decision Making' })).toHaveAttribute('aria-pressed', 'true');
+  await menu.getByRole('button', { name: 'Situational Judgement' }).click();
+  await expect(menu).toBeHidden();
+  await expect(title('Situational Judgement')).toBeVisible();
+  await page.reload();
+  await expect(title('Situational Judgement')).toBeVisible();
+  const link = page.getByRole('link', { name: 'here', exact: true });
+  await expect(link).toHaveAttribute('href', base + '/subtest-mocks/4');
+  await link.click();
+  await expect(page).toHaveURL(base + '/subtest-mocks/4');
+  await expect(page.locator('.mock-main h2')).toHaveText('Situational Judgement');
 });

@@ -9,7 +9,8 @@ import {
   ShellHomeIcon, ShellInterviewsIcon, ShellLearnIcon, ShellLiveTeachingIcon,
   ShellQBankIcon, ShellSkillTrainersIcon, ShellUniversityIcon,
 } from '../components/ShellIcons';
-import { responseOutcome, validResponseMap } from '../scoreIntegrity';
+import { responseOutcome, validResponseMap, validSection } from '../scoreIntegrity';
+import { historySearch } from '../../server/history';
 import { submittedFlags, submittedQuestions } from '../reviewSnapshot';
 import { readDurations, displayDuration, overPace } from '../questionTiming';
 import { reviewReasons } from '../errorReasons';
@@ -43,9 +44,14 @@ const reviewAssetFile = /^[a-z0-9-]+\.(?:png|jpe?g|gif|webp)$/i;
 
 const reviewPositionKey = (id: string) => `qbank:review-position:${id}`;
 
-export function historyForReview(activity: Attempt['activityType']) {
-  if (activity === 'subtest') return '/ucat/qbank/history/subtest';
-  if (activity === 'full') return '/ucat/qbank/history/full-exam';
+export function historyForReview({ activityType, section }: Pick<Attempt, 'activityType' | 'section'>) {
+  if (activityType === 'subtest') {
+    // History opens on VR by default. Its SJT filter and the catalogue
+    // use different numbers, so route through the shared History mapping.
+    const search = validSection(section) && section !== 'VR' ? '?' + historySearch(section, '', 'all') : '';
+    return '/ucat/qbank/history/subtest' + search;
+  }
+  if (activityType === 'full') return '/ucat/qbank/history/full-exam';
   return '/ucat/qbank/history';
 }
 
@@ -593,7 +599,7 @@ export function Review() {
         if (event.key === 'Escape' && filterOpen) { event.preventDefault(); closeFilter(); }
       }}>
         <div>
-          <div className="breadcrumb"><Link to={historyForReview(attempt.activityType)}>History</Link> / <Link aria-label="Back to results" to={`/results/${attempt.id}`}>{attempt.activityType === 'practice' ? 'Practice Review' : 'Mock Review'}</Link> / <span>{reviewTitle}</span></div>
+          <div className="breadcrumb"><Link to={historyForReview(attempt)}>History</Link> / <Link aria-label="Back to results" to={`/results/${attempt.id}`}>{attempt.activityType === 'practice' ? 'Practice Review' : 'Mock Review'}</Link> / <span>{reviewTitle}</span></div>
           <Link className="review-mobile-back" aria-label="Back to results" to={`/results/${attempt.id}`}><ChevronLeft size={14} />{reviewTitle}</Link>
           <h1>{reviewTitle}</h1>
         </div>

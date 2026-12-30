@@ -2303,7 +2303,17 @@ test('isolated Full Mock handoffs survive reload and catalogue round trips witho
     await page.goto('/ucat/qbank/history/full-exam');
     const completed = page.locator('.history-row', { hasText: 'Full Diagnostic Mock — Phase 1 Rehearsal' });
     await expect(completed.getByRole('button', { name: 'REVIEW' })).toBeVisible();
-    await expect(completed.getByRole('button', { name: 'RETRY' })).toHaveCount(0);
+    const historyRetry = completed.getByRole('button', { name: 'RETRY' });
+    const writes: string[] = [];
+    page.on('request', request => { if (request.method() === 'POST') writes.push(request.url()); });
+    await historyRetry.click();
+    const savedSections = page.getByRole('dialog', { name: 'Retry missed questions' });
+    await expect(savedSections).toBeVisible();
+    await savedSections.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(savedSections).toBeHidden();
+    await expect(historyRetry).toBeFocused();
+    expect(writes).toEqual([]);
+    expect((await (await request.get(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).json()).score).toEqual(submitted.score);
   } finally {
     await page.unroute(`**/api/attempts/${attempt.id}/section/submit`, countSectionSubmit).catch(() => undefined);
     await page.unroute(`**/api/attempts/${attempt.id}/section/begin`, countSectionBegin).catch(() => undefined);

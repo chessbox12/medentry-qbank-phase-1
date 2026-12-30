@@ -993,7 +993,9 @@ test('a delayed History retry cannot replace a newer activity tab selection', as
     await page.waitForTimeout(150);
     await expect(page).toHaveURL(/\/ucat\/qbank\/history\/full-exam$/);
     await expect(fullMocks).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('heading', { name: 'No matching attempts' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Full Mocks', exact: true })).toBeVisible();
+    await expect(page.locator('.history-mock-empty')).toContainText('You have not attempted any full mocks as yet.');
+    await expect(page.locator('.history-row')).toHaveCount(0);
   } finally {
     releaseRetry();
     await page.unroute(`**/api/attempts/${submittedPractice.id}/retry`, delayRetry).catch(() => undefined);
@@ -1001,6 +1003,44 @@ test('a delayed History retry cannot replace a newer activity tab selection', as
     await request.delete(`${apiRoot}/attempts/${submittedPractice.id}`);
   }
 });
+
+for (const destination of ['same tab', 'question tools']) {
+  test(`a late DM retry cannot displace a newer selection in History — ${destination}`, async ({ page, request }) => {
+    const dm = await submitAttempt(request, { activityType: 'subtest', definitionId: 'phase1-dm-mock' });
+    const path = '/ucat/qbank/history/subtest';
+    await page.goto(path + '?subtest=2');
+    const retryUrl = `**/api/attempts/${dm.id}/retry`;
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    await page.route(retryUrl, async route => {
+      await hold;
+      await route.continue();
+    });
+    try {
+      const pending = page.waitForRequest(retryUrl);
+      await page.locator('.history-row').getByRole('button', { name: 'RETRY' }).click();
+      await pending;
+      if (destination === 'same tab') {
+        await page.getByRole('tab', { name: 'Subtest Mocks' }).click();
+        await expect(page.locator('.history-mock-list h3')).toHaveText('Verbal Reasoning');
+      } else {
+        await page.getByRole('button', { name: 'Filters and questions' }).click();
+        await expect(page.getByRole('group', { name: 'History view' })).toBeVisible();
+      }
+      const created = page.waitForResponse(retryUrl);
+      const refreshed = page.waitForResponse('**/api/bootstrap');
+      release();
+      expect((await created).ok()).toBe(true);
+      await refreshed;
+      await expect(page).toHaveURL(destination === 'same tab' ? path : path + '?subtest=2');
+      if (destination === 'same tab') await expect(page.locator('.history-mock-list h3')).toHaveText('Verbal Reasoning');
+      else await expect(page.getByRole('group', { name: 'History view' })).toBeVisible();
+    } finally {
+      release();
+      await page.unroute(retryUrl);
+    }
+  });
+}
 
 test('a History restart cannot hijack or flash loading over a newer Practice route', async ({ page, request }) => {
   const stalePractice = await startAttempt(request, { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' });
@@ -1273,14 +1313,16 @@ test('completed rehearsals stay immutable and reopen through filtered History', 
   await expect(page).toHaveURL(/\/attempt\//);
   const historyRetryId = page.url().split('/').at(-1) ?? '';
   const historyRetry = await (await request.get(`${apiRoot}/attempts/${historyRetryId}`)).json();
-  expect(historyRetry.activityType).toBe('subtest');
-  expect(historyRetry.definitionId).toBe('phase1-vr-mock');
+  expect(historyRetry).toMatchObject({ activityType: 'practice', mode: 'untimed', section: 'VR' });
+  expect(historyRetry.questionIds.VR).toEqual(submittedSubtest.questionIds.VR);
   expect(historyRetry.id).not.toBe(submittedSubtest.id);
+  expect(await (await request.get(`${apiRoot}/attempts/${submittedSubtest.id}`)).json()).toEqual(immutableBeforeRetry);
 
   await page.goto('/ucat/qbank/history');
   await page.getByRole('tab', { name: 'Subtest Mocks' }).click();
   await expect(page).toHaveURL('/ucat/qbank/history/subtest');
 
+  await page.getByRole('button', { name: 'Filters and questions' }).click();
   await selectAttemptState(page, 'Complete');
   await expect(page).toHaveURL('/ucat/qbank/history/subtest?attemptState=complete');
   await page.reload();
@@ -1312,7 +1354,12 @@ test('completed rehearsals stay immutable and reopen through filtered History', 
   await page.getByRole('tab', { name: 'Full Mocks' }).click();
   await expect(page.getByText(submittedFull.label, { exact: true })).toBeVisible();
   const fullHistoryRow = page.locator('.history-row', { hasText: submittedFull.label });
-  await expect(fullHistoryRow.getByRole('button', { name: 'RETRY' })).toHaveCount(0);
+  await fullHistoryRow.getByRole('button', { name: 'RETRY' }).click();
+  const picker = page.getByRole('dialog', { name: 'Retry missed questions' });
+  await expect(picker.getByRole('button', { name: /Verbal Reasoning/ })).toBeVisible();
+  await picker.getByRole('button', { name: 'Back' }).click();
+  await expect(picker).toHaveCount(0);
+  await page.getByRole('button', { name: 'Filters and questions' }).click();
   await page.getByLabel('Subtest').selectOption('QR');
   await expect(fullHistoryRow).toBeVisible();
   await page.getByRole('button', { name: 'QUESTIONS' }).click();
@@ -1326,6 +1373,7 @@ test('completed rehearsals stay immutable and reopen through filtered History', 
 
   await page.goto('/ucat/qbank/history');
   await page.getByRole('tab', { name: 'Full Mocks' }).click();
+  await page.getByRole('button', { name: 'Filters and questions' }).click();
   await page.getByLabel('From date').fill('2099-01-01');
   await expect(page.getByRole('heading', { name: 'No matching attempts' })).toBeVisible();
   await page.getByRole('button', { name: 'CLEAR' }).click();
@@ -1554,6 +1602,83 @@ test('Mocks and History reject invalid scores and malformed or mutable legacy co
     await page.unroute('**/api/bootstrap', rewriteBootstrap).catch(() => undefined);
     await page.unroute(`**/api/attempts/${submittedPractice.id}`, rewriteAttempt).catch(() => undefined);
   }
+});
+
+test('Mock History separates section cards and mobile selection from Practice filters', async ({ page, request }) => {
+  const saved = await submitAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/history/subtest');
+  const rail = page.getByRole('navigation', { name: 'Mock sections' });
+  const vr = rail.getByRole('button', { name: 'Verbal Reasoning', exact: true });
+  await expect(vr).toHaveAttribute('aria-pressed', 'true');
+  await expect(vr).toContainText('1/1');
+  await expectBox(vr, { x: 288, y: 225, width: 245, height: 72 });
+  const heading = page.locator('.history-mock-list h3');
+  const row = page.locator('.history-row');
+  await expectBox(heading, { x: 558, y: 225, width: 666, height: 28 });
+  await expectBox(row, { x: 558, y: 277, width: 666 });
+  await expect(row).toContainText('1st attempt');
+  await expect(row.locator('h4')).toHaveText(saved.label);
+  await expect(page.getByRole('button', { name: 'QUESTIONS', exact: true })).toHaveCount(0);
+  await rail.getByRole('button', { name: 'Decision Making' }).click();
+  await expect(heading).toHaveText('Decision Making');
+  await expect(row).toHaveCount(0);
+  const here = page.getByRole('link', { name: 'here', exact: true });
+  await expect(here).toHaveAttribute('href', '/ucat/qbank/subtest-mocks/2');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const trigger = page.getByRole('button', { name: 'Choose mock section' });
+  const drawer = page.getByRole('dialog', { name: 'Mock sections' });
+  await expect(trigger).toBeVisible();
+  await expectBox(trigger, { x: 0, y: 780, width: 48, height: 48 });
+  await trigger.click();
+  await expect(drawer.getByRole('button', { name: 'Decision Making' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await drawer.getByRole('button', { name: 'Situational Judgement' }).click();
+  await expect(trigger).toBeFocused();
+  await expect(page).toHaveURL('/ucat/qbank/history/subtest?subtest=5');
+  await expect(heading).toHaveText('Situational Judgement');
+  await expect(here).toHaveAttribute('href', '/ucat/qbank/subtest-mocks/4');
+  await page.reload();
+  await expect(heading).toHaveText('Situational Judgement');
+  await trigger.click();
+  await page.mouse.click(350, 240);
+  await expect(drawer).not.toBeVisible();
+  await trigger.click();
+  await drawer.getByRole('button', { name: 'Verbal Reasoning' }).click();
+  await expect(heading).toHaveText('Verbal Reasoning');
+  await expectBox(heading, { x: 40, y: 209, width: 310, height: 28 });
+  await expectBox(row, { x: 40, y: 261, width: 310 });
+  await expectNoHorizontalOverflow(page);
+  await trigger.click();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(drawer).not.toBeVisible();
+  await expect(vr).toBeFocused();
+  await row.getByRole('button', { name: 'REVIEW' }).click();
+  await expect(page).toHaveURL('/results/' + saved.id);
+});
+
+test('Full Mock History presents full-width cards, correct saved rows and local question tools', async ({ page, request }) => {
+  const paper = { activityType: 'full', definitionId: 'phase1-full-rehearsal' };
+  const first = await submitAttempt(request, paper);
+  const second = await submitAttempt(request, paper);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/history/full-exam');
+  const rows = page.locator('.history-row');
+  await expect(rows).toHaveCount(2);
+  await expectBox(page.locator('.history-mock-list h3'), { x: 312, y: 225, width: 912, height: 28 });
+  await expectBox(rows.first(), { x: 312, y: 277, width: 912 });
+  await expect(page.getByRole('button', { name: 'Choose mock section' })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectBox(rows.first(), { x: 40, y: 261, width: 310 });
+  await expectNoHorizontalOverflow(page);
+  await page.getByRole('button', { name: 'Filters and questions' }).click();
+  await page.getByRole('button', { name: 'QUESTIONS', exact: true }).click();
+  await expect(page.locator('.question-history-row')).toHaveCount(first.review.length + second.review.length);
+  await page.getByRole('button', { name: 'Back to mock list' }).click();
+  await rows.filter({ hasText: '1st attempt' }).getByRole('button', { name: 'REVIEW' }).click();
+  await expect(page).toHaveURL('/results/' + first.id);
 });
 
 test('History activity tabs use the official routes and survive Back, reload and direct loads', async ({ page }) => {

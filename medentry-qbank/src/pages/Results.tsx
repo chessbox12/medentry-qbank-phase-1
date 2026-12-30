@@ -259,7 +259,7 @@ export function Results() {
         if (link) rememberOrigin(key, { attemptId: attempt.id, link, grouped: view === 'unit' });
       }}>
         {error && <p className="error-text" role="alert">{error}</p>}
-        <div className="breadcrumb"><Link to={historyForReview(attempt.activityType)}>History</Link> / {attempt.label}</div>
+        <div className="breadcrumb"><Link to={historyForReview(attempt)}>History</Link> / {attempt.label}</div>
         <h1>{attempt.label}</h1>
         <div className="results-layout">
           <aside className="attempt-summary">

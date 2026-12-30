@@ -43,7 +43,7 @@ function canonical(value: unknown): string {
 const unresolvedReviewKeys = [
   'last_review_error', 'last_explanation_issue', 'explanation_candidates', 'check_answer_match', 'option_order_changed',
 ] as const;
-const sourceDecisionKeys = ['complete', 'validated', 'mediaReviewed', 'answer_status', 'explanation_status',
+const sourceDecisionKeys = ['complete', 'validated', 'mediaReviewed', 'answer_status', 'explanation_status', 'explanation_source',
   'review_answer', 'explanation_review', ...unresolvedReviewKeys] as const;
 
 function contentProjection(record: SourceRecord) {
@@ -85,8 +85,8 @@ export function sourceRef(record: SourceRecord, section: ImportSection, index: n
 // accept an unbroken option block that agrees with both review snapshots.
 // This establishes structural eligibility only. A separate, digest-bound
 // review is still required for every question in the passage.
-function normalizeVrCapture(question: SourceRecord, passageSize: number): SourceRecord {
-  if (passageSize !== 4 || question.section !== 'VR' || question.format !== undefined
+function normalizeVrCapture(question: SourceRecord): SourceRecord {
+  if (question.section !== 'VR' || question.format !== undefined
     || question.choices !== undefined || question.prompt_or_combined_text !== undefined
     || question.explanation_read !== undefined || question.check !== undefined
     || !text(question.id) || !text(question.explanation) || question.explanation_status !== 'captured'
@@ -128,6 +128,32 @@ function normalizeVrCapture(question: SourceRecord, passageSize: number): Source
   };
 }
 
+// A flattened export contains both the reviewed OCR block and its parsed
+// fields. Replay that same parser after a JSON round trip, when the two
+// copies can change independently. Ordinary normalized rows have no block.
+function agreesWithVrCapture(row: SourceRecord): boolean {
+  const read = row.explanation_read;
+  if (!object(read) || !Object.hasOwn(read, 'capture')) {
+    // A reviewed OCR export must have both the saved block and the review
+    // fields that bind it to the normalized choices. Removing the block must
+    // not silently turn the remaining snapshot into a plain normalized row.
+    return !Object.hasOwn(row, 'question_and_options')
+      && !(object(read) && ['label', 'answer', 'explanation'].some(key => Object.hasOwn(read, key)));
+  }
+  if (Object.hasOwn(row, 'question_and_options') && row.question_and_options !== read.capture) return false;
+  const parsed = normalizeVrCapture({
+    id: row.id, section: row.section, question_and_options: read.capture,
+    correct_answer: read.label, correct_answer_text: row.correct_answer_text,
+    explanation: row.explanation, explanation_status: row.explanation_status,
+    review_answer: read.answer, explanation_review: read.explanation,
+  });
+  return parsed.choices !== undefined && parsed.format === row.format
+    && parsed.prompt_or_combined_text === row.prompt_or_combined_text
+    && parsed.correct_answer === row.correct_answer && canonical(parsed.choices) === canonical(row.choices)
+    && canonical(read.answer) === canonical(row.review_answer)
+    && canonical(read.explanation) === canonical(row.explanation_review);
+}
+
 // Only question-level media can be mapped to per-asset approvals. Empty
 // containers carry no content, but a malformed or nonempty one must not vanish.
 const mediaKeys = ['images', 'visuals', 'tables'] as const;
@@ -152,7 +178,7 @@ function flattenSource(root: unknown): SourceRecord[] {
       const review = Object.fromEntries(decisions.map(key => [key, passage[key]]));
       return questions.map((value) => {
         // A malformed member must invalidate its group, not silently disappear.
-        const question = object(value) ? normalizeVrCapture(value, questions.length) : {};
+        const question = object(value) ? (questions.length === 4 ? normalizeVrCapture(value) : value) : {};
         // Two partial source passages must never combine into one complete group.
         const conflict = (Object.hasOwn(question, 'stimulus') && text(question.stimulus) !== passageText)
           || (Object.hasOwn(question, 'group_id') && (!text(question.group_id)
@@ -326,6 +352,13 @@ export function assertOutputWithin(base: string, target: string, trustedRoot = b
   return resolvedTarget;
 }
 
+// Older captures omit this field. When supplied, only the two sources the
+// review screen can display and verify may be used for scored practice.
+export function unsupportedExplanationSource(record: SourceRecord): boolean {
+  return Object.hasOwn(record, 'explanation_source')
+    && record.explanation_source !== 'official' && record.explanation_source !== 'review';
+}
+
 // Source flags can disqualify a record. Positive flags never replace the separate
 // digest-bound validation manifest required by importSource.
 function sourceReviewIssues(record: SourceRecord, choice?: [string, string], scope: 'question' | 'passage' | 'component' = 'question'): string[] {
@@ -344,8 +377,11 @@ function sourceReviewIssues(record: SourceRecord, choice?: [string, string], sco
   for (const evidence of [record, answer, explanation, read]) {
     if (!object(evidence)) continue;
     const shared = evidence === record && scope === 'passage';
-    if ((scope !== 'question' || evidence !== record) && hasNestedMedia(evidence)) {
-      reasons.push(shared ? 'unmapped-passage-media' : 'unmapped-nested-media');
+    // The private viewer can hide the whole explanation of a pending row.
+    // A nested decision would disappear during conversion, so check it here.
+    if (scope !== 'question' || evidence !== record) {
+      if (hasNestedMedia(evidence)) reasons.push(shared ? 'unmapped-passage-media' : 'unmapped-nested-media');
+      if (unsupportedExplanationSource(evidence)) reasons.push('unsupported-explanation-source');
     }
     if (Object.hasOwn(evidence, 'complete') && evidence.complete !== true) reasons.push(shared ? 'passage-not-complete' : 'source-not-complete');
     if (Object.hasOwn(evidence, 'validated') && evidence.validated !== true) reasons.push(shared ? 'passage-not-validated' : 'source-not-validated');
@@ -365,12 +401,15 @@ function sourceReviewIssues(record: SourceRecord, choice?: [string, string], sco
     const [label, value] = choice;
     const matchesText = (candidate: unknown) => text(record.format) === 'true_false_cant_tell'
       ? canonicalTfctAnswer(candidate) === canonicalTfctAnswer(value) : text(candidate) === value;
-    if ((Object.hasOwn(record, 'correct_answer_text') && !matchesText(record.correct_answer_text))
-      || (object(answer) && Object.hasOwn(answer, 'option_text') && !matchesText(answer.option_text))) reasons.push('conflicting-answer-text');
-    const hasConflictingLabel = (review: unknown, keys: string[]) => object(review)
-      && keys.some((key) => Object.hasOwn(review, key) && text(review[key]).toUpperCase() !== label);
-    if (hasConflictingLabel(answer, ['matched_original_label', 'review_label'])
-      || hasConflictingLabel(explanation, ['original_label', 'review_label'])) reasons.push('conflicting-answer-label');
+    if (Object.hasOwn(record, 'correct_answer_text') && !matchesText(record.correct_answer_text)) reasons.push('conflicting-answer-text');
+    for (const snapshot of [answer, explanation, read]) {
+      if (!object(snapshot)) continue;
+      if (['option_text', 'correct_answer_text'].some(key => Object.hasOwn(snapshot, key) && !matchesText(snapshot[key]))) {
+        reasons.push('conflicting-answer-text');
+      }
+      if (['matched_original_label', 'original_label', 'review_label'].some(key =>
+        Object.hasOwn(snapshot, key) && text(snapshot[key]).toUpperCase() !== label)) reasons.push('conflicting-answer-label');
+    }
   }
   return reasons;
 }
@@ -403,6 +442,7 @@ export function auditRecord(record: SourceRecord, section: ImportSection, index:
     if (!text(record.stimulus)) reasons.push('missing-vr-stimulus');
     if (record.__partialVrPassage) reasons.push('invalid-vr-passage-size');
     if (record.__conflictingVrPassage) reasons.push('inconsistent-passage-group');
+    if (!agreesWithVrCapture(record)) reasons.push('conflicting-vr-capture');
     if (hasQuestionTable(record)) reasons.push('unsupported-vr-table');
   }
   if (!prompt) reasons.push('missing-prompt');

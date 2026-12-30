@@ -26,9 +26,12 @@ async function chooseDifferentQuestionType(page: Page) {
 for (const [activityType, definitionId, tab, path] of [
   ['practice', null, 'Practice', '/ucat/qbank/history'],
   ['subtest', 'phase1-vr-mock', 'Subtest Mocks', '/ucat/qbank/history/subtest'],
+  ['subtest', 'phase1-dm-mock', 'Subtest Mocks', '/ucat/qbank/history/subtest?subtest=2'],
+  ['subtest', 'phase1-qr-mock', 'Subtest Mocks', '/ucat/qbank/history/subtest?subtest=3'],
+  ['subtest', 'phase1-sjt-mock', 'Subtest Mocks', '/ucat/qbank/history/subtest?subtest=5'],
   ['full', 'phase1-full-rehearsal', 'Full Mocks', '/ucat/qbank/history/full-exam'],
 ] as const) {
-  test(`Results and question Review return to the submitted ${activityType} in History`, async ({ page, request }) => {
+  test(`Results and question Review return to the submitted ${definitionId ?? activityType} in History`, async ({ page, request }) => {
     const base = 'http://127.0.0.1:4173/api/attempts';
     const data = definitionId ? { activityType, definitionId } : { activityType, section: 'VR', questionCount: 4, mode: 'untimed' };
     const created = await request.post(base, { data });

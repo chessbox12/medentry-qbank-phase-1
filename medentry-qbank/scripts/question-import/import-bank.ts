@@ -4,7 +4,7 @@ import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ImportBundle, ImportedAsset, ImportedAssetRole, ImportedQuestion, ImportSection, SourceRecord, ValidationEntry, ValidationManifest } from './contract.js';
 import { parseImportJson } from './contract.js';
-import { assertOutputWithin, auditSource, choiceEntries, hasExplanationVisual, hasQuestionVisual, questionTable, recordsFromRoot, resolveSourceAsset, singleChoiceMatches, sourceImages, supportedAssetType } from './validate.js';
+import { assertOutputWithin, auditSource, choiceEntries, hasExplanationVisual, hasQuestionVisual, questionTable, recordsFromRoot, resolveSourceAsset, singleChoiceMatches, sourceImages, supportedAssetType, unsupportedExplanationSource } from './validate.js';
 
 function object(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -198,6 +198,7 @@ export function importSource(root: unknown, section: ImportSection, manifest: Va
     if (!validation || !reviewObject(validation, ['validated', 'sourceDigest', 'reviewedAt', 'mediaReviewed', 'assetReviews', 'note'])
       || validation.validated !== true) return { reasons: ['not-explicitly-validated'] };
     if (validation.sourceDigest !== audit.sourceDigest) return { reasons: ['validation-digest-mismatch'] };
+    if (unsupportedExplanationSource(record)) return { reasons: ['unsupported-explanation-source'] };
     if (audit.hasQuestionMedia && validation.mediaReviewed !== true) return { reasons: ['question-media-not-validated'] };
     if ((validation.note !== undefined && typeof validation.note !== 'string')
       || (validation.reviewedAt !== undefined && typeof validation.reviewedAt !== 'string')

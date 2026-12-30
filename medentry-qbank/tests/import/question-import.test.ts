@@ -201,6 +201,40 @@ describe('private question import boundary', () => {
     expect(changed.summary.exclusionReasons).toEqual({ 'validation-digest-mismatch': 1, 'incomplete-vr-passage': 3 });
   });
 
+  it.each([true, false])('rechecks a flattened VR capture against its original options and review (TFCT %s)', tfct => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-flat-vr-'));
+    const output = join(directory, 'synthetic', 'private');
+    const rows: SourceRecord[] = JSON.parse(JSON.stringify(recordsFromRoot(syntheticVrCapture(tfct))));
+    const approve = (input: SourceRecord[]) => {
+      const audits = auditSource(input, 'VR');
+      const manifest = candidateManifest(audits, 'VR');
+      for (const row of audits) manifest.entries[row.sourceRef] = { validated: true, sourceDigest: row.sourceDigest };
+      return manifest;
+    };
+    const run = (input: SourceRecord[], approval: ValidationManifest) =>
+      importSource(input, 'VR', approval, directory, join(output, 'assets', 'vr'), output);
+    const original = approve(rows);
+    expect(run(rows, original).questions).toHaveLength(4);
+    const read = rows[0].explanation_read as SourceRecord;
+    const noCapture = { ...read };
+    delete noCapture.capture;
+    for (const patch of [
+      { explanation_read: noCapture },
+      { explanation_read: { ...noCapture, label: 'A' } },
+      { explanation_read: noCapture, question_and_options: 'Unrelated synthetic text\nA. Only one option' },
+      { question_and_options: String(rows[0].question_and_options).split('\n').slice(0, -1).join('\n') },
+      { prompt_or_combined_text: 'Unrelated synthetic prompt' },
+      { choices: { ...(rows[0].choices as SourceRecord), A: 'Changed option' } },
+      { explanation_read: { ...read, label: 'A' } },
+      { explanation_read: { ...read, answer: { ...(read.answer as SourceRecord), validated: false } } },
+      { explanation_read: { ...read, explanation: null } },
+    ]) {
+      const changed = [{ ...rows[0], ...patch }, ...rows.slice(1)];
+      expect(candidateManifest(auditSource(changed, 'VR'), 'VR').entries).toEqual({});
+      for (const approval of [original, approve(changed)]) expect(run(changed, approval).questions).toHaveLength(0);
+    }
+  });
+
   it('rejects mixed, split, duplicated and inconsistent VR passages even with fresh approvals', () => {
     const dir = mkdtempSync(join(tmpdir(), 'medentry-vr-groups-'));
     const output = join(dir, 'synthetic', 'private');
@@ -390,6 +424,9 @@ describe('private question import boundary', () => {
     for (const audit of audits) manifest.entries[audit.sourceRef] = { validated: true, sourceDigest: audit.sourceDigest };
     const reimport = (input: unknown) => importSource(input, 'VR', manifest, directory, assets, output);
     expect(reimport([...records].reverse()).questions).toHaveLength(4);
+    const conflict = [{ ...records[0], question_and_options: 'Unrelated synthetic text\nA. Only one option' }, ...records.slice(1)];
+    expect(reimport(conflict).questions).toHaveLength(0);
+    expect(candidateManifest(auditSource(conflict, 'VR'), 'VR').entries).toEqual({});
     const truncated = structuredClone(root);
     truncated.passages[0].questions.pop();
     for (const input of [truncated, [records[0]], { row: records[0] }]) {
@@ -444,6 +481,8 @@ describe('private question import boundary', () => {
       [{ option_order_changed: true }, 'outstanding-source-checks'],
       [{ correct_answer_text: 'Alpha' }, 'conflicting-answer-text'],
       [{ review_answer: { status: 'verified', option_text: 'Alpha' } }, 'conflicting-answer-text'],
+      [{ explanation_review: { status: 'captured', answer_status: 'verified', option_text: 'Alpha' } }, 'conflicting-answer-text'],
+      [{ explanation_read: { status: 'captured', review_label: 'A' } }, 'conflicting-answer-label'],
       [{ review_answer: { status: 'verified', review_label: '' } }, 'conflicting-answer-label'],
       [{ explanation_review: { status: 'captured', answer_status: 'verified', original_label: 'A' } }, 'conflicting-answer-label'],
       [{ explanation_review: { status: 'captured', answer_status: 'verified', option_order_changed: true } }, 'outstanding-source-checks'],
@@ -459,6 +498,47 @@ describe('private question import boundary', () => {
       expect(bundle.summary.exclusionReasons[reason]).toBe(1);
       expect(existsSync(assets)).toBe(false);
     }
+  });
+
+  it.each(['DM', 'QR'] as const)('binds %s explanation provenance and keeps unsupported explanations out of scored practice', section => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-origin-'));
+    const output = join(directory, 'synthetic', 'private');
+    const assets = join(output, 'assets', section.toLowerCase());
+    writeFileSync(join(directory, 'capture.png'), 'Synthetic bytes');
+    const base = { ...cleanRecord(), section };
+    const approve = (record: SourceRecord) => {
+      const [audit] = auditSource([record], section, directory);
+      const manifest = approvedManifest(audit, 'question');
+      manifest.section = section;
+      return manifest;
+    };
+    const run = (record: SourceRecord, manifest: ValidationManifest) =>
+      importSource([record], section, manifest, directory, assets, output).summary;
+    const official = { ...base, explanation_source: 'official' };
+    const review = { ...base, explanation_source: 'review' };
+    const approval = approve(official);
+    for (const next of [base, review]) {
+      expect(run(next, approval).exclusionReasons).toEqual({ 'validation-digest-mismatch': 1 });
+    }
+    for (const explanation_source of ['generated', 'pending', '', null, ['review']]) {
+      const changed = { ...base, explanation_source };
+      expect(run(changed, approval).exclusionReasons).toEqual({ 'validation-digest-mismatch': 1 });
+      expect(run(changed, approve(changed)).exclusionReasons).toEqual({ 'unsupported-explanation-source': 1 });
+    }
+    expect(existsSync(assets)).toBe(false);
+    for (const row of [official, review, base]) expect(run(row, approve(row)).imported).toBe(1);
+  });
+
+  it('excludes nested unsupported explanation sources before flattening the evidence', () => {
+    const root = syntheticVrRoot();
+    Object.assign(root.passages[0], { explanation_source: 'generated' });
+    const rows = auditSource(root, 'VR');
+    expect(rows.every(row => row.reasons.includes('unsupported-explanation-source'))).toBe(true);
+    const record = { ...cleanRecord(), images: [], format: 'five_yes_no', choices: {}, correct_answer: null,
+      explanation_source: 'review', statements: Array.from({ length: 5 }, (_, i) => ({
+        statement: 'Synthetic ' + i, answer: 'Yes', explanation: 'Test', explanation_source: i ? 'review' : 'generated',
+      })) };
+    expect(auditSource([record], 'DM')[0].reasons).toContain('unsupported-explanation-source');
   });
 
   it('binds positive QR evidence to the digest without treating it as a validation manifest', () => {
