@@ -1,7 +1,58 @@
 import { expect, test } from '@playwright/test';
 import { trainerIds } from '../../src/trainers/model.js';
+import { emptyStore, finishRound, storeKey } from '../../src/trainers/progress.js';
+import { scoreRound, startRound } from '../../src/trainers/catalogue.js';
+import { equations } from '../../src/trainers/quantitative.js';
 
 const root = '/medentry-qbank-phase-1/ucat/skill-trainers';
+
+test('Graph points identify and open the saved round across ranges and narrow screens', async ({ page }) => {
+  const store = { ...emptyStore(), automatic: false };
+  const now = Date.UTC(2026, 11, 2, 12);
+  for (let i = 0; i < 22; i++) {
+    const round = startRound('arithmetic', store, 37 + i, now + i);
+    round.elapsedMs = 5000;
+    equations(round.seed, round.level).forEach(({ answer }, j) => {
+      if (j < i % 11) round.data['answer' + j] = String(answer);
+    });
+    // Deliberately use identical completion dates. Review must use the round identity.
+    store.history = finishRound(store, round, scoreRound(round), now + 6000).history;
+  }
+  await page.goto(root);
+  await page.evaluate(([key, state]) => localStorage.setItem(key, state),
+    [storeKey('arithmetic'), JSON.stringify(store)]);
+  await page.goto(root + '/arithmetic-trainer');
+  const progress = page.getByRole('button', { name: 'Progress', exact: true });
+  await progress.click();
+  const dialog = page.getByRole('dialog', { name: 'Performance Graph' });
+  const marks = dialog.getByRole('group', { name: 'Review scores' }).getByRole('button');
+  await expect(marks).toHaveCount(10);
+  await marks.last().hover();
+  const tip = dialog.getByRole('tooltip');
+  await expect(tip).toContainText('Correct responses: 10/10');
+  await expect(tip).toContainText('250 points');
+  await marks.last().press('ArrowLeft');
+  await expect(tip).toContainText('Correct responses: 9/10');
+  await page.keyboard.press('Escape');
+  await expect(tip).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('combobox').selectOption('20');
+  await expect(marks).toHaveCount(20);
+  await page.setViewportSize({ width: 320, height: 720 });
+  await marks.first().focus();
+  await expect(tip).toContainText('Correct responses: 2/10');
+  await expect.poll(() => dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page.keyboard.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.tr-results')).toContainText('2 / 10 correct answers');
+  const results = page.locator('.tr-results').getByRole('group', { name: 'Review scores' });
+  await expect(results.getByRole('button')).toHaveCount(3);
+  await results.getByRole('button').first().click();
+  await expect(page.locator('.tr-results')).toContainText('0 / 10 correct answers');
+  await page.reload();
+  await progress.click();
+  await expect(dialog.getByRole('region', { name: 'Saved attempts' }).getByRole('button')).toHaveCount(22);
+});
 
 for (const id of trainerIds) {
   test('Published trainer starts and resumes after a direct reload: ' + id, async ({ page }) => {

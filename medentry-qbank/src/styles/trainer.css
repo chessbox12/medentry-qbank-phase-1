@@ -100,7 +100,23 @@
 .tr-results .tr-right > div > svg { background: white; padding: 12px; width: 40px; height: 40px; border-radius: 6px; }
 .tr-results .tr-right > h3, .tr-results .tr-right > svg { align-self: center; margin: 0; }
 .tr-evolution h3, .tr-rank h3 { text-align: center; margin: 0 0 20px; }
-.tr-evolution svg { display: block; margin: 0 auto 26px; width: 100%; max-width: 490px; }
+.tr-plot { position: relative; margin: 0 auto 26px; width: 100%; max-width: 490px; }
+.tr-evolution svg { display: block; width: 100%; }
+.tr-plot-controls { position: absolute; inset: 0; }
+.tr-plot-controls button {
+  position: absolute; transform: translate(-50%, -50%); height: 32px; padding: 0;
+  cursor: pointer; border: none; background: transparent; border-radius: 6px;
+}
+.tr-plot-controls button:focus-visible { outline: 2px solid #155986; outline-offset: 1px; }
+.tr-plot-detail {
+  position: absolute; z-index: 2; width: min(276px, 100%); margin-block: 10px;
+  display: flex; flex-direction: column; padding: 12px; border-radius: 6px;
+  pointer-events: none; background: rgb(0 0 0 / 94%); color: white;
+  font-size: 16px; line-height: 24px; text-align: left; overflow-wrap: anywhere;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 22%);
+}
+.tr-plot-detail time { font-size: 14px; line-height: 21px; color: #bdbdbd; }
+.tr-plot-detail strong { font-weight: 600; color: #8ac34a; }
 .tr-rank { text-align: center; }
 .tr-rank div { display: inline-flex; gap: 10px; color: #649630; margin-bottom: 16px; }
 .tr-rank p { font-size: 14px; margin: 4px; }
@@ -262,7 +278,8 @@
   display: block; width: min(182px, 100%); height: 46px; margin-left: auto; padding: 0 12px;
   border: 1px solid #999; border-radius: 6px; color: #202020; background: #fff; cursor: pointer;
 }
-.tr-performance .tr-evolution svg { max-width: none; height: 393px; margin: 0; }
+.tr-performance .tr-plot { max-width: none; margin: 0; }
+.tr-performance .tr-evolution svg { height: 393px; }
 .tr-performance .tr-history { max-height: min(40dvh, 320px); overflow: auto; }
 .tr-performance .tr-history button:focus-visible { outline-offset: -3px; }
 .tr-performance > .tr-outline { margin-top: 24px; }

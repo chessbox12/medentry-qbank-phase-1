@@ -313,11 +313,12 @@ function Session({ id }: { id: TrainerId }) {
         <p>{setup ? 'Select Level to adjust difficulty and timing, then press Start.' : 'Use the Skill Trainers link to return to the catalogue.'}</p>
       </div>
       {setup && <TrainerStats id={id} store={store} settings={() => setPanel('Level and timing')} />}
-      {review && result && <ResultsPanel history={history.slice(history.indexOf(result))} result={result} retry={begin} />}
+      {review && result && <ResultsPanel key={result.started + '-' + result.seed}
+        history={history.slice(history.indexOf(result))} result={result} retry={begin} open={setResult} />}
       <div className={review ? 'tr-review' : 'tr-board' + (setup || paused ? ' tr-preview' : '')}>
         {(setup || paused) && <button className="tr-primary tr-start" onClick={paused ? resume : begin}>{paused ? 'RESUME' : 'START'}<Play size={14} /></button>}
         <div inert={setup || paused} className="tr-exercise">
-          {(!setup || id !== 'inference') && <Exercise key={phase + '-' + round.seed}
+          {(!setup || id !== 'inference') && <Exercise key={phase + '-' + round.seed + '-' + round.started}
             {...round} preview={setup || paused} review={review}
             update={data => update(data)} finish={data => update(data, true)}
             timer={running ? <Timer round={round} /> : null}

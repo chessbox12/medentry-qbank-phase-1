@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Award, Check, Crown, Flame, Gem, Ghost, Info, Leaf, Play, Smile, SmilePlus, Star, Trophy } from 'lucide-react';
 import { clockText, type Result, type TrainerStore } from './progress';
 import type { TrainerId } from './model';
@@ -45,8 +45,15 @@ export function TrainerStats({ id, store, settings }: StatsProps & { settings?: 
   </div>;
 }
 
-function Evolution({ history, windowSize }: { history: Result[]; windowSize?: number }) {
+const completedDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+function Evolution({ history, windowSize, open }: { history: Result[]; windowSize?: number; open: (result: Result) => void }) {
   const points = history.slice(0, windowSize ?? 20).reverse();
+  const tooltip = useId();
+  const [active, setActive] = useState<Result>();
+  const index = active ? points.indexOf(active) : -1;
+  const [cursor, setCursor] = useState<Result>();
+  const selected = cursor && points.includes(cursor) ? cursor : points[points.length - 1];
   const graph = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(634);
   useLayoutEffect(() => {
@@ -66,10 +73,15 @@ function Evolution({ history, windowSize }: { history: Result[]; windowSize?: nu
   const x = (index: number) => points.length === 1 ? (left + right) / 2
     : left + 6 + index * (right - left - 12) / (points.length - 1);
   const y = (value: number) => bottom - value * (bottom - top) / 250;
+  const height = full ? 393 : 290;
+  const leftPercent = (i: number) => 100 * x(i) / w;
+  const topPercent = (p: Result) => 100 * y(p.points) / height;
+  const hitWidth = points.length < 2 ? 32 : Math.min(32, (right - left - 12) / (points.length - 1));
   const objective = 160;
   return <div className="tr-evolution">
     {!full && <h3>Score Evolution Graph</h3>}
-    <svg ref={graph} viewBox={`0 0 ${w} ${full ? 393 : 290}`} role="img"
+    <div className="tr-plot">
+    <svg ref={graph} viewBox={`0 0 ${w} ${height}`} role="img"
       aria-label={points.length ? 'Points in chronological order, ' + points.map(p => p.points).join(', ') : 'No completed attempts'}>
       <path d={`M${left} ${top}V${bottom}H${right}`} fill="none" stroke="#ddd" />
       {[0, 50, 100, 150, 200, 250].map(n => <text key={n} textAnchor="end" x={left - 9} y={y(n) + 5}>{n}</text>)}
@@ -77,10 +89,44 @@ function Evolution({ history, windowSize }: { history: Result[]; windowSize?: nu
       <path d={`M${left} ${y(objective)}H${right}`} strokeDasharray="6 4" stroke="#555" />
       <text x={left + 10} y={y(objective) - 14}>Objective</text>
       {points.length > 1 && <polyline points={points.map((p, i) => x(i) + ',' + y(p.points)).join(' ')} stroke="#ed766b" strokeWidth="2" fill="none" />}
-      {points.map((p, i) => <circle key={i} cx={x(i)} cy={y(p.points)} r={full && w < 360 && points.length > 10 ? 3 : 5} fill="#ed766b">
+      {points.map((p, i) => <circle key={i} cx={x(i)} cy={y(p.points)} r={p === active ? 7 : full && w < 360 && points.length > 10 ? 3 : 5} fill="#ed766b">
         <title>{p.points + ' points'}</title>
       </circle>)}
     </svg>
+    {points.length > 0 && <div role="group" aria-label="Review scores" className="tr-plot-controls"
+      onPointerLeave={() => setActive(undefined)}>
+      {points.map((p, i) => <button key={p.started + '-' + p.seed} type="button"
+        aria-label={'Review attempt ' + (history.length - points.length + i + 1) + ', ' + completedDate.format(p.completed) + ', ' + p.points + ' points'}
+        aria-describedby={p === active ? tooltip : undefined}
+        style={{ left: leftPercent(i) + '%', top: topPercent(p) + '%', width: 100 * hitWidth / w + '%' }}
+        tabIndex={p === selected ? 0 : -1}
+        onPointerEnter={() => setActive(p)}
+        onPointerLeave={() => setActive(undefined)}
+        onFocus={() => { setCursor(p); setActive(p); }}
+        onBlur={() => setActive(undefined)}
+        onKeyDown={e => {
+          if (e.key === 'Escape' && active) {
+            e.preventDefault(); e.stopPropagation(); setActive(undefined);
+            return;
+          }
+          const next = { ArrowLeft: Math.max(i - 1, 0), ArrowRight: Math.min(i + 1, points.length - 1),
+            Home: 0, End: points.length - 1 }[e.key];
+          if (typeof next !== 'number') return;
+          e.preventDefault();
+          e.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
+        }}
+        onClick={() => { setActive(undefined); open(p); }} />)}
+    </div>}
+    {active && index >= 0 && <div className="tr-plot-detail" role="tooltip" id={tooltip} style={{
+      left: 'clamp(0px, ' + leftPercent(index) + '% - 138px, max(0px, 100% - 276px))',
+      ...(topPercent(active) > 50 ? { bottom: (100 - topPercent(active)) + '%' } : { top: topPercent(active) + '%' }),
+    }}>
+      <time dateTime={new Date(active.completed).toISOString()}>{completedDate.format(active.completed)}</time>
+      <span>{active.id === 'keyword-scanning' ? 'Net matches' : active.id === 'numeric-keypad' ? 'Correct keys' : 'Correct responses'}: {active.correct}/{active.total}</span>
+      <strong>{active.points} points</strong>
+      <span>{clockText(active.elapsedMs)} · Level {displayLevel(active.level)}</span>
+    </div>}
+    </div>
   </div>;
 }
 
@@ -93,7 +139,7 @@ export function Performance({ id, store, title, open }: StatsProps & { title: st
       <option value="10">Last 10 attempts</option>
       <option value="20">Last 20 attempts</option>
     </select>
-    <Evolution history={store.history} windowSize={windowSize} />
+    <Evolution key={windowSize} history={store.history} windowSize={windowSize} open={open} />
     {store.history.length ? <section className="tr-history" aria-label="Saved attempts">
       <h3>Review attempts</h3>
       {store.history.map(r => <button key={r.started + '-' + r.seed} onClick={() => open(r)}>
@@ -149,12 +195,12 @@ export function Rank({ history }: { history: Result[] }) {
   </div>;
 }
 
-export function ResultsPanel({ history, result, retry }: { history: Result[]; result: Result; retry: () => void }) {
+export function ResultsPanel({ history, result, retry, open }: { history: Result[]; result: Result; retry: () => void; open: (result: Result) => void }) {
   const { correct, total, points, explanation } = result;
   const scanning = result.id === 'keyword-scanning';
   const keypad = result.id === 'numeric-keypad';
   return <div className="tr-results tr-split">
-    <div className="tr-left"><Evolution history={history} /><Rank history={history} /></div>
+    <div className="tr-left"><Evolution history={history} open={open} /><Rank history={history} /></div>
     <div className="tr-right">
       <Smile size={22} className="tr-good" />
       <h3>{correct / total >= 0.8 ? 'Well Done' : 'Keep Practising'}</h3>

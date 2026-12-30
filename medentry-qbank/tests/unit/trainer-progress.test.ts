@@ -308,7 +308,10 @@ describe('Trainer results and persistence', () => {
     expect(markup).toContain('Points in chronological order, 50, 75, 100, 125, 150, 175, 200, 225, 0, 25');
     expect(markup).toContain('<title>225 points</title>');
     expect(markup.match(/<circle /g)).toHaveLength(10);
-    expect(markup.match(/<button/g)).toHaveLength(22);
+    expect(markup.match(/aria-label="Review attempt /g)).toHaveLength(10);
+    expect(markup.match(/<button/g)).toHaveLength(22 + 10);
+    expect(markup).toContain('aria-label="Review attempt 13,');
+    expect(markup).toContain('aria-label="Review attempt 22,');
     expect(markup).toContain('<b>220</b>Total Questions');
     expect(markup).toContain('<b>00:33</b>Total Practice Time');
     expect(store.history[0].started).toBe(started + 21);
