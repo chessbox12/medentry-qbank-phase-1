@@ -1,0 +1,135 @@
+.analytics-errors-page .error-log-heading,
+.analytics-errors-page .error-log-section-heading {
+  flex-wrap: wrap;
+}
+
+.analytics-errors-page .error-log-filters {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.analytics-errors-page .error-log-heading h1 { font-size: 24px; line-height: 32px; }
+.analytics-errors-page .error-log-section h2 { font-size: 16px; line-height: 24px; }
+@media (min-width: 1140px) {
+  .page-card.analytics-errors-page { padding-top: 32px; }
+  .analytics-errors-page .error-log-filters select { width: 224px; height: 46px; }
+  .analytics-errors-page .error-log-filters label:last-child select { width: 340px; }
+}
+
+.analytics-errors-page :is(.error-log-section-heading, .error-log-filters) label {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.analytics-errors-page :is(.error-log-section-heading, .error-log-filters) select {
+  max-width: 100%;
+  min-width: min(210px, 100%);
+  text-overflow: ellipsis;
+}
+
+.analytics-errors-page .error-log-notice svg { flex-shrink: 0; }
+.analytics-errors-page .error-statistics-table tbody th {
+  white-space: normal;
+  max-width: 360px;
+  overflow-wrap: anywhere;
+}
+.analytics-errors-page .error-statistics-table td:not(:last-child) { font-size: 14px; }
+.analytics-errors-page .error-statistics-table td:not(:last-child) button {
+  min-width: 32px;
+  padding: 4px;
+  text-decoration: underline;
+  color: var(--red-dark);
+}
+.analytics-errors-page :is(.error-statistics-table button, .error-add-reason):enabled {
+  cursor: pointer;
+}
+.analytics-errors-page .error-statistics-table button:enabled:hover { text-decoration: underline; }
+
+.error-log-bars,
+.error-log-questions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid #dedede;
+  border-radius: 5px;
+  overflow: auto;
+  max-height: min(60vh, 460px);
+}
+
+.error-log-questions a,
+.error-log-bars > * {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(115px, 1fr) minmax(80px, 2fr) auto;
+  gap: 16px;
+  padding: 14px 16px;
+  line-height: 20px;
+  text-align: left;
+  background: white;
+  color: #202020;
+  width: 100%;
+  border: 0;
+  overflow-wrap: anywhere;
+}
+
+.error-log-questions li + li,
+.error-log-bars > * + * { border-top: 1px solid #eee; }
+.error-log-questions a {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  text-decoration: none;
+}
+.error-log-questions a span { color: #606875; }
+.error-log-bars > button { cursor: pointer; }
+.error-log-questions a:is(:hover, :focus-visible),
+.error-log-bars > button:is(:hover, :focus-visible) {
+  background: #fff4f2;
+  outline-offset: -3px;
+}
+.error-log-questions a:is(:hover, :focus-visible) strong { text-decoration: underline; }
+.error-log-track {
+  background: #eee;
+  border-radius: 3px;
+  height: 12px;
+}
+.error-log-track i {
+  display: block;
+  height: 100%;
+  background: var(--red);
+  border-radius: inherit;
+}
+
+.error-detail-dialog.modal {
+  border: 0;
+  margin: auto;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.error-detail-dialog::backdrop { background: rgb(32 32 32 / 40%); }
+.error-detail-dialog header {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+}
+.error-detail-dialog header button { flex-shrink: 0; }
+.error-detail-dialog form input {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid #aaa;
+  border-radius: 4px;
+}
+.error-detail-dialog [role="alert"] { color: var(--red-dark); }
+.error-detail-dialog .modal-actions { flex-wrap: wrap; }
+
+@media (max-width: 860px) {
+  .error-log-bars > * {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .error-log-track { grid-area: 2 / 1 / 3 / -1; }
+}

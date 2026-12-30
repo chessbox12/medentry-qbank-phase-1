@@ -444,6 +444,12 @@ function bootstrap(): Bootstrap {
 
 export const demoApi = {
   bootstrap: async () => bootstrap(),
+  // Use a single immutable-by-convention snapshot while building a local
+  // report. Looking up every attempt separately would reparse all of storage
+  // for each result. The normal attempt endpoint still owns active timers.
+  submittedReviews: () => new Map(readAttempts().attempts
+    .filter(attempt => attempt.status === 'submitted')
+    .map(attempt => [attempt.id, attempt])),
   attempt: async (id: string) => {
     const { attempt } = withExpiry(id, true);
     if (attempt.activityType === 'practice' && attempt.mode === 'timed' && attempt.status === 'active') {

@@ -916,12 +916,20 @@ test('Interviews destination catalogue reflows without refresh at required width
   }
 });
 
-test('Analytics Performance preserves observed controls while keeping personal data unavailable', async ({ page }) => {
+async function emptyAnalytics(page: Page) {
+  await page.route('**/api/bootstrap', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), attempts: [], unreadableAttempts: 0 } });
+  });
+}
+
+test('Analytics Performance keeps filters accessible with no completed attempts', async ({ page }) => {
+  await emptyAnalytics(page);
   await page.goto('/ucat/analytics/performance');
   await expect(page.getByRole('heading', { name: 'Performance', exact: true })).toBeVisible();
   await expect(page.locator('.analytics-page')).toHaveAttribute('data-reference-status', 'functional-partial');
   await expect(page.getByRole('button', { name: 'EXPORT RESULTS' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'ASK MAI' })).toBeDisabled();
+  await expect(page.getByRole('link', { name: 'ASK MAI', exact: true })).toHaveAttribute('href', 'https://masterucat.medentry.edu.au/ucat/chatbot');
   for (const heading of ['Performance Over Time', 'Mock Performance', 'Performance by Question Type', 'Timing by Question Type']) {
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
   }
@@ -934,17 +942,17 @@ test('Analytics Performance preserves observed controls while keeping personal d
   await page.keyboard.press('ArrowRight');
   await expect(verbalReasoningTab).toBeFocused();
   await expect(verbalReasoningTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tabpanel', { name: 'VR', exact: true })).toContainText('VR performance history for the last year is not loaded');
+  await expect(page.getByRole('tabpanel', { name: 'VR', exact: true })).toContainText('No VR results for the last year');
   await page.keyboard.press('End');
   await expect(page.getByRole('tab', { name: 'SJ', exact: true })).toBeFocused();
   await page.keyboard.press('Home');
   await expect(overallTab).toBeFocused();
   await page.getByRole('button', { name: '30 D' }).click();
   await expect(page.getByRole('button', { name: '30 D' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('tabpanel', { name: 'Overall', exact: true })).toContainText('Overall performance history for the last 30 days is not loaded');
+  await expect(page.getByRole('tabpanel', { name: 'Overall', exact: true })).toContainText('No Overall results for the last 30 days');
   await expect(page.getByRole('tabpanel', { name: 'Overall', exact: true })).toHaveAttribute('aria-live', 'polite');
   await verbalReasoningTab.click();
-  await expect(page.getByRole('tabpanel', { name: 'VR', exact: true })).toContainText('VR performance history for the last 30 days is not loaded');
+  await expect(page.getByRole('tabpanel', { name: 'VR', exact: true })).toContainText('No VR results for the last 30 days');
   const fullMocksTab = page.getByRole('tab', { name: 'Full Mocks', exact: true });
   await fullMocksTab.focus();
   await page.keyboard.press('ArrowRight');
@@ -952,27 +960,33 @@ test('Analytics Performance preserves observed controls while keeping personal d
   await expect(page.getByRole('tab', { name: 'Verbal Reasoning', exact: true })).toBeFocused();
   await decisionMakingTab.click();
   await expect(decisionMakingTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tabpanel', { name: 'Decision Making', exact: true })).toContainText('Analytics data is unavailable');
+  await expect(page.getByRole('tabpanel', { name: 'Decision Making', exact: true })).toContainText('No completed results for Decision Making');
   await expect(page.locator('.analytics-summary-grid > div:not(.analytics-range) strong')).toHaveText([
-    'Unavailable locally',
-    'Unavailable locally',
-    'Unavailable locally',
+    '0', '0', '—',
   ]);
+  await page.getByRole('combobox', { name: 'Mock score' }).selectOption('marks');
+  await page.getByRole('combobox', { name: 'Performance by Question Type range' }).selectOption('90');
+  await page.locator('.performance-types').first().locator('summary').first().click();
+  await expect(page.locator('.performance-types').first().locator('details[open]')).toContainText('No completed questions');
 });
 
 test('Analytics Performance reflows without refresh at required widths', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/ucat/analytics/performance');
   for (const viewport of [
-    { width: 1440, height: 900, columns: 4 },
-    { width: 1024, height: 768, columns: 2 },
-    { width: 768, height: 700, columns: 2 },
-    { width: 390, height: 844, columns: 1 },
+    { width: 1440, height: 900 },
+    { width: 1024, height: 768 },
+    { width: 768, height: 700 },
+    { width: 390, height: 844 },
+    { width: 320, height: 720 },
   ]) {
     await page.setViewportSize(viewport);
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(viewport.width);
     await expect(page.getByRole('heading', { name: 'Performance', exact: true })).toBeVisible();
-    await expect.poll(() => page.locator('.analytics-type-grid').first().evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(viewport.columns);
+    const list = page.locator('.performance-types').first();
+    await expect(list.locator('summary')).toHaveCount(4);
+    expect(await list.locator('summary').evaluateAll(rows => rows.every(row =>
+      row.getBoundingClientRect().left === rows[0].getBoundingClientRect().left && row.scrollWidth <= row.clientWidth + 1))).toBe(true);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
   }
@@ -997,7 +1011,8 @@ test('Analytics navigation switches Performance and Errors without a document re
   expect(await page.evaluate(() => performance.getEntriesByType('navigation').length)).toBe(1);
 });
 
-test('Analytics Errors preserves the observed catalogue while keeping account data unavailable', async ({ page }) => {
+test('Analytics Errors uses section-specific reasons and persists custom reasons with no submitted questions', async ({ page }) => {
+  await emptyAnalytics(page);
   await page.goto('/ucat/analytics/error-log');
   await expect(page.getByRole('heading', { name: 'Errors', exact: true })).toBeVisible();
   await expect(page.locator('.analytics-errors-page')).toHaveAttribute('data-reference-status', 'functional-partial');
@@ -1016,19 +1031,29 @@ test('Analytics Errors preserves the observed catalogue while keeping account da
     'Used prior knowledge',
     'Not specified',
   ]);
-  await expect(page.locator('.error-statistics-table tbody td:nth-child(2)')).toHaveText(Array(8).fill('Unavailable locally'));
-  await expect(page.getByRole('button', { name: 'Add Custom Reason' })).toBeDisabled();
+  await expect(page.locator('.error-statistics-table tbody td:nth-child(2)')).toHaveText(Array(8).fill('0'));
+  await expect(page.getByRole('button', { name: 'Add Custom Reason' })).toBeEnabled();
   await expect(page.locator('.error-statistics-table tbody button')).toHaveCount(8);
-  await expect(page.locator('.error-statistics-table tbody button:enabled')).toHaveCount(0);
+  await expect(page.locator('.error-statistics-table tbody button:enabled')).toHaveCount(7);
+  await page.locator('.error-statistics-table tbody button').first().click();
+  await expect(page.getByRole('dialog')).toContainText('Read the question first');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Add Custom Reason' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('Missed a double negative');
+  await page.getByRole('dialog').getByRole('button', { name: 'Add', exact: true }).click();
+  await page.reload();
+  await expect(page.locator('.error-statistics-table')).toContainText('Missed a double negative');
   await expect(page.getByRole('heading', { name: 'Errors per Question Type', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Errors Over Time', exact: true })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'No Error log data available' })).toBeVisible();
 
   await page.getByRole('combobox', { name: 'UCAT section' }).selectOption('Decision Making');
   await page.getByRole('combobox', { name: 'Time period' }).selectOption('Last 30 Days');
-  await expect(page.getByRole('status').filter({ hasText: 'Decision Making error rates for last 30 days are unavailable' })).toBeVisible();
+  await expect(page.locator('.error-statistics-table')).not.toContainText('Missed a double negative');
+  await expect(page.locator('.error-statistics-table')).toContainText('Misinterpreted data');
+  await expect(page.getByRole('status').filter({ hasText: 'No submitted Decision Making questions' })).toBeVisible();
   await page.getByRole('combobox', { name: 'Error reason' }).selectOption('Ran out of time');
-  await expect(page.getByRole('status').filter({ hasText: 'Ran out of time history is unavailable locally' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'No errors recorded for “Ran out of time”' })).toBeVisible();
   await expect(page.getByRole('link', { name: /advice|review/i })).toHaveCount(0);
 });
 

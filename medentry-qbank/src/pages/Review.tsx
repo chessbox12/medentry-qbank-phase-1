@@ -11,6 +11,7 @@ import {
 } from '../components/ShellIcons';
 import { responseOutcome, validResponseMap } from '../scoreIntegrity';
 import { submittedFlags, submittedQuestions } from '../reviewSnapshot';
+import { reviewReasons } from '../errorReasons';
 import type { Attempt, ResponseValue, ReviewQuestion } from '../types';
 
 type ReviewFilter = 'over-time' | 'incorrect' | 'flagged' | 'not-reviewed';
@@ -587,7 +588,15 @@ export function Review() {
           <h2>{question.prompt}</h2>
           <AnswerReview question={question} response={response} outcome={outcome} hideAnswers={hideAnswers} />
           {!hideAnswers && <ReviewExplanation attemptId={attempt.id} question={question} outcome={outcome} onAskMai={() => setMaiOpen(true)} />}
-          <div className="review-metadata"><h3>Timing</h3><div><span>My Timing<strong>Unavailable</strong></span><span>Average Time<strong>Unavailable</strong></span></div><h3>Why do you think you made a mistake?</h3><select value={meta?.mistakeReason ?? ''} onChange={(event) => saveMeta({ mistakeReason: event.target.value })}><option value="">Select</option><option>Misread the question</option><option>Knowledge gap</option><option>Ran out of time</option><option>Calculation error</option></select></div>
+          <div className="review-metadata">
+            <h3>Timing</h3>
+            <div><span>My Timing<strong>Unavailable</strong></span><span>Average Time<strong>Unavailable</strong></span></div>
+            <h3><label htmlFor="review-mistake">Why do you think you made a mistake?</label></h3>
+            <select id="review-mistake" value={meta.mistakeReason} onChange={event => saveMeta({ mistakeReason: event.target.value })}>
+              <option value="">Select</option>
+              {reviewReasons(question.section, meta.mistakeReason ?? '').map(reason => <option key={reason}>{reason}</option>)}
+            </select>
+          </div>
         </section>
       </div>
       <ReviewPagination position={filteredPosition} indexes={filteredIndexes} go={go}

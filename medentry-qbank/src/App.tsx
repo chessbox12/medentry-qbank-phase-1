@@ -12,6 +12,8 @@ const PracticeGuide = lazy(() => import('./pages/PracticeGuide').then(page => ({
 const PreparationModule = lazy(() => import('./pages/PracticeGuide').then(page => ({ default: page.PreparationModule })));
 const Trainer = lazy(() => import('./pages/Trainer'));
 const Library = lazy(() => import('./pages/Library'));
+const Analytics = lazy(() => import('./pages/Analytics'));
+const AnalyticsErrors = lazy(() => import('./pages/AnalyticsErrors'));
 const Mocks = lazy(() => import('./pages/Mocks').then(page => ({ default: page.Mocks })));
 const History = lazy(() => import('./pages/History').then(page => ({ default: page.History })));
 
@@ -71,8 +73,8 @@ export default function App() {
         <Route path="/ucat/learn/using-the-practice-section/:lesson" element={<DeferredPage key="guide" name="practice guide"><PracticeGuide /></DeferredPage>} />
         <Route path={introductionPath + ':lesson'} element={<DeferredPage key="introduction" name="introduction"><PracticeGuide book="introduction" /></DeferredPage>} />
         <Route path={writtenPath + ':lesson'} element={<DeferredPage key="written" name="written guide"><PracticeGuide book="written" /></DeferredPage>} />
-        <Route path="/ucat/analytics/performance" element={<SidebarPage page="analytics" />} />
-        <Route path="/ucat/analytics/error-log" element={<SidebarPage page="analytics-errors" />} />
+        <Route path="/ucat/analytics/performance" element={<DeferredPage key="performance" name="Performance"><Analytics /></DeferredPage>} />
+        <Route path="/ucat/analytics/error-log" element={<DeferredPage key="errors" name="Errors"><AnalyticsErrors /></DeferredPage>} />
         <Route path="/ucat/skill-trainers" element={<SidebarPage page="skill-trainers" />} />
         <Route path="/ucat/skill-trainers/:trainer" element={<DeferredPage key="trainer" name="trainer"><Trainer /></DeferredPage>} />
         <Route path="/interviews" element={<SidebarPage page="interviews" />} />

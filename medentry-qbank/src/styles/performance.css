@@ -1,0 +1,74 @@
+.page-card.analytics-page { padding-top: 24px; }
+.analytics-heading h1 { font-size: 24px; line-height: 32px; font-weight: 700; }
+.performance-export { position: relative; }
+.performance-export button { color: #252525; cursor: pointer; background: #fff; }
+.performance-export .analytics-export { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 198px; }
+.performance-export button:disabled { color: #777; cursor: default; }
+.performance-export [role=menu] {
+  position: absolute; top: 100%; right: 0; z-index: 10; width: 224px; max-width: calc(100vw - 80px);
+  padding: 8px 0; background: #fff; border-radius: 4px; box-shadow: 0 3px 12px #0002;
+}
+.performance-export [role=menuitem] { padding: 10px 16px; text-align: left; border: none; width: 100%; }
+.performance-export button:enabled:hover, .performance-export [role=menuitem]:focus { background: #f4f4f4; }
+.analytics-mai-boundary .button { gap: 6px; text-decoration: none; }
+.analytics-page .analytics-mai-boundary { margin: 0 0 16px; }
+.analytics-page .analytics-section h2 { font-size: 16px; line-height: 24px; }
+.analytics-page .analytics-tabs { gap: 16px; }
+.analytics-page .analytics-tabs button { min-height: 37px; }
+.analytics-page .analytics-range button { min-width: 72px; }
+.analytics-section-heading select {
+  border: 1px solid #ccc; background: #fff; color: inherit; border-radius: 4px;
+  width: 288px; max-width: 100%; min-height: 46px; padding: 0 12px;
+}
+.analytics-section-heading select[aria-label="Mock score"] { width: 192px; }
+.analytics-summary-grid strong { font-size: 20px; line-height: 26px; }
+.analytics-tabs button, .analytics-range button { cursor: pointer; }
+.performance-plot { position: relative; height: 316px; margin: 18px 0 0; display: flex; align-items: stretch; }
+.performance-plot p { margin: auto; text-align: center; color: #656565; }
+.performance-scale {
+  width: 46px; display: flex; flex-direction: column; justify-content: space-between;
+  font-size: 12px; margin: 18px 0 46px; line-height: 20px; color: #666;
+}
+.performance-bars {
+  display: flex; flex: 1; overflow-x: auto; padding: 28px 0 56px;
+  background: repeating-linear-gradient(to bottom, #e4e4e4 0 1px, transparent 1px 25%) content-box;
+}
+.performance-bar {
+  display: flex; position: relative; align-items: flex-end; justify-content: center;
+  min-width: 98px; flex: 1; color: #363636; text-decoration: none; border-bottom: 1px solid #bbb;
+}
+.performance-bar:hover, .performance-bar:focus-visible { background: #f2473a0c; outline-offset: -2px; }
+.performance-bar span { position: relative; width: min(46%, 48px); min-height: 3px; background: var(--red); border-radius: 3px 3px 0 0; }
+.performance-bar b, .performance-bar small { text-align: center; position: absolute; white-space: nowrap; }
+.performance-bar b { left: 50%; transform: translateX(-50%); top: -24px; }
+.performance-bar small { bottom: -30px; }
+.performance-types details { border-bottom: 1px solid #e5e5e5; }
+.performance-types summary, .performance-types details > div { display: flex; align-items: center; gap: 16px; padding: 12px 8px; }
+.performance-types summary { min-height: 72px; cursor: pointer; list-style: none; }
+.performance-types summary::-webkit-details-marker { display: none; }
+.performance-types summary strong, .performance-types details > div span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.performance-types details[open] svg { transform: rotate(180deg); }
+.performance-types details > div { padding-inline: 20px; background: #fafafa; flex-wrap: wrap; }
+.performance-types details > div span:first-child { min-width: min(140px, 100%); }
+.performance-types details > div b { min-width: 56px; text-align: right; }
+.performance-types details > p { color: #636363; margin-left: 8px; }
+@media (max-width: 768px) {
+  .performance-export .analytics-export, .analytics-section-heading select, .analytics-section-heading select[aria-label="Mock score"] { width: 100%; }
+  .analytics-summary-grid { gap: 16px; }
+  .analytics-summary-grid > div:not(.analytics-range) { min-width: 0; }
+  .analytics-page .analytics-range button { min-width: 0; }
+  .performance-plot { height: 275px; }
+}
+@media print {
+  .app-shell:has(.analytics-page) { display: block; padding: 0; }
+  .app-shell:has(.analytics-page) :is(.topbar, .sidebar, .analytics-mai-boundary, .performance-export, .analytics-tabs button[aria-selected="false"], .analytics-range button[aria-pressed="false"]) { display: none; }
+  .app-shell:has(.analytics-page) .shell-workspace, .page-card.analytics-page { padding: 0; overflow: visible; }
+  .analytics-section { break-inside: avoid; }
+  .performance-plot { height: auto; }
+  .performance-scale { display: none; }
+  .performance-bars { padding: 0; overflow: visible; display: block; background: none; }
+  .performance-bar { position: static; padding: 4px; gap: 18px; justify-content: flex-start; break-inside: avoid; }
+  .performance-bar span, .performance-bar small, .performance-bar b { display: inline; position: static; width: auto; height: auto !important; background: none; transform: none; }
+  .performance-bar::after { content: attr(title); }
+  .performance-bar span, .performance-bar small { display: none; }
+}
