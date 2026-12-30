@@ -1880,8 +1880,11 @@ test('Practice History filters, clears and routes attempts and questions across 
   for (const viewport of [
     { width: 1440, height: 900, columns: 2 },
     { width: 1024, height: 768, columns: 2 },
-    { width: 900, height: 800, columns: 1 },
-    { width: 768, height: 700, columns: 1 },
+    { width: 900, height: 800, columns: 2 },
+    { width: 769, height: 800, columns: 2 },
+    { width: 768, height: 700, columns: 2 },
+    { width: 640, height: 800, columns: 2 },
+    { width: 639, height: 800, columns: 1 },
     { width: 390, height: 844, columns: 1 },
   ]) {
     await page.setViewportSize(viewport);
@@ -2030,8 +2033,11 @@ test('Practice History filters, clears and routes attempts and questions across 
   for (const viewport of [
     { width: 1440, height: 900, columns: 2 },
     { width: 1024, height: 768, columns: 2 },
-    { width: 900, height: 800, columns: 1 },
-    { width: 768, height: 700, columns: 1 },
+    { width: 900, height: 800, columns: 2 },
+    { width: 769, height: 800, columns: 2 },
+    { width: 768, height: 700, columns: 2 },
+    { width: 640, height: 800, columns: 2 },
+    { width: 639, height: 800, columns: 1 },
     { width: 600, height: 800, columns: 1 },
     { width: 390, height: 844, columns: 1 },
   ]) {
@@ -2046,6 +2052,8 @@ test('Practice History filters, clears and routes attempts and questions across 
       await expect(page.locator('.history-filter')).toBeHidden();
     } else {
       await expectInsideViewport(page, page.locator('.history-filter'));
+      await expectInsideViewport(page, page.getByLabel('From date'));
+      await expect(page.getByRole('button', { name: 'FILTER', exact: true })).toHaveCount(0);
     }
   }
 

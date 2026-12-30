@@ -156,7 +156,7 @@ export function History() {
   const filterDialog = useRef<HTMLDialogElement>(null);
   const filterPanel = useRef<HTMLElement>(null);
   const focusAfterResize = useRef(false);
-  const [compactFilters, setCompactFilters] = useState(() => window.matchMedia('(max-width: 1023px)').matches);
+  const [compactFilters, setCompactFilters] = useState(() => window.matchMedia('(width < 640px)').matches);
   useLayoutEffect(() => {
     if (!focusAfterResize.current) return;
     focusAfterResize.current = false;
@@ -164,7 +164,7 @@ export function History() {
     target?.focus({ preventScroll: true });
   }, [compactFilters]);
   useEffect(() => {
-    const compact = window.matchMedia('(max-width: 1023px)');
+    const compact = window.matchMedia('(width < 640px)');
     const resized = () => {
       focusAfterResize.current = filterDialog.current?.open || filterPanel.current?.contains(document.activeElement)
         || document.activeElement === filterTrigger.current;
