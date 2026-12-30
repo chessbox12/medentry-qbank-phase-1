@@ -19,6 +19,51 @@ async function submitPractice(page: Page) {
   return page.url().split('/').at(-1);
 }
 
+test('Report lets a learner copy a draft without transmitting or retaining it', async ({ page }) => {
+  await submitPractice(page);
+  await page.locator('.timing-chart a').first().click();
+  const trigger = page.getByRole('button', { name: 'Report', exact: true });
+  const modal = page.getByRole('dialog', { name: 'Report a question' });
+  await expect(trigger).toBeVisible();
+  const written: string[] = [];
+  await page.exposeFunction('captureDraft', (text: string) => { written.push(text); });
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: (window as Window & { captureDraft?: (input: string) => void }).captureDraft },
+    });
+  });
+  const sent: string[] = [];
+  page.on('request', request => { if (request.method() !== 'GET') sent.push(request.method()); });
+  await trigger.click();
+  const close = modal.getByRole('button', { name: 'CLOSE' });
+  const issue = modal.getByRole('combobox', { name: 'Subject' });
+  const message = modal.getByRole('textbox', { name: 'Message' });
+  await expect(close).toBeFocused();
+  await expect(modal).toContainText('No report has been sent');
+  await page.keyboard.press('Tab');
+  await expect(issue).toBeFocused();
+  await issue.selectOption({ label: 'Technical or display problem' });
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect.poll(() => modal.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    await expect(message).toHaveCSS('height', '122px');
+  }
+  await message.fill('The image is cut off.');
+  await modal.getByRole('button', { name: 'COPY' }).click();
+  await expect(modal.getByRole('status')).toHaveText('Report copied to clipboard.');
+  expect(written).toEqual(['Technical or display problem\nThe image is cut off.']);
+  await close.click();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await expect(message).toHaveValue('');
+  await expect(issue).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await expect(trigger).toBeFocused();
+  expect(sent).toEqual([]);
+});
+
 test('My Library keeps bookmarks and searchable notes linked to the saved review question after reload', async ({ page }) => {
   const id = await submitPractice(page);
   // A non-first question catches links that open the default review position.

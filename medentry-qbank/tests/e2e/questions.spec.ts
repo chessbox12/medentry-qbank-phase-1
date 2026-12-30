@@ -554,6 +554,61 @@ test('ordinary Practice quit confirmation preserves the in-progress attempt', as
   }
 });
 
+test('Practice cancellation keeps the first keyboard choice across delayed frames and rotation', async ({ page, request }) => {
+  const url = 'http://127.0.0.1:4173/api/attempts';
+  const started = await request.post(url, {
+    data: { activityType: 'practice', section: 'QR', categories: [], questionCount: 4, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const { id } = await started.json() as Attempt;
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const cancel = async (trigger: Locator, back: string, width: number, height: number) => {
+    // Place focus on the last action immediately after mounting, before a
+    // delayed first paint could incorrectly put it back on Quit or Yes.
+    const state = await trigger.evaluate((control: HTMLButtonElement) => new Promise<boolean[]>(resolve => {
+      const observer = new MutationObserver(() => {
+        const dialog = document.querySelector('[role="dialog"][aria-modal="true"]');
+        if (!dialog) return;
+        observer.disconnect();
+        const choices = dialog.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+        const last = choices[choices.length - 1];
+        const firstFocused = document.activeElement === choices[0];
+        last.focus();
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve([firstFocused, document.activeElement === last])));
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      control.focus();
+      control.click();
+    }));
+    expect(state).toEqual([true, true]);
+    await page.setViewportSize({ width, height });
+    await expect(button(back)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  };
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/attempt/' + id);
+    await button('Flag for review').click();
+    await cancel(button('Navigator'), 'Close', 568, 320);
+    await cancel(button('Quit Question Bank'), 'Continue attempt', 390, 844);
+    await expect(button('Flag for review')).toHaveAttribute('aria-pressed', 'true');
+    await button('Navigator').click();
+    await button('Question 4').click();
+    await button('Next').click();
+    await button('Review Flagged').click();
+    await cancel(button('End Review'), 'No', 1280, 720);
+    await expect(button('Review Flagged')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.prescore-main tbody tr')).toHaveCount(1);
+    await button('Question 1').click();
+    await expect(button('Flag for review')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.exam-status')).toContainText('1 of 4');
+  } finally {
+    expect((await request.delete(url + '/' + id)).ok()).toBeTruthy();
+  }
+});
+
 test('Practice remembers unanswered visits through reload, Navigator jumps, Prescore cancellation and History Continue', async ({ page, request }) => {
   const url = 'http://127.0.0.1:4173/api/attempts';
   const started = await request.post(url, {

@@ -621,7 +621,8 @@ export function Exam() {
     return () => window.removeEventListener('keydown', closeOverlay);
   }, [confirmOpen, maiOpen, navigatorOpen, quitOpen, timeExpiredOpen]);
 
-  useDialogFocus(navigatorOpen, '.navigator-overlay[role="dialog"]');
+  useDialogFocus(navigatorOpen, '.navigator-overlay[role="dialog"]',
+    navigatorReturnToEnd ? '.navigator-panel footer button:last-child' : undefined);
   useDialogFocus(confirmOpen, '.modal-backdrop[aria-labelledby="finish-attempt-title"]');
   useDialogFocus(quitOpen, '.modal-backdrop[aria-labelledby="quit-attempt-title"]');
   useDialogFocus(maiOpen, '.modal-backdrop[aria-labelledby="mai-dialog-title"]');
@@ -637,14 +638,6 @@ export function Exam() {
     const dialog = first?.closest('[role="dialog"]');
     if (dialog && (document.activeElement === dialog || document.activeElement === document.body)) first?.focus();
   }, [timeExpiredOpen, decisionPending, error]);
-  useEffect(() => {
-    if (!navigatorOpen || !navigatorReturnToEnd) return;
-    const frame = window.requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>('.navigator-panel footer button:last-child')?.focus();
-      setNavigatorReturnToEnd(false);
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [navigatorOpen, navigatorReturnToEnd]);
   useEffect(() => {
     if (attemptStatus !== 'transition') return;
     const frame = window.requestAnimationFrame(() => transitionStartRef.current?.focus());
@@ -778,21 +771,20 @@ export function Exam() {
   </div>;
 }
 
-function useDialogFocus(open: boolean, selector: string) {
-  const returnFocus = useRef<HTMLElement | null>(null);
-  useEffect(() => {
+function useDialogFocus(open: boolean, selector: string, preferred?: string) {
+  useLayoutEffect(() => {
     if (!open) return;
-    returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const frame = window.requestAnimationFrame(() => {
-      const overlay = document.querySelector<HTMLElement>(selector);
-      const initial = overlay?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])');
-      (initial ?? overlay)?.focus();
-    });
+    // Set focus as the dialog mounts. A later frame can otherwise take focus
+    // back from Continue/No after the user has already tabbed there.
+    const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const overlay = document.querySelector<HTMLElement>(selector);
+    if (!overlay) return;
+    const controls = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+    const initial = preferred ? overlay.querySelector<HTMLElement>(preferred) : null;
+    (initial ?? overlay.querySelector<HTMLElement>(controls) ?? overlay).focus();
     const trapFocus = (event: KeyboardEvent) => {
       if (event.key !== 'Tab') return;
-      const overlay = document.querySelector<HTMLElement>(selector);
-      if (!overlay) return;
-      const focusable = Array.from(overlay.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')).filter((element) => element.offsetParent !== null);
+      const focusable = Array.from(overlay.querySelectorAll<HTMLElement>(controls)).filter((element) => element.offsetParent !== null);
       if (!focusable.length) { event.preventDefault(); overlay.focus(); return; }
       const first = focusable[0];
       const last = focusable.at(-1)!;
@@ -805,11 +797,10 @@ function useDialogFocus(open: boolean, selector: string) {
     };
     window.addEventListener('keydown', trapFocus);
     return () => {
-      window.cancelAnimationFrame(frame);
       window.removeEventListener('keydown', trapFocus);
-      if (returnFocus.current?.isConnected && !returnFocus.current.matches(':disabled')) returnFocus.current.focus();
+      if (returnFocus?.isConnected && !returnFocus.matches(':disabled')) returnFocus.focus();
     };
-  }, [open, selector]);
+  }, [open, selector, preferred]);
 }
 
 function statementAnswers(question: PublicQuestion, response?: ResponseValue) {

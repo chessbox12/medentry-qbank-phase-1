@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Info } from 'lucide-react';
 import { sectionNames } from './Shell';
 import '../styles/vue-practice.css';
@@ -101,7 +101,7 @@ function ResultsDialog({ paper, scores, close, saved }: {
   const [saving, setSaving] = useState(false);
   const warning = original === undefined || scores === undefined ? unavailable
     : !sameScores(original, scores) ? conflict : error;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
     return () => dialog.close();
@@ -176,9 +176,17 @@ function PracticeTest({ paper }: { paper: Paper }) {
   }, [paper]);
   const title = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  useLayoutEffect(() => {
+    // Saving under a Web Lock can defer the commit beyond the next frame.
+    // Wait for the modal to leave the top layer before returning focus.
+    if (open || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    trigger.current?.focus({ preventScroll: true });
+  }, [open]);
   function close() {
+    restoreFocus.current = true;
     setOpen(false);
-    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
   }
   return <article className="vue-row" aria-labelledby={title}>
     <div className="vue-info">

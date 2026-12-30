@@ -980,6 +980,14 @@
 .skill-trainer-card .skill-level-boundary { margin-top: 0; color: #494949; font-size: 14px; line-height: 20px; overflow-wrap: normal; }
 .skill-trainer-card .skill-level-boundary strong { color: light-dark(#8ac34a, #a5db88); font-weight: 600; }
 .skill-trainer-card .sidebar-catalogue-copy { overflow-wrap: anywhere; }
+/* Keep line breaks close to Museo in the available system fonts. Let the
+   column width and the learner's font size determine the number of lines. */
+.skill-trainer-card[href$="/keyword-scanning-trainer"] h2,
+.skill-trainer-card[href$="/graph-table-trainer"] h2 { letter-spacing: .015em; }
+.skill-trainer-card[href$="/arithmetic-trainer"] p { letter-spacing: .019em; }
+@media (min-width: 769px) {
+  .skill-trainer-card[href$="/graph-table-trainer"] p { letter-spacing: -.008em; }
+}
 @media (max-width: 350px) {
   .skill-trainer-card[href$="/venn-diagram-trainer"] p { letter-spacing: -.1px; }
   .skill-trainer-card[href$="/graph-table-trainer"] p { letter-spacing: -.15px; }

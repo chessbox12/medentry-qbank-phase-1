@@ -2387,6 +2387,39 @@ test('a damaged note or reason cannot crash review or fabricate bookmarks and re
   await expect(bookmark).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('My Notes scrolls below the answer and keeps the toolbar and pagination outside the editor', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`/review/${id}/2`);
+  const trigger = page.getByRole('button', { name: 'My Notes', exact: true });
+  const editor = page.getByRole('textbox', { name: 'Note', exact: true });
+  const save = page.getByRole('button', { name: 'ADD NOTE' });
+  await trigger.click();
+  await expect(page.getByRole('tab', { name: 'My Notes' })).toHaveAttribute('aria-selected', 'true');
+  await expect(editor).toBeFocused();
+  await editor.fill('Keep this draft during rotation.');
+  for (const [width, height, x, fieldWidth, buttonWidth] of [[1280, 720, 104, 1108, 121], [390, 844, 40, 298, 298]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => editor.evaluate(input => {
+      const field = input.getBoundingClientRect();
+      const main = input.closest('main')!;
+      const area = main.querySelector('.review-content')!.getBoundingClientRect();
+      const tools = main.querySelector('.review-questionbar')!.getBoundingClientRect();
+      const rail = main.querySelector('.review-pagination')!.getBoundingClientRect();
+      const button = main.querySelector('#review-note-form button')!.getBoundingClientRect();
+      return [field.x, field.width, field.height, button.width, button.height, button.top - field.bottom,
+        Number(area.bottom <= field.top && field.top >= tools.bottom && button.bottom <= rail.top)];
+    })).toEqual([x, fieldWidth, 130, buttonWidth, 50, 30, 1]);
+    await expect(editor).toHaveValue('Keep this draft during rotation.');
+    await expect(save).toBeInViewport();
+  }
+  await trigger.click();
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(editor).toHaveCount(0);
+});
+
 test('failed and unsaved note drafts stay with their question until saved or dismissed', async ({ page, request }) => {
   const id = await submittedPractice(request);
   let failed = false;
@@ -2906,6 +2939,8 @@ test('Review matches retained shell and preserves filters, notes, bookmarks, ans
   await expect(reportDialog).toBeVisible();
   await expect(reportDialog.getByRole('button', { name: 'CLOSE' })).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(reportDialog.getByRole('combobox', { name: 'Subject' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
   await expect(reportDialog.getByRole('button', { name: 'CLOSE' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(reportDialog).toBeHidden();

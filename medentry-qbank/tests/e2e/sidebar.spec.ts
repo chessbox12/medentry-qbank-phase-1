@@ -1565,6 +1565,37 @@ test('Skill Trainers preserves mobile title wrapping, description heights and ke
   await expect(page.locator('.skill-trainer-card').nth(1)).toBeFocused();
 });
 
+test('trainer names and descriptions wrap with their columns without clipping progress', async ({ page }) => {
+  await page.goto('/ucat/skill-trainers');
+  const cards = page.locator('.skill-trainer-card');
+  await expect(cards).toHaveCount(8);
+  const keyword = cards.nth(1).getByRole('heading');
+  const arithmetic = cards.nth(5).locator('p');
+  const graph = cards.nth(6);
+  for (const [width, keywordLines, graphLines] of [[375, 2, 2], [390, 2, 1], [414, 2, 1], [430, 1, 1]]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(keyword).toHaveCSS('height', keywordLines * 20 + 'px');
+    await expect(graph.getByRole('heading')).toHaveCSS('height', graphLines * 20 + 'px');
+  }
+  for (const [width, arithmeticLines, graphLines] of [
+    [768, 2, 1], [960, 5, 4], [1023, 4, 3], [1024, 4, 3], [1100, 4, 3], [1280, 2, 2],
+  ]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(arithmetic).toHaveCSS('height', arithmeticLines * 24 + 'px');
+    await expect(graph.locator('p')).toHaveCSS('height', graphLines * 24 + 'px');
+  }
+  for (const width of [320, 769, 805, 806, 865]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await cards.evaluateAll(nodes => nodes.every(card => {
+      const bounds = card.getBoundingClientRect();
+      return Array.from(card.querySelectorAll('h2, p, .skill-level-boundary')).every(item => {
+        const box = item.getBoundingClientRect();
+        return box.left >= bounds.left && box.left + item.scrollWidth <= bounds.right && box.bottom <= bounds.bottom;
+      });
+    }))).toBe(true);
+  }
+});
+
 test('observed Learn and Skill Trainer catalogues reflow without refresh at required widths', async ({ page }) => {
   for (const catalogue of [
     { route: '/ucat/learn', title: 'Learn', grid: '.learn-grid', desktopColumns: 3, tabletColumns: 2 },

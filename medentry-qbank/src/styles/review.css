@@ -884,12 +884,90 @@
   height: 100dvh;
 }
 
-.review-expanded .notes-panel {
-  top: 0;
+.review-reading {
+  min-height: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 
-.review-screen .notes-panel {
-  max-width: 100%;
+.review-reading.with-notes {
+  display: block;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+}
+
+.review-reading.with-notes::-webkit-scrollbar { width: 12px; }
+.review-reading.with-notes::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border: 3px solid white;
+  border-radius: 6px;
+}
+.review-reading.with-notes[data-overlay-gutter] { padding-right: 12px; }
+.review-screen .review-main .review-reading.with-notes .review-content {
+  height: 100%;
+  min-height: 180px;
+  margin-right: 0;
+}
+
+@media (max-width: 768px) {
+  .review-screen .review-main .review-reading.with-notes .review-content {
+    contain: none;
+    height: auto;
+    overflow: visible;
+    padding-right: 0;
+  }
+}
+
+.review-inline-notes {
+  padding: 24px;
+  color: #202020;
+  font-size: 16px;
+  line-height: 24px;
+}
+.review-inline-notes header {
+  height: 33px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  border-bottom: 1px solid #e0e0e0;
+  margin-bottom: 24px;
+}
+.review-inline-notes header button {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 22px;
+  cursor: pointer;
+  width: 32px;
+  height: 32px;
+}
+.review-inline-notes header [role="tab"] {
+  width: auto;
+  height: 29px;
+  font-size: 14px;
+  border-bottom: 1px solid var(--red);
+}
+.review-inline-notes label { display: block; }
+.review-inline-notes textarea {
+  width: 100%;
+  height: 130px;
+  display: block;
+  padding: 16px;
+  border: 1px solid #a0a0a0;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  resize: vertical;
+}
+.review-inline-notes .button {
+  width: 121px;
+  height: 50px;
+  margin-top: 30px;
+  padding: 0 12px;
+}
+@media (max-width: 639px) {
+  .review-inline-notes .button { width: 100%; }
 }
 
 .review-icon-rail {

@@ -1,6 +1,32 @@
 import { expect, test } from '@playwright/test';
 import { verifyStaleMockExit } from '../mock-section-check.js';
 
+test('VUE result entry restores the exact keyboard trigger after async saves, cancellation and rotation', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/medentry-qbank-phase-1/ucat/qbank/full-exam-mocks');
+  const dialog = page.getByRole('dialog');
+  const form = dialog.getByRole('spinbutton');
+  for (const paper of ['B', 'A', 'D', 'B']) {
+    const row = page.getByRole('article', { name: 'Practice Test ' + paper, exact: true });
+    const trigger = row.getByRole('button', { name: 'Enter Results' });
+    await trigger.press('Enter');
+    await expect(dialog).toHaveAccessibleName('Enter Results for Practice Test ' + paper);
+    for (const [i, value] of ['11', '19', '14', '21'].entries()) await form.nth(i).fill(value);
+    await page.setViewportSize({ width: 568, height: 320 });
+    await dialog.getByRole('button', { name: /save results/i }).click();
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(row.getByRole('status')).toContainText('Saved on this device');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.keyboard.press('Enter');
+    await expect(form.first()).toHaveValue('11');
+    await form.first().fill('13');
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect(row.getByRole('status')).toContainText('VR 11/44');
+  }
+});
+
 test('An old VR tab cannot overwrite the saved DM position in the static mock', async ({ page }) => {
   await verifyStaleMockExit(page, '/medentry-qbank-phase-1');
 });

@@ -5,6 +5,7 @@ import { historyDestination } from '../historyReturn';
 import { api } from '../api';
 import { CalculatorPanel } from '../components/CalculatorPanel';
 import { PracticeChart } from '../components/PracticeChart';
+import { ReviewReport } from '../components/ReviewReport';
 import { ReviewHeader } from '../components/Shell';
 import {
   ShellAnalyticsIcon, ShellCalendarIcon, ShellChatIcon, ShellCommunityIcon,
@@ -266,7 +267,7 @@ export function Review() {
     observer.observe(content);
     if (statementReview) observer.observe(answer);
     return () => observer.disconnect();
-  }, [question?.id, statementReview, hideAnswers]);
+  }, [question?.id, statementReview, hideAnswers, notesOpen]);
   const responses = validResponseMap(attempt?.responses) ? attempt.responses : null;
   // Share one interpretation across answer feedback, navigation and filters.
   // A bad answer must not turn its neighbours into unanswered questions.
@@ -624,13 +625,17 @@ export function Review() {
           <button onClick={openCalculator} aria-label="Open calculator" aria-keyshortcuts="Alt+C"><Calculator size={17} /></button>
         </div>
         <div>
-          <button aria-expanded={notesOpen} aria-controls="review-notes-panel" onClick={() => setNotesOpen((value) => !value)}>My Notes</button>
+          <button aria-expanded={notesOpen} aria-controls="review-notes-panel" onClick={() => {
+            if (!notesOpen) setNotesOpen(true);
+            else screenRef.current?.querySelector<HTMLTextAreaElement>('#review-notes-panel textarea')?.focus();
+          }}>My Notes</button>
           <span aria-hidden="true" />
           <button className="report-button" onClick={() => setReportOpen(true)}>Report</button>
           <button aria-label={expanded ? 'Exit fullscreen' : 'Enter fullscreen'} aria-pressed={expanded} aria-busy={fullscreenBusy} onClick={() => { void toggleFullscreen(); }}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
         </div>
       </div>
-      <div className={statementReview ? 'review-content review-dm-statements' : 'review-content'} key={question.id}>
+      <div className={notesOpen ? 'review-reading with-notes' : 'review-reading'} key={question.id}>
+      <div className={statementReview ? 'review-content review-dm-statements' : 'review-content'}>
         <section className="review-stimulus" style={{ width: `${leftWidth}%` }}>
           {question.stimulus ? question.stimulus.split('\n').map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>) : !question.table && !statementReview ? <div className="review-prompt-only"><Flag size={24} /><p>{question.category}</p></div> : null}
           <PracticeChart question={question} />
@@ -655,6 +660,18 @@ export function Review() {
             </select>
           </div>
         </section>
+      </div>
+      {notesOpen && <NotesPanel note={noteDrafts.get(question.id) ?? meta.note ?? ''}
+        setNote={note => setNoteDrafts(current => new Map(current).set(question.id, note))}
+        onClose={() => {
+          setNoteDrafts(current => {
+            const next = new Map(current);
+            next.delete(question.id);
+            return next;
+          });
+          setNotesOpen(false);
+        }}
+        onSave={(note) => saveMeta({ note })} />}
       </div>
       <ReviewPagination position={filteredPosition} indexes={filteredIndexes} go={go}
         unanswered={(value) => !hideAnswers && states[value] === 'unanswered'} />
@@ -682,19 +699,8 @@ export function Review() {
         </button>
       </>}
     </dialog>
-    {notesOpen && <NotesPanel key={question.id} note={noteDrafts.get(question.id) ?? meta.note ?? ''}
-      setNote={note => setNoteDrafts(current => new Map(current).set(question.id, note))}
-      onClose={() => {
-        setNoteDrafts(current => {
-          const next = new Map(current);
-          next.delete(question.id);
-          return next;
-        });
-        setNotesOpen(false);
-      }}
-      onSave={(note) => saveMeta({ note })} />}
     {calculatorOpen && <CalculatorPanel ref={calculatorRef} onClose={() => setCalculatorOpen(false)} />}
-    {reportOpen && <InfoModal title="Report a question" onClose={() => setReportOpen(false)}>External reporting is unavailable in this isolated Phase 1 rehearsal. No report has been sent.</InfoModal>}
+    {reportOpen && <ReviewReport onClose={() => setReportOpen(false)} />}
     {maiOpen && <InfoModal title="Chat with Mai" onClose={() => setMaiOpen(false)}>Mai is not connected to the isolated Phase 1 evaluation build. The verified explanation remains available below the answer.</InfoModal>}
   </div>;
 }
@@ -871,11 +877,28 @@ function NotesPanel({ note, setNote, onClose, onSave }: {
   const textarea = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     mountedRef.current = true;
-    const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    textarea.current?.focus();
+    const input = textarea.current!;
+    const reading = input.closest<HTMLElement>('.review-reading')!;
+    const trigger = reading.closest('main')?.querySelector<HTMLButtonElement>('[aria-controls="review-notes-panel"]');
+    // Keep the question toolbar and pagination fixed while revealing the form.
+    // On resize only follow the editor when the learner is still writing.
+    const reveal = () => {
+      reading.toggleAttribute('data-overlay-gutter', reading.offsetWidth === reading.clientWidth);
+      if (document.activeElement !== input) return;
+      const panel = input.closest<HTMLElement>('#review-notes-panel')!;
+      const top = panel.getBoundingClientRect().top - reading.getBoundingClientRect().top;
+      reading.scrollTop += top + (reading.clientHeight < input.offsetHeight + 82 ? 82 : 0);
+    };
+    input.focus({ preventScroll: true });
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(reading);
+    observer.observe(reading.firstElementChild!);
     return () => {
       mountedRef.current = false;
-      if (returnFocus?.isConnected) returnFocus.focus();
+      observer.disconnect();
+      reading.removeAttribute('data-overlay-gutter');
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     };
   }, []);
   const save = async () => {
@@ -888,5 +911,21 @@ function NotesPanel({ note, setNote, onClose, onSave }: {
     if (saved) onClose();
     else setSaving(false);
   };
-  return <aside id="review-notes-panel" className="notes-panel" aria-label="My Notes" aria-busy={saving} onKeyDown={(event) => { if (event.key === 'Escape' && !savingRef.current) { event.preventDefault(); onClose(); } }}><header><strong>My Notes</strong><button disabled={saving} onClick={onClose} aria-label="Close notes">×</button></header><textarea ref={textarea} disabled={saving} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add a note for this question" /><button className="button primary" disabled={saving} onClick={() => { void save(); }}>{saving ? 'SAVING…' : 'ADD NOTE'}</button></aside>;
+  return <section id="review-notes-panel" className="review-inline-notes" aria-label="My Notes" aria-busy={saving} onKeyDown={(event) => {
+    if (event.key === 'Escape' && !savingRef.current) { event.preventDefault(); onClose(); }
+  }}>
+    <header>
+      <div role="tablist" aria-label="Question notes">
+        <button role="tab" id="review-notes-tab" aria-selected="true" aria-controls="review-note-form"
+          onClick={() => textarea.current?.focus()}>My Notes</button>
+      </div>
+      <button type="button" disabled={saving} onClick={onClose} aria-label="Close notes">×</button>
+    </header>
+    <div id="review-note-form" role="tabpanel" aria-labelledby="review-notes-tab">
+      <label htmlFor="review-note-text">Note</label>
+      <textarea id="review-note-text" ref={textarea} disabled={saving} value={note}
+        onChange={(event) => setNote(event.target.value)} placeholder="Add a note for this question" />
+      <button className="button primary" disabled={saving} onClick={() => { void save(); }}>{saving ? 'SAVING…' : 'ADD NOTE'}</button>
+    </div>
+  </section>;
 }
