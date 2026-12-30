@@ -48,10 +48,14 @@ test('Held Enter advances Graph Table once and a fresh keypress resets the next 
   const draft = startRound('graph-table', settings, 27, 1000);
   const start = new Date('2026-01-10T12:00:00Z');
   await page.clock.install({ time: start });
-  await page.clock.pauseAt(new Date(start.getTime() + 60_000));
   await page.addInitScript(({ key, state }) => localStorage.setItem(key, JSON.stringify(state)), { key, state: { ...settings, draft } });
   await page.goto(root + '/graph-table-trainer');
-  await page.getByRole('button', { name: 'RESUME' }).press('Enter');
+  // Allow the lazy trainer route to commit before freezing React's timers.
+  // The saved draft is paused until RESUME, so no practice time is charged.
+  const resume = page.getByRole('button', { name: 'RESUME' });
+  await expect(resume).toBeVisible();
+  await page.clock.pauseAt(new Date(start.getTime() + 60_000));
+  await resume.press('Enter');
   const skip = page.getByRole('button', { name: 'Skip', exact: true });
   await skip.focus();
   const saved = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)!).draft, key);

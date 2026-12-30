@@ -1532,8 +1532,14 @@ test('Review shortcuts leave typing, open menus, dialogs and handled keystrokes 
   await expect(current).toHaveText('1');
 });
 
-test('A repeated selection takes one Back to its chart mark even when saving the page fails', async ({ page, request }) => {
-  const id = await longReview(page, request);
+for (const count of [44, 88]) {
+  test(`A repeated selection takes one Back to its chart mark even when saving the page fails (${count} questions)`, async ({ page, request }) => {
+    await checkRepeatedSelection(page, request, count);
+  });
+}
+
+async function checkRepeatedSelection(page: Page, request: APIRequestContext, count: number) {
+  const id = await longReview(page, request, count);
   const key = `qbank:review-position:${id}`;
   await page.addInitScript(positionKey => {
     localStorage.setItem(positionKey, '2');
@@ -1554,26 +1560,34 @@ test('A repeated selection takes one Back to its chart mark even when saving the
   await chart.press('End');
   await expect(mark).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(selected).toHaveText('44');
+  await expect(selected).toHaveText(String(count));
   await selected.click();
   await selected.press('Enter');
   await page.goBack();
   await expect(page).toHaveURL(`/results/${id}`);
-  await expect(mark).toBeFocused();
-  await expect.poll(() => chart.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
-  await chart.scrollIntoViewIfNeeded();
-  await expect(mark).toBeInViewport({ ratio: 1 });
-  await expect(resume).toHaveAttribute('href', `/review/${id}/44`);
+  await expectVisibleReturnLink(mark);
+  await expect(page.getByRole('button', { name: 'GROUP BY UNIT' })).toHaveAttribute('aria-pressed', 'true');
+  // A complete subtest fits the plot. Only the oversized fallback must scroll.
+  if (count === 44) {
+    expect(await chart.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
+    expect(await chart.evaluate(node => node.scrollLeft)).toBe(0);
+    await expect(mark.locator('small')).toBeVisible();
+  } else {
+    expect(await chart.evaluate(node => node.scrollWidth - node.clientWidth)).toBeGreaterThan(0);
+    await expect.poll(() => chart.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+  }
+  await expect(resume).toHaveAttribute('href', `/review/${id}/${count}`);
   expect(await page.evaluate(name => localStorage.getItem(name), key)).toBe('2');
   await page.keyboard.press('ArrowLeft');
+  await expect(chart.getByRole('link').nth(count - 2)).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(selected).toHaveText('43');
+  await expect(selected).toHaveText(String(count - 1));
   await page.getByRole('link', { name: 'Back to results' }).click();
-  await expect(resume).toHaveAttribute('href', `/review/${id}/43`);
+  await expect(resume).toHaveAttribute('href', `/review/${id}/${count - 1}`);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   await resume.click();
-  await expect(selected).toHaveText('43');
-});
+  await expect(selected).toHaveText(String(count - 1));
+}
 
 test('Back does not refocus a deep Results row after user input during the reload', async ({ page, request }) => {
   const id = await longReview(page, request);
@@ -1618,9 +1632,13 @@ test.describe('Long mobile review navigation', () => {
     const summary = page.locator('.unit-summary').last();
     const resume = page.getByRole('link', { name: 'REVIEW QUESTIONS' });
     await grouped.tap();
+    // At 390px, the fitted 44-question chart labels every sixth mark.
+    // Question 41 is a bar target, while 43 has a visible number to tap.
+    await expect(chart.locator('a[data-tick] small')).toHaveText(['1', '7', '13', '19', '25', '31', '37', '43']);
     for (const [target, number, origin] of [
       [marks.last().locator('span'), 44, marks.last()],
-      [marks.nth(40).locator('small'), 41, marks.nth(40)],
+      [marks.nth(42).locator('small'), 43, marks.nth(42)],
+      [marks.nth(40).locator('span'), 41, marks.nth(40)],
       [finalEntry, 44, finalEntry],
       [summary, 41, summary],
       [entry, 42, entry],

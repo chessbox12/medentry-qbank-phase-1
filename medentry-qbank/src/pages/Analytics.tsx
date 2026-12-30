@@ -3,6 +3,7 @@ import { ChevronDown, ExternalLink, MessageCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { sectionNames, Shell } from '../components/Shell';
 import { analyticsCsv, inPeriod, type AnalyticsRow } from '../analytics';
+import { generateWorkbook } from '../analyticsWorkbook';
 import { useAnalytics } from '../useAnalytics';
 import '../styles/performance.css';
 
@@ -209,6 +210,7 @@ function ExportMenu({ rows }: { rows: AnalyticsRow[] }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const [failure, setFailure] = useState('');
   useEffect(() => {
     if (!open) return;
     const dismiss = (event: Event) => {
@@ -226,14 +228,22 @@ function ExportMenu({ rows }: { rows: AnalyticsRow[] }) {
     setOpen(false);
     trigger.current?.focus();
   }
-  function download() {
+  function download(format: 'csv' | 'xlsx') {
     close();
-    const link = document.createElement('a');
-    const url = URL.createObjectURL(new Blob(['\uFEFF', analyticsCsv(rows)], { type: 'text/csv;charset=utf-8' }));
-    link.href = url;
-    link.download = 'UCAT-results.csv';
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setFailure('');
+    try {
+      const file = format === 'xlsx'
+        ? new Blob([generateWorkbook(rows)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+        : new Blob(['\uFEFF', analyticsCsv(rows)], { type: 'text/csv;charset=utf-8' });
+      const link = document.createElement('a');
+      const url = URL.createObjectURL(file);
+      link.href = url;
+      link.download = 'UCAT-results.' + format;
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      link.click();
+    } catch {
+      setFailure('Could not export your results. Try another format.');
+    }
   }
   return <div className="performance-export">
     <button type="button" ref={trigger} disabled={!rows.length} className="analytics-export"
@@ -246,11 +256,14 @@ function ExportMenu({ rows }: { rows: AnalyticsRow[] }) {
         event.preventDefault();
         const items = [...event.currentTarget.querySelectorAll('button')];
         const index = items.findIndex(item => item === document.activeElement);
-        items[event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : 1 - index]?.focus();
+        const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+        items[event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : next]?.focus();
       }
     }}>
       <button role="menuitem" onClick={() => { close(); window.print(); }}>PDF Performance Report</button>
-      <button role="menuitem" onClick={download}>CSV Raw Results</button>
+      <button role="menuitem" onClick={() => download('xlsx')}>XLSX Raw Results</button>
+      <button role="menuitem" onClick={() => download('csv')}>CSV Raw Results</button>
     </div>}
+    {failure && <p role="alert">{failure}</p>}
   </div>;
 }

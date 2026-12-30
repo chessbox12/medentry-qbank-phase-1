@@ -50,6 +50,18 @@ test('Analytics counts submitted VR questions, exports results and links each er
   expect(header).toBe('Date,Activity,Label,Question,Section,Category,Outcome,Earned,Possible,Bookmarked');
   expect(lines).toHaveLength(4);
   expect(lines.map(line => line.match(/,([1-4]),VR,.*?,unanswered,0,1,No$/)?.[1]).sort()).toEqual(['1', '2', '3', '4']);
+  await exportResults.press('Enter');
+  await expect(page.getByRole('menuitem', { name: 'PDF Performance Report' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'XLSX Raw Results' })).toBeFocused();
+  const xlsxStarted = page.waitForEvent('download');
+  await page.keyboard.press('Enter');
+  const xlsx = await xlsxStarted;
+  expect(xlsx.suggestedFilename()).toMatch(/\.xlsx$/);
+  const data = await text(await xlsx.createReadStream());
+  expect(data.startsWith('PK')).toBe(true);
+  expect(data).toContain('name="Raw Results"');
+  expect(data).toContain('ref="A1:J5"');
 
   await page.goto(basePath + '/ucat/analytics/error-log');
   const review = (number: number) => page.getByRole('link', { name: 'Review question ' + number, exact: true });
