@@ -33,11 +33,22 @@ test('Graph points identify and open the saved round across ranges and narrow sc
   await expect(tip).toContainText('250 points');
   await marks.last().press('ArrowLeft');
   await expect(tip).toContainText('Correct responses: 9/10');
+  // The pointer is still over the last score. Leaving the plot should
+  // restore the keyboard selection even when the other point has moved.
+  await page.mouse.move(1, 1);
+  await expect(marks.nth(8)).toBeFocused();
+  await expect(tip).toContainText('Correct responses: 9/10');
+  await marks.first().hover();
+  await expect(tip).toContainText('Correct responses: 1/10');
+  await page.mouse.move(1, 1);
+  await expect(tip).toContainText('Correct responses: 9/10');
   await page.keyboard.press('Escape');
   await expect(tip).toHaveCount(0);
   await expect(dialog).toBeVisible();
   await dialog.getByRole('combobox').selectOption('20');
   await expect(marks).toHaveCount(20);
+  await marks.last().hover();
+  await expect(tip).toContainText('Correct responses: 10/10');
   await page.setViewportSize({ width: 320, height: 720 });
   await marks.first().focus();
   await expect(tip).toContainText('Correct responses: 2/10');

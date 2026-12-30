@@ -50,7 +50,12 @@ const completedDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 
 function Evolution({ history, windowSize, open }: { history: Result[]; windowSize?: number; open: (result: Result) => void }) {
   const points = history.slice(0, windowSize ?? 20).reverse();
   const tooltip = useId();
-  const [active, setActive] = useState<Result>();
+  // Resizing the graph can move a point out from under a stationary pointer.
+  // That pointer leave must not dismiss a keyboard user's focused point.
+  const [focused, setFocused] = useState<Result>();
+  const [hovered, setHovered] = useState<Result>();
+  const active = hovered ?? focused;
+  const hideDetails = () => { setHovered(undefined); setFocused(undefined); };
   const index = active ? points.indexOf(active) : -1;
   const [cursor, setCursor] = useState<Result>();
   const selected = cursor && points.includes(cursor) ? cursor : points[points.length - 1];
@@ -94,19 +99,19 @@ function Evolution({ history, windowSize, open }: { history: Result[]; windowSiz
       </circle>)}
     </svg>
     {points.length > 0 && <div role="group" aria-label="Review scores" className="tr-plot-controls"
-      onPointerLeave={() => setActive(undefined)}>
+      onPointerLeave={() => setHovered(undefined)}>
       {points.map((p, i) => <button key={p.started + '-' + p.seed} type="button"
         aria-label={'Review attempt ' + (history.length - points.length + i + 1) + ', ' + completedDate.format(p.completed) + ', ' + p.points + ' points'}
         aria-describedby={p === active ? tooltip : undefined}
         style={{ left: leftPercent(i) + '%', top: topPercent(p) + '%', width: 100 * hitWidth / w + '%' }}
         tabIndex={p === selected ? 0 : -1}
-        onPointerEnter={() => setActive(p)}
-        onPointerLeave={() => setActive(undefined)}
-        onFocus={() => { setCursor(p); setActive(p); }}
-        onBlur={() => setActive(undefined)}
+        onPointerEnter={() => setHovered(p)}
+        onPointerLeave={() => setHovered(previous => previous === p ? undefined : previous)}
+        onFocus={() => { setCursor(p); setFocused(p); setHovered(undefined); }}
+        onBlur={() => setFocused(undefined)}
         onKeyDown={e => {
           if (e.key === 'Escape' && active) {
-            e.preventDefault(); e.stopPropagation(); setActive(undefined);
+            e.preventDefault(); e.stopPropagation(); hideDetails();
             return;
           }
           const next = { ArrowLeft: Math.max(i - 1, 0), ArrowRight: Math.min(i + 1, points.length - 1),
@@ -115,7 +120,7 @@ function Evolution({ history, windowSize, open }: { history: Result[]; windowSiz
           e.preventDefault();
           e.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
         }}
-        onClick={() => { setActive(undefined); open(p); }} />)}
+        onClick={() => { hideDetails(); open(p); }} />)}
     </div>}
     {active && index >= 0 && <div className="tr-plot-detail" role="tooltip" id={tooltip} style={{
       left: 'clamp(0px, ' + leftPercent(index) + '% - 138px, max(0px, 100% - 276px))',
