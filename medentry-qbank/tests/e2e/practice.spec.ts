@@ -1211,13 +1211,16 @@ test('Retry incorrect distinguishes empty, unavailable and stale counts without 
     if (req.method() === 'POST' && req.url().endsWith('/api/attempts')) starts.push(req.url());
   });
   for (const state of ['empty', 'unavailable', 'stale']) {
-    await page.route('**/api/bootstrap', async route => {
+    // Strict Mode can issue two initial requests. The app accepts the latest
+    // response, so every request in this scenario needs the same fixture.
+    const bootstrap = async (route: Route) => {
       const response = await route.fetch();
       const data = await response.json() as Bootstrap;
       if (state === 'unavailable') delete data.retryAvailability;
       if (state === 'stale') data.retryAvailability = { VR: { count: 4, categoryCounts: { 'T/F/CT': 4 } } };
       await route.fulfill({ response, json: data });
-    }, { times: 1 });
+    };
+    await page.route('**/api/bootstrap', bootstrap);
     await page.goto('/ucat/qbank/practice/subtest');
     const retry = page.getByRole('checkbox', { name: 'Retry incorrect' });
     await retry.check();
@@ -1238,6 +1241,7 @@ test('Retry incorrect distinguishes empty, unavailable and stale counts without 
     }
     await retry.uncheck();
     await expect(start).toBeEnabled();
+    await page.unroute('**/api/bootstrap', bootstrap);
   }
   expect(starts).toEqual([]);
 });

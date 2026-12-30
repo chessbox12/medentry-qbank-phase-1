@@ -71,6 +71,13 @@ function Settings({ id, store, save }: { id: TrainerId; store: TrainerStore; sav
 type Panel = 'Tips and Tricks' | 'Progress' | 'Rank' | 'Level and timing' | 'Restart this round?' | 'Progress could not be saved';
 type Phase = 'setup' | 'running' | 'paused' | 'results';
 
+// The session keeps the exact failed save in this tab across route changes.
+// Distinguish unsaved settings and discards from an untouched read error.
+const failedWrites = new WeakSet<TrainerStore>();
+function needsSave(state: TrainerStore) {
+  return state.unavailable && (failedWrites.has(state) || !!state.draft || state.history.length > 0);
+}
+
 function restoredStore(store: TrainerStore): TrainerStore {
   return store.draft ? { ...store, draft: restoreGraphStep(store.draft) } : store;
 }
@@ -93,7 +100,7 @@ function Session({ id }: { id: TrainerId }) {
   const setup = phase === 'setup';
   const review = phase === 'results';
   const { draft, history } = store;
-  const unsaved = store.unavailable && (!!draft || history.length > 0);
+  const unsaved = needsSave(store);
   const [name, , instructions, tip] = catalogue[id];
   const title = name + ' Trainer';
   const round = review && result ? result : draft ? { ...draft, elapsedMs: elapsed } : startRound(id, store, 1234, 0);
@@ -119,6 +126,7 @@ function Session({ id }: { id: TrainerId }) {
       restore(saved.state);
       return false;
     }
+    if (saved.state.unavailable) failedWrites.add(saved.state);
     latest.current = saved.state;
     setStore(saved.state);
     setConflict(false);
@@ -169,7 +177,7 @@ function Session({ id }: { id: TrainerId }) {
       return;
     }
     const state = latest.current;
-    if (state.unavailable && (state.draft || state.history.length)) {
+    if (needsSave(state)) {
       event.preventDefault();
       setPanel('Progress could not be saved');
     }
@@ -204,7 +212,9 @@ function Session({ id }: { id: TrainerId }) {
       setCalculator(false);
       return;
     }
-    if (id === 'graph-table' && data.stepStart !== current.draft.data.stepStart) {
+    // Multiple actions can share a displayed timer tick. Start the clock
+    // from the actual transition even if the displayed timestamp is stale.
+    if (id === 'graph-table' && (data.index !== current.draft.data.index || data.step !== current.draft.data.step)) {
       next.data = { ...data, stepStart: String(elapsedMs) };
     }
     if (clockStopped(next)) {
@@ -265,7 +275,12 @@ function Session({ id }: { id: TrainerId }) {
 
   const close = () => setPanel(undefined);
   return <Shell>
-    <section className="page-card tr-page" ref={page} data-trainer={id} tabIndex={-1} aria-label={review ? title + ' results' : title}>
+    <section className="page-card tr-page" ref={page} data-trainer={id} tabIndex={-1} aria-label={review ? title + ' results' : title}
+      onKeyDownCapture={event => {
+        // A held Enter must not submit the next step or skip another question.
+        if (event.repeat && event.key === 'Enter' && event.target instanceof Element
+          && event.target.closest('button, a, form')) event.preventDefault();
+      }}>
       <header className="tr-heading">
         <div><div className="tr-crumb"><Link to={root} onClick={exit}><ChevronLeft size={16} />Skill Trainers</Link><span> / {title}</span></div>
           <h1>{title}</h1></div>

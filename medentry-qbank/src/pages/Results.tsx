@@ -36,8 +36,11 @@ export function ResultsAndReview() {
 
 function revealOutcome(chart: HTMLElement, link: HTMLAnchorElement) {
   const item = link.getBoundingClientRect();
-  const left = chart.getBoundingClientRect().left + chart.clientLeft;
-  const right = left + chart.clientWidth;
+  const plot = chart.getBoundingClientRect();
+  const left = plot.left + chart.clientLeft;
+  // clientWidth rounds to whole pixels. A fractional grid column can end
+  // before that edge, clipping the restored mark after browser Back.
+  const right = Math.min(plot.right, left + chart.clientWidth);
   if (item.left < left) chart.scrollLeft -= Math.ceil(left - item.left);
   else if (item.right > right) chart.scrollLeft += Math.ceil(item.right - right);
 }

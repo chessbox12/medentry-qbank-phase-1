@@ -8,9 +8,7 @@
 .performance-panel,
 .performance-heading,
 .performance-subtabs,
-.performance-heading .segmented,
-.vue-row,
-.vue-actions {
+.performance-heading .segmented {
   min-width: 0;
 }
 
@@ -302,71 +300,6 @@ dialog.mock-instructions::backdrop { background: rgb(0 0 0 / 45%); }
   .performance-panel .mock-performance-grid { grid-template-columns: minmax(0, 1fr); }
   .mock-performance-grid .launch-panel { height: 230px; }
   .mock-performance-grid .chart-unavailable { height: auto; min-height: 96px; padding: 12px; }
-}
-
-.vue-practice .vue-row {
-  background-color: transparent;
-  border-color: #e5e7eb;
-}
-.vue-practice .vue-info h3 { color: #202020; }
-
-/* Keep the action widths independent of the fallback font on this device. */
-.vue-practice .vue-actions :is(button, a) {
-  letter-spacing: 1.2px;
-  white-space: nowrap;
-}
-.vue-practice .vue-row > .vue-actions { gap: 16px; }
-.vue-practice .vue-row > .vue-actions :is(button, a) {
-  flex: none;
-  padding: 16px;
-  max-width: 100%;
-  transition: none;
-}
-.vue-practice .vue-row > .vue-actions a { width: 96px; }
-.vue-practice .vue-row > .vue-actions button { width: 140px; color: #000; }
-
-/* The native modal is the scroll container. Scrolling the entire card keeps
-   the heading and both actions reachable in short landscape viewports. */
-.vue-practice .vue-dialog {
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  max-height: none;
-  margin: 0;
-  padding: 48px 16px;
-  background: transparent;
-  border-radius: 0;
-  overflow-anchor: none;
-}
-.vue-dialog > form {
-  width: min(762px, 100%);
-  margin-inline: auto;
-  padding: 60px;
-  border-radius: 6px;
-  background: white;
-}
-.vue-practice .vue-dialog .vue-actions button {
-  flex: none;
-  padding: 16px;
-  width: 88.52px;
-}
-.vue-practice .vue-dialog .vue-actions .vue-primary { width: 129.8125px; }
-
-@media (prefers-reduced-motion: no-preference) {
-  .vue-practice .vue-dialog { transition: padding-block .15s cubic-bezier(.4, 0, .2, 1); }
-}
-@media (max-width: 768px) {
-  .vue-practice .vue-dialog { padding-block: 64px; }
-}
-
-@media (max-width: 639px) {
-  .vue-dialog > form { padding: 64px 24px; }
-}
-
-@media (max-width: 560px) {
-  /* Stack below the title so the two controls never obscure it. */
-  .vue-practice .vue-row { padding: 24px; flex-direction: column; align-items: stretch; }
-  .vue-practice .vue-info { flex-basis: auto; }
 }
 
 /* History measurements verified against the authorised 1280px reference. */

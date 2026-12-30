@@ -479,38 +479,43 @@ function LiveTeachingPage({ kind, tab }: { kind: keyof typeof liveTeachingCatalo
   </Shell>;
 }
 
-const learnModules: Array<{ eyebrow: string; title: string; duration: string; icon: LucideIcon }> = [
-  { eyebrow: 'Introduction', title: 'Learning Curriculum Introduction Video', duration: '2 minutes', icon: Play },
-  { eyebrow: 'Module 1', title: 'Introduction & How to Prepare', duration: '5 hours, 51 mins', icon: Glasses },
-  { eyebrow: 'Module 2', title: 'Essential Strategies', duration: '4 hours, 25 mins', icon: ListChecks },
-  { eyebrow: 'Module 3', title: 'Verbal Reasoning', duration: '9 hours, 24 mins', icon: BookOpen },
-  { eyebrow: 'Module 4', title: 'Decision Making', duration: '13 hours, 24 mins', icon: GitBranch },
-  { eyebrow: 'Module 5', title: 'Quantitative Reasoning', duration: '14 hours, 52 mins', icon: Calculator },
-  { eyebrow: 'Module 6', title: 'Situational Judgement', duration: '6 hours, 52 mins', icon: Scale },
-  { eyebrow: 'Module 7', title: 'The Lead Up & Test Day', duration: '2 hours, 41 mins', icon: Lightbulb },
+const learnModules: Array<{ id: number | null; eyebrow: string; title: string; duration: string; icon: LucideIcon }> = [
+  { id: null, eyebrow: 'Introduction', title: 'Learning Curriculum Introduction Video', duration: '2 minutes', icon: Play },
+  { id: 57, eyebrow: 'Module 1', title: 'Introduction & How to Prepare', duration: '5 hours, 51 mins', icon: Glasses },
+  { id: 58, eyebrow: 'Module 2', title: 'Essential Strategies', duration: '4 hours, 25 mins', icon: ListChecks },
+  { id: 59, eyebrow: 'Module 3', title: 'Verbal Reasoning', duration: '9 hours, 24 mins', icon: BookOpen },
+  { id: 60, eyebrow: 'Module 4', title: 'Decision Making', duration: '13 hours, 24 mins', icon: GitBranch },
+  { id: 61, eyebrow: 'Module 5', title: 'Quantitative Reasoning', duration: '14 hours, 52 mins', icon: Calculator },
+  { id: 63, eyebrow: 'Module 6', title: 'Situational Judgement', duration: '6 hours, 52 mins', icon: Scale },
+  { id: 64, eyebrow: 'Module 7', title: 'The Lead Up & Test Day', duration: '2 hours, 41 mins', icon: Lightbulb },
 ];
 
 function LearnPage() {
   return <Shell>
     <section className="page-card sidebar-destination-page learn-page" data-reference-status="functional-partial">
       <h1>Learn</h1>
-      <p id="learn-access-boundary" className="sidebar-data-boundary" role="status">Lesson content and account progress are unavailable in this isolated evaluation.</p>
       <div className="learn-grid">
         {learnModules.map((module, index) => {
           const Icon = module.icon;
+          const local = module.id === 57;
+          // The introductory video is launched from Learn, without a separate public URL.
+          const path = module.id === null ? '/ucat/learn' : '/ucat/learn/module/' + module.id;
           return <article aria-labelledby={`learn-module-${index}-title`} aria-describedby="learn-access-boundary" className="learn-card" key={module.eyebrow}>
             <span className="sidebar-catalogue-icon" aria-hidden="true"><Icon size={25} /></span>
             <div className="sidebar-catalogue-copy">
               <span className="sidebar-catalogue-eyebrow">{module.eyebrow}</span>
-              <h2 id={`learn-module-${index}-title`}>{module.eyebrow === 'Module 1'
-                ? <Link className="learn-module-link" to="/ucat/learn/module/57">{module.title}</Link>
-                : module.title}</h2>
+              <h2 id={`learn-module-${index}-title`} title={module.title}>{local
+                ? <Link className="learn-module-link" to={path}>{module.title}</Link>
+                : <a className="learn-module-link" href={'https://masterucat.medentry.edu.au' + path}
+                    aria-describedby="learn-access-boundary" target="_blank" rel="noopener noreferrer">{module.title}</a>}</h2>
               <span className="sidebar-catalogue-duration">{module.duration}</span>
-              {module.eyebrow !== 'Introduction' && <div className="sidebar-progress-boundary"><i /><span>Progress unavailable locally</span></div>}
             </div>
+            {module.id !== null && <span className="module-source">{local ? 'Practice guide' : 'MedEntry'}{!local && <ExternalLink size={13} aria-hidden="true" />}</span>}
+            {module.id === null && <ExternalLink className="learn-intro-icon" size={13} aria-hidden="true" />}
           </article>;
         })}
       </div>
+      <p id="learn-access-boundary" className="sidebar-data-boundary" role="status">Module 1 includes the practice guide. Other cards open MedEntry in a new tab and may require sign-in. Select the introduction video on the Learn page to play it.</p>
     </section>
   </Shell>;
 }
@@ -794,6 +799,21 @@ function CalendarPage() {
   const days = calendarDays(anchor, view);
   const label = view === 'month' ? monthFormatter.format(anchor) : weekFormatter.formatRange(days[0], days[6]).replace(/\s+/g, ' ');
   const current = view === 'month' ? sameMonth(anchor, today) : days.some((day) => sameDate(day, today));
+
+  useEffect(() => {
+    // A fresh Calendar opens on this month, even when Chrome restores a
+    // scroll position from the much taller weekly timetable on reload.
+    let frame: number | undefined;
+    const revealMonth = () => {
+      frame = window.requestAnimationFrame(() => window.scrollTo(0, 0));
+    };
+    if (document.readyState === 'complete') revealMonth();
+    else window.addEventListener('load', revealMonth, { once: true });
+    return () => {
+      window.removeEventListener('load', revealMonth);
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+    };
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setToday(new Date()), dateOffset(today, 1).getTime() - Date.now() + 1);

@@ -33,7 +33,10 @@ export const catalogue: Record<TrainerId, [string, number, string, string]> = {
 
 export function targetMs(id: TrainerId, level: number, pace: number) {
   const factor = ['graph-table', 'numeric-keypad', 'keyword-scanning'].includes(id) ? 1 - (level - 1) * 0.04 : 1;
-  return Math.round(catalogue[id][1] * pace * factor) * 1000;
+  // Scale the whole seconds shown under Standard. An odd number of seconds
+  // with 50% extra gets the remaining half-second rounded up.
+  const standardSeconds = Math.round(catalogue[id][1] * factor);
+  return Math.ceil(standardSeconds * pace) * 1000;
 }
 
 export function startRound(id: TrainerId, store: TrainerStore, seed: number, started: number): Round {
@@ -76,7 +79,8 @@ export function timerValue(round: Round) {
   if (id === 'graph-table') {
     const time = data.locked === '1' && Number.isFinite(Number(data.stepEnd)) ? Number(data.stepEnd) : elapsedMs;
     const diff = Math.max(0, time - (Number(data.stepStart) || 0));
-    remaining = targetMs(id, round.level, round.pace) - diff;
+    // Keep the step timer aligned with the saved scoring deadline on resume.
+    remaining = limitMs / (2 * graphCount(round.level)) - diff;
   }
   const overtime = remaining < 0;
   return { label: overtime ? 'Additional Time' : 'Time', value: Math.abs(remaining), up: overtime };

@@ -655,15 +655,12 @@
   overflow-x: hidden;
 }
 
-.learn-page > h1 {
-  margin: 8px 0 28px;
-  font-size: 28px;
-  line-height: 36px;
-}
+.page-card.learn-page { padding-top: 24px; }
+.learn-page > h1 { margin: 0 0 20px; font-weight: 700; }
 
 .sidebar-data-boundary {
   max-width: 760px;
-  margin: -16px 0 24px;
+  margin: 16px 0 0;
   color: #6b7280;
   font-size: 13px;
 }
@@ -677,14 +674,24 @@
 
 .learn-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
 }
 
 .skill-trainers-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-@media (max-width: 767px) {
+@media (max-width: 1023px) {
+  .page-card.learn-page { padding: 20px 20px 40px; }
+  .learn-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+}
+
+@media (max-width: 768px) {
   .skill-trainers-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 639px) {
+  .learn-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 .learn-card,
@@ -704,8 +711,40 @@
 }
 
 .learn-card {
-  min-height: 158px;
-  padding: 20px;
+  grid-template-columns: 64px minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  gap: 8px 16px;
+  padding: 24px;
+  overflow-wrap: anywhere;
+}
+
+.learn-card .sidebar-catalogue-icon { width: 64px; height: 64px; }
+.learn-card .sidebar-catalogue-copy { padding-top: 4px; }
+.learn-card .sidebar-catalogue-eyebrow { color: #454545; font-size: 14px; white-space: nowrap; }
+.learn-card .sidebar-catalogue-copy h2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 700;
+}
+.learn-card:focus-within { outline: 3px solid var(--blue); outline-offset: 1px; }
+.learn-card .learn-module-link { outline: none; }
+.learn-card .sidebar-catalogue-duration { margin-top: 4px; }
+.learn-card .module-source { grid-column: 1 / -1; display: flex; align-items: center;
+  gap: 6px; color: #636363; min-height: 20px; font-size: 13px; }
+.learn-card .module-source::before { content: ""; height: 2px; background: #dedede; flex: 1; }
+.learn-card:has(.module-source) { min-height: 186px; }
+.learn-intro-icon { position: absolute; top: 8px; right: 8px; color: #636363; pointer-events: none; }
+.learn-card:has(.learn-intro-icon) { grid-template-rows: 1fr; }
+
+@media (max-width: 1023px) {
+  .learn-card { padding: 16px; }
+}
+
+@media (min-width: 1024px) and (max-width: 1099px) {
+  .learn-card { padding-right: 12px; row-gap: 0; }
 }
 
 .page-card.skill-trainers-page { padding-top: 24px; }
@@ -723,6 +762,15 @@
 .skill-trainer-card .sidebar-catalogue-copy h2 { font-size: 16px; font-weight: 700; line-height: 20px; }
 .skill-trainer-card .skill-level-boundary { margin-top: 0; font-size: 14px; line-height: 20px; }
 .skill-trainer-card .sidebar-catalogue-copy { overflow-wrap: anywhere; }
+/* Let the longest words use the inside edge of narrow cards before wrapping. */
+@media (min-width: 769px) and (max-width: 865px) {
+  .skill-trainer-card .sidebar-catalogue-copy { min-width: min(96px, calc(100% + 20px)); }
+}
+@media (min-width: 769px) and (max-width: 805px) {
+  .skill-trainer-card { column-gap: 12px; }
+  .skill-trainer-card .sidebar-catalogue-copy p { font-size: 15px; }
+}
+.skill-trainer-card .skill-level-boundary { overflow-wrap: normal; }
 .skill-trainer-card .skill-level-boundary strong { color: #82b440; }
 
 .sidebar-catalogue-icon {
@@ -753,26 +801,7 @@
   line-height: 24px;
 }
 
-.sidebar-catalogue-duration {
-  margin-top: 28px;
-  color: #929292;
-}
-
-.sidebar-progress-boundary {
-  display: grid;
-  grid-template-columns: minmax(60px, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  margin-top: auto;
-  padding-top: 20px;
-  color: #8a8a8a;
-  font-size: 11px;
-}
-
-.sidebar-progress-boundary i {
-  height: 2px;
-  background: #dedede;
-}
+.sidebar-catalogue-duration { color: #737373; }
 
 .skill-trainer-card p {
   margin: 16px 0;
@@ -1595,10 +1624,6 @@
 }
 
 @media (max-width: 1200px) {
-  .learn-grid {
-    grid-template-columns: 1fr;
-  }
-
   .analytics-type-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1931,15 +1956,6 @@
 
   .community-social-boundary {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .learn-card {
-    grid-template-columns: 1fr;
-    padding: 18px;
-  }
-
-  .sidebar-progress-boundary {
-    grid-template-columns: 1fr;
   }
 
   .analytics-type-grid {

@@ -1326,7 +1326,8 @@ test('Results keeps first and last bars and numbers clickable while an oversized
   await expect(links).toHaveCount(88);
   for (const [width, height] of [[1280, 720], [390, 844], [769, 720]]) {
     await page.setViewportSize({ width, height });
-    for (const [position, selector] of [[88, 'span'], [1, 'small']] as const) {
+    // Alternate ends to require a fresh wheel scroll before every click.
+    for (const [position, selector] of [[88, 'span'], [1, 'small'], [88, 'small'], [1, 'span']] as const) {
       await expect.poll(() => chart.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
       await chart.evaluate(node => node.scrollIntoView({ block: 'center' }));
       const bounds = (await chart.boundingBox())!;
@@ -1353,6 +1354,13 @@ test('Results keeps first and last bars and numbers clickable while an oversized
       await expect(page.locator('.review-pagination [aria-current="page"]')).toHaveText(String(position));
       await page.goBack();
       await expectVisibleReturnLink(link);
+      const restored = await link.evaluate(node => {
+        const mark = node.getBoundingClientRect();
+        const plot = node.parentElement!.getBoundingClientRect();
+        return { left: mark.left - plot.left, right: plot.right - mark.right };
+      });
+      expect(restored.left).toBeGreaterThanOrEqual(0);
+      expect(restored.right).toBeGreaterThanOrEqual(0);
     }
     await page.getByRole('button', { name: 'GROUP BY UNIT' }).click();
   }

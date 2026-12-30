@@ -1,26 +1,34 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-async function expectCatalogueNavigation(page: Page, selector: string, articleCount: number, onlyHref?: string) {
+async function expectCatalogueNavigation(page: Page, selector: string, articleCount: number, hrefs: string[] = []) {
   const catalogue = page.locator(selector);
   await expect(catalogue.getByRole('article')).toHaveCount(articleCount);
   const controls = catalogue.locator('a, button, [role="button"], [tabindex]');
-  await expect(controls).toHaveCount(onlyHref ? 1 : 0);
-  if (onlyHref) {
-    await expect(catalogue.getByRole('link')).toHaveAttribute('href', onlyHref);
-  }
-
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  let reachedLink = false;
-  for (let index = 0; index < 24; index += 1) {
-    await page.keyboard.press('Tab');
-    if (await catalogue.evaluate((element) => element.contains(document.activeElement))) {
-      expect(onlyHref).toBeDefined();
-      await expect(catalogue.getByRole('link')).toBeFocused();
-      reachedLink = true;
+  await expect(controls).toHaveCount(hrefs.length);
+  const links = catalogue.getByRole('link');
+  for (const [index, href] of hrefs.entries()) {
+    const link = links.nth(index);
+    await expect(link).toHaveAttribute('href', href);
+    if (href.startsWith('https://')) {
+      await expect(link).toHaveAttribute('target', '_blank');
+      await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     }
   }
-  expect(reachedLink).toBe(Boolean(onlyHref));
+
+  if (hrefs.length) {
+    await links.first().focus();
+    for (let i = 1; i < hrefs.length; i++) {
+      await page.keyboard.press('Tab');
+      await expect(links.nth(i)).toBeFocused();
+    }
+    return;
+  }
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  for (let index = 0; index < 24; index += 1) {
+    await page.keyboard.press('Tab');
+    expect(await catalogue.evaluate((element) => element.contains(document.activeElement))).toBe(false);
+  }
 }
 
 const boundaryDestinations = [
@@ -626,11 +634,11 @@ test('desktop sidebar remains usable in the current page when local preferences 
   await expect(rail.getByRole('link', { name: 'Subtest Mocks' })).toHaveAttribute('aria-current', 'page');
 });
 
-test('Learn reproduces the observed catalogue without exposing connected lessons or progress', async ({ page }) => {
+test('Learn links to every observed module and distinguishes local guides from external lessons', async ({ page }) => {
   await page.goto('/ucat/learn');
   await expect(page.getByRole('heading', { name: 'Learn', exact: true })).toBeVisible();
   await expect(page.locator('.learn-page')).toHaveAttribute('data-reference-status', 'functional-partial');
-  await expect(page.getByRole('status')).toContainText('Lesson content and account progress are unavailable');
+  await expect(page.getByRole('status')).toContainText('Other cards open MedEntry in a new tab');
   await expect(page.locator('.learn-card')).toHaveCount(8);
   await expect(page.locator('.learn-card h2')).toHaveText([
     'Learning Curriculum Introduction Video',
@@ -654,8 +662,11 @@ test('Learn reproduces the observed catalogue without exposing connected lessons
   ]);
   const introduction = page.getByRole('article', { name: 'Learning Curriculum Introduction Video', exact: true });
   await expect(introduction).toBeVisible();
-  await expect(introduction).toHaveAccessibleDescription('Lesson content and account progress are unavailable in this isolated evaluation.');
-  await expectCatalogueNavigation(page, '.learn-grid', 8, '/ucat/learn/module/57');
+  await expect(introduction).toHaveAccessibleDescription(/Select the introduction video on the Learn page/);
+  const learn = 'https://masterucat.medentry.edu.au/ucat/learn';
+  await expectCatalogueNavigation(page, '.learn-grid', 8, [
+    learn, '/ucat/learn/module/57', ...[58, 59, 60, 61, 63, 64].map(id => learn + '/module/' + id),
+  ]);
   await expect(page.getByRole('link', { name: 'Learn', exact: true })).toHaveClass(/active/);
   const moduleLink = page.locator('.learn-grid').getByRole('link', { name: /Introduction & How to Prepare/ });
   await moduleLink.press('Enter');
@@ -1172,8 +1183,12 @@ test('Calendar desktop geometry and phone controls survive resize and reload', a
   const scroll = page.getByRole('region', { name: 'Calendar week dates' });
   await scroll.press('ArrowRight');
   await expect.poll(() => scroll.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+  // Keyboard focus does not scroll the document equally on every platform.
+  await page.evaluate(() => window.scrollTo(0, window.innerHeight));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   await page.reload();
   await expect.poll(() => rect('.calendar-page h1')).toEqual([40, 96, 310, 32]);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   await expect.poll(() => rect('.calendar-icon-button')).toEqual([40, 152, 50, 50]);
   await expect.poll(() => rect('.calendar-grid tbody td')).toEqual([41, 292, 44, 84]);
   await expect(page.locator('.calendar-month-navigation h2')).toHaveText('December 2026');
@@ -1196,16 +1211,21 @@ test('sidebar boundary pages remain usable after mobile resize without a refresh
 
 test('observed Learn and Skill Trainer catalogues reflow without refresh at required widths', async ({ page }) => {
   for (const catalogue of [
-    { route: '/ucat/learn', title: 'Learn', grid: '.learn-grid', desktopColumns: 3 },
-    { route: '/ucat/skill-trainers', title: 'Skill Trainers', grid: '.skill-trainers-grid', desktopColumns: 2 },
+    { route: '/ucat/learn', title: 'Learn', grid: '.learn-grid', desktopColumns: 3, tabletColumns: 2 },
+    { route: '/ucat/skill-trainers', title: 'Skill Trainers', grid: '.skill-trainers-grid', desktopColumns: 2, tabletColumns: 1 },
   ]) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(catalogue.route);
     for (const viewport of [
       { width: 1440, height: 900, columns: catalogue.desktopColumns },
-      { width: 1024, height: 768, columns: 1 },
-      { width: 768, height: 700, columns: 1 },
+      { width: 1024, height: 768, columns: catalogue.desktopColumns },
+      { width: 1023, height: 768, columns: 2 },
+      { width: 769, height: 700, columns: 2 },
+      { width: 768, height: 700, columns: catalogue.tabletColumns },
+      { width: 640, height: 700, columns: catalogue.tabletColumns },
+      { width: 639, height: 700, columns: 1 },
       { width: 390, height: 844, columns: 1 },
+      { width: 320, height: 640, columns: 1 },
     ]) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(viewport.width);
