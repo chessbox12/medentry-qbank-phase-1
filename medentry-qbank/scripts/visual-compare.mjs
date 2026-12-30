@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
-import { captureStateErrors } from './visual-state.ts';
+import { captureDiagnosis, captureStateErrors } from './visual-state.ts';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const manifestPath = resolve(projectRoot, process.env.MEDENTRY_VISUAL_MANIFEST ?? 'evaluation/visual-manifest.json');
@@ -53,7 +53,10 @@ for (const comparison of manifest.comparisons) {
 
   const stateErrors = captureStateErrors(reference, actual, comparison.stateProbes, comparison.expectedDimensions);
   if (stateErrors.length > 0) {
-    results.push({ id: comparison.id, status: 'failed', error: `Capture state mismatch: ${stateErrors.join(', ')}` });
+    const setup = comparison.id === 'practice-category'
+      ? ' Use 1440 × 1130 with an unfinished VR practice attempt and hover Reading Comprehension.' : '';
+    results.push({ id: comparison.id, status: 'failed',
+      error: `Capture state mismatch: ${stateErrors.join(', ')}. ${captureDiagnosis(stateErrors)}${setup}` });
     failed = true;
     continue;
   }

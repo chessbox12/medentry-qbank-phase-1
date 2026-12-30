@@ -5,7 +5,7 @@ import { assertMockSection } from '../server/mock-section.js';
 import { assertValidQuestionResponse, practiceVisits, updatedFlags } from '../server/response-validation.js';
 import { historySummary } from '../server/history.js';
 import { practiceClocks } from '../server/practice-clock.js';
-import { activePracticeIds, completePassageGroups, hasRetryReview, leastSeenFirst, practiceAvailability, readableQuestion, readableReview, retryInventory, validateDmCategories, validatePracticeCount } from '../server/practice-selection.js';
+import { activePracticeIds, completePassageGroups, retrySelection, leastSeenFirst, practiceAvailability, readableQuestion, readableReview, retryInventory, validateDmCategories, validatePracticeCount } from '../server/practice-selection.js';
 
 const clocks = practiceClocks();
 function practiceNow(attempt: Attempt) {
@@ -614,15 +614,12 @@ export const demoApi = {
       updatedAt: new Date().toISOString(),
     });
   },
-  retry: async (id: string) => {
+  retry: async (id: string, requestedSection?: Section) => {
     const attempt = withExpiry(id).attempt;
     if (attempt.status !== 'submitted') throw new Error('Submit the original attempt before retrying');
     if (attempt.bankVersion !== BANK_VERSION) throw new Error('The question bank has changed. Review is still available.');
-    if (!hasRetryReview(attempt, activePracticeQuestion)) throw new Error('Cannot retry an incomplete or inconsistent saved review.');
-    const section = attempt.section;
-    const incorrect = attempt.review.filter(q => responseScore(q.correct, attempt.responses[q.id]).earned < 1).map(q => q.id);
-    if (!incorrect.length) throw new Error('There are no incorrect questions to retry');
-    return createAttempt({ activityType: 'practice', section, mode: 'untimed', retryQuestionIds: incorrect });
+    const selection = retrySelection(attempt, requestedSection, activePracticeQuestion);
+    return createAttempt({ activityType: 'practice', mode: 'untimed', ...selection });
   },
   remove: async (id: string) => {
     const record = findAttempt(id);

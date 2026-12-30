@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { captureStateErrors } from '../../scripts/visual-state.js';
+import { captureDiagnosis, captureStateErrors } from '../../scripts/visual-state.js';
 
 const probes = [
   { name: 'resting All card top', x: 986, y: 214, rgb: [224, 224, 224] },
@@ -23,6 +23,22 @@ test('Category requires both measured landmarks in the reference and new capture
   const resting = syntheticImage();
   resting.data.set([224, 224, 224, 255], (302 * resting.width + 986) * 4);
   expect(captureStateErrors(current, resting, probes)).toEqual(['actual hovered second card top']);
+});
+
+test('distinguishes an obsolete reference from a regression without ignoring either', () => {
+  const current = syntheticImage(), other = syntheticImage(4);
+  expect(captureDiagnosis(captureStateErrors(other, current, probes))).toContain('Recapture the reference privately');
+  expect(captureDiagnosis(captureStateErrors(current, other, probes))).toContain('Inspect the current layout');
+  expect(captureDiagnosis(captureStateErrors(other, other, probes))).toContain('Both images');
+  expect(captureDiagnosis(captureStateErrors(current, current, probes))).toBe('');
+});
+
+test('all comparisons reject stale shared shell or theme renders', () => {
+  const manifest = JSON.parse(readFileSync('evaluation/visual-manifest.json', 'utf8'));
+  expect(manifest.sharedSources).toEqual(expect.arrayContaining([
+    'src/components/Shell.tsx', 'src/components/HeaderMenus.tsx', 'src/styles/header-menus.css',
+    'src/theme.ts', 'src/theme-palette.ts', 'vite.config.ts',
+  ]));
 });
 
 test('invalid coordinates cannot wrap to another row or match a transparent pixel', () => {

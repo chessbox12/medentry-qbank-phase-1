@@ -1,5 +1,6 @@
 import type { Attempt, PublicQuestion, ReviewQuestion, Section } from '../src/types.js';
-import { responseScore } from './fixtures.js';
+import { definitions, questionById, questionIds as rehearsalIds, responseScore } from './fixtures.js';
+import { hasValidScore, validSection } from '../src/scoreIntegrity.js';
 import { isValidQuestionResponse } from './response-validation.js';
 
 export const dmMaximumCategories = 4;
@@ -113,6 +114,66 @@ export function hasRetryReview(attempt: Attempt, lookup?: ActiveQuestion): attem
     const current = lookup(q.id);
     return current?.section === section && current.category === q.category;
   });
+}
+
+// Compare the exercise that would actually be retried. Answer keys are maps
+// (order-independent), whereas choices and table cells have a fixed order.
+function rehearsalContent(q: ReviewQuestion) {
+  const correct = q.correct;
+  return JSON.stringify([
+    q.prompt, q.stimulus, q.groupId, q.category, q.renderer,
+    q.options?.map(({ id, text }) => [id, text]),
+    q.statements?.map(({ id, text }) => [id, text]),
+    q.table && [q.table.caption, q.table.columns, q.table.rows],
+    q.assets?.map(({ role, path, view }) => [role, path, view]),
+    typeof correct === 'string' ? correct : Object.keys(correct).sort().map(key => [key, correct[key]]),
+  ]);
+}
+
+// A full rehearsal is always synthetic. Check the complete saved paper in
+// its original order before offering any part of it as a new practice set.
+// Never substitute imported questions for an unavailable rehearsal section.
+export function missedRehearsalSections(attempt: Attempt, lookup: ActiveQuestion) {
+  const { review, responses } = attempt;
+  if (attempt.activityType !== 'full' || attempt.status !== 'submitted' || attempt.section !== null
+    || !definitions.some(d => d.type === 'full' && d.rehearsal && d.available && d.id === attempt.definitionId)
+    || !readableReview(review) || !hasValidScore(attempt.score, attempt)) return null;
+  const missed: Partial<Record<Section, string[]>> = {};
+  let index = 0;
+  for (const section of ['VR', 'DM', 'QR', 'SJT'] as const) {
+    const expected = rehearsalIds(section);
+    const ids = attempt.questionIds[section];
+    if (!ids || ids.length !== expected.length) return null;
+    const retryIds: string[] = [];
+    let available = true;
+    for (const [position, id] of ids.entries()) {
+      const q = review[index++];
+      const original = questionById(id);
+      if (id !== expected[position] || q?.id !== id || q.section !== section || !original
+        || rehearsalContent(q) !== rehearsalContent(original)
+        || (Object.hasOwn(responses, id) && !isValidQuestionResponse(q, responses[id]))) return null;
+      const current = lookup(id);
+      if (current?.section !== section || current.category !== q.category) available = false;
+      if (responseScore(q.correct, responses[id]).earned < 1) retryIds.push(id);
+    }
+    if (available && retryIds.length) missed[section] = retryIds;
+  }
+  return missed;
+}
+
+export function retrySelection(attempt: Attempt, section: unknown, lookup: ActiveQuestion) {
+  if (attempt.activityType === 'full') {
+    if (!validSection(section)) throw new Error('Choose a section to retry');
+    const retryQuestionIds = missedRehearsalSections(attempt, lookup)?.[section];
+    if (!retryQuestionIds?.length) throw new Error('No eligible missed questions in this saved section.');
+    return { section, retryQuestionIds };
+  }
+  if (section !== undefined || !hasRetryReview(attempt, lookup)) {
+    throw new Error('Cannot retry an incomplete or inconsistent saved review.');
+  }
+  const retryQuestionIds = attempt.review.filter(q => responseScore(q.correct, attempt.responses[q.id]).earned < 1).map(q => q.id);
+  if (!retryQuestionIds.length) throw new Error('There are no incorrect questions to retry');
+  return { section: attempt.section, retryQuestionIds };
 }
 
 type QuestionLookup = (id: string) => Pick<PublicQuestion, 'id' | 'groupId'> | undefined;

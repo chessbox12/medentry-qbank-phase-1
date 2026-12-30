@@ -33,7 +33,7 @@ type DemoApi = {
   bootstrap: () => Promise<Bootstrap>;
   endSection: (id: string) => Promise<Attempt>;
   beginSection: (id: string) => Promise<Attempt>;
-  retry: (id: string) => Promise<Attempt>;
+  retry: (id: string, section?: Section) => Promise<Attempt>;
   remove: (id: string) => Promise<void>;
 };
 
@@ -761,6 +761,74 @@ describe('static demo attempt integrity', () => {
 
     expect(history.attempts.slice(0, 2).map((attempt) => attempt.id)).toEqual([newer.id, older.id]);
     expect(history.attempts.find((attempt) => attempt.id === older.id)?.updatedAt).toBe('2026-12-27T01:02:00.000Z');
+  });
+
+  it('retries only the selected full rehearsal misses in order without modifying the paper', async () => {
+    let paper = await demoApi.start({ activityType: 'full', definitionId: 'phase1-full-rehearsal' });
+    const { VR, DM, QR, SJT } = paper.questionIds;
+    for (const section of ['VR', 'DM', 'QR', 'SJT']) {
+      if (section === 'VR' || section === 'QR') {
+        for (const id of section === 'VR' ? VR.slice(0, 1) : QR) {
+          await demoApi.save(paper.id, { response: { questionId: id, value: questionById(id)!.correct } });
+        }
+      }
+      if (section === 'DM') {
+        const [entry] = Object.entries(questionById(DM[0])!.correct);
+        await demoApi.save(paper.id, { response: { questionId: DM[0], value: Object.fromEntries([entry]) } });
+      }
+      paper = await demoApi.endSection(paper.id);
+      if (section !== 'SJT') paper = await demoApi.beginSection(paper.id);
+    }
+    const before = await demoApi.attempt(paper.id);
+    const history = await demoApi.bootstrap();
+    expect(before.score?.partial).toBe(1);
+    expect(history.attempts[0].retrySections).toEqual({ VR: VR.length - 1, DM: DM.length, SJT: SJT.length });
+    expect(history.attempts[0]).not.toHaveProperty('review');
+    expect(history.retryAvailability?.VR?.count).toBe(0);
+    await expect(demoApi.retry(paper.id)).rejects.toThrow(/section/i);
+    await expect(demoApi.retry(paper.id, 'QR')).rejects.toThrow(/eligible/i);
+    expect((await demoApi.bootstrap()).attempts).toHaveLength(1);
+    for (const [section, misses] of [['VR', VR.slice(1)], ['DM', DM], ['SJT', SJT]] as const) {
+      const practice = await demoApi.retry(paper.id, section);
+      expect(practice).toMatchObject({ activityType: 'practice', section, mode: 'untimed', deadline: null, responses: {} });
+      expect(practice.id).not.toBe(paper.id);
+      expect(practice.questions.map(q => q.id)).toEqual(misses);
+      expect(practice.questions.every(q => !('correct' in q))).toBe(true);
+    }
+    expect(await demoApi.attempt(paper.id)).toEqual(before);
+    const changed = historySummary(paper, paper.bankVersion, false, id => DM.includes(id) ? undefined : questionById(id));
+    expect(changed.retrySections).toEqual({ VR: VR.length - 1, SJT: SJT.length });
+  });
+
+  it('never builds a section retry from a damaged, retired or unrelated full rehearsal', async () => {
+    let paper = await demoApi.start({ activityType: 'full', definitionId: 'phase1-full-rehearsal' });
+    for (let i = 0; i < 4; i++) {
+      paper = await demoApi.endSection(paper.id);
+      if (i < 3) paper = await demoApi.beginSection(paper.id);
+    }
+    const review = paper.review!;
+    const extraStatement = review.map(q => q.renderer === 'yesno' ? {
+      ...q, statements: [...q.statements!, { id: 'extra', text: 'Added item' }],
+      correct: { ...(q.correct as Record<string, string>), extra: 'Yes' },
+    } : q);
+    for (const patch of [
+      { review: review.slice(0, -1) }, { review: [...review].reverse() },
+      { review: extraStatement },
+      { review: [{ ...review[0], options: review[0].options!.slice(0, -1) }, ...review.slice(1)] },
+      { review: [{ ...review[0], prompt: 'Changed item' }, ...review.slice(1)] },
+      { review: review.map(q => q.table ? { ...q, table: { ...q.table, rows: q.table.rows.slice(1) } } : q) },
+      { review: [{ ...review[0], correct: 'A' }, ...review.slice(1)] },
+      { score: { ...paper.score, correct: 1 } }, { definitionId: 'official-definitions-phase2' },
+      { bankVersion: 'retired' }, { questionIds: { ...paper.questionIds, QR: [] } },
+    ]) {
+      const raw = JSON.stringify([{ ...paper, ...patch }]);
+      localStorage.setItem(storageKey, raw);
+      const summary = (await demoApi.bootstrap()).attempts[0];
+      expect(summary.retryUnavailable).toBe(true);
+      expect(summary.retrySections).toEqual({});
+      await expect(demoApi.retry(paper.id, 'DM')).rejects.toThrow();
+      expect(localStorage.getItem(storageKey)).toBe(raw);
+    }
   });
 
   it('counts only active section time for a full mock', async () => {

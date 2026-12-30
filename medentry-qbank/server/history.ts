@@ -1,11 +1,17 @@
 import type { Attempt, HistoryItem, Section } from '../src/types.js';
-import { hasRetryReview, readableReview } from './practice-selection.js';
+import { hasRetryReview, missedRehearsalSections, readableReview } from './practice-selection.js';
 
 // Only include category names in history. The active bank may have changed
 // since submission, so a submitted attempt uses its saved review snapshot.
 export function historySummary(attempt: Attempt, bankVersion: string, eligible?: boolean,
   lookup?: Parameters<typeof hasRetryReview>[1]): HistoryItem {
   const { questions, review, ...summary } = attempt;
+  if (attempt.activityType === 'full' && attempt.status === 'submitted') {
+    const missed = lookup && attempt.bankVersion === bankVersion && missedRehearsalSections(attempt, lookup);
+    return missed
+      ? { ...summary, retrySections: Object.fromEntries(Object.entries(missed).map(([key, ids]) => [key, ids.length])) }
+      : { ...summary, retryUnavailable: true, retrySections: {} };
+  }
   // Rehearsals do not contribute to the ordinary Practice retry inventory.
   // Validate their snapshot before omitting review rows from the summary.
   if (attempt.activityType === 'subtest' && attempt.status === 'submitted' &&

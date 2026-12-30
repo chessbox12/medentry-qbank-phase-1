@@ -1412,6 +1412,69 @@ test('Completed subtest review offers a responsive choice without creating an at
   expect((await (await request.get(`${apiRoot}/attempts/${prior.id}`)).json()).status).toBe('submitted');
 });
 
+test('Full rehearsal Review preserves the original and retries just the chosen section', async ({ page, request }) => {
+  const saved = await submitAttempt(request, { activityType: 'full', definitionId: 'phase1-full-rehearsal' });
+  const url = apiRoot + '/attempts/' + saved.id;
+  const original = await (await request.get(url)).json();
+  const writes: string[] = [];
+  page.on('request', req => { if (req.method() === 'POST') writes.push(new URL(req.url()).pathname); });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/full-exam-mocks');
+  const row = page.locator('.mock-row.rehearsal');
+  await expect(row.getByRole('button', { name: 'RETAKE' })).toBeVisible();
+  const open = row.getByRole('button', { name: 'REVIEW' });
+  const dialog = page.getByRole('dialog', { name: 'Review Attempt' });
+  const retry = dialog.getByRole('button', { name: 'RETRY' });
+  const review = dialog.getByRole('button', { name: 'REVIEW' });
+  await open.click();
+  await expect(review).toBeFocused();
+  await expectBox(retry, { x: 350, y: 340, width: 93, height: 50 });
+  await expectBox(review, { x: 455, y: 340, width: 102, height: 50 });
+  await page.keyboard.press('Escape');
+  await expect(open).toBeFocused();
+  await open.press('Enter');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectBox(retry, { x: 40, y: 490, width: 294, height: 50 });
+  await expectBox(review, { x: 136, y: 552, width: 102, height: 50 });
+  await retry.click();
+  const picker = page.getByRole('dialog', { name: 'Retry missed questions' });
+  await expect(picker.getByRole('button', { name: /Verbal Reasoning/ })).toBeFocused();
+  await picker.getByRole('button', { name: 'Back' }).click();
+  await expect(review).toBeFocused();
+  await review.click();
+  await expect(page).toHaveURL('/results/' + saved.id);
+  await page.goto('/ucat/qbank/full-exam-mocks');
+  await open.click();
+  await retry.click();
+  await page.setViewportSize({ width: 320, height: 480 });
+  const choose = picker.getByRole('button', { name: 'Decision Making (' + saved.questionIds.DM.length + ')' });
+  await expectInsideViewport(page, choose);
+  expect(writes).toEqual([]);
+  await choose.evaluate(el => { (el as HTMLButtonElement).click(); (el as HTMLButtonElement).click(); });
+  await expect(page).toHaveURL(/\/attempt\//);
+  expect(writes).toEqual(['/api/attempts/' + saved.id + '/retry']);
+  const practice = await (await request.get(apiRoot + '/attempts/' + page.url().split('/').at(-1))).json();
+  expect(practice).toMatchObject({ section: 'DM', activityType: 'practice', mode: 'untimed',
+    questionIds: { VR: [], DM: saved.questionIds.DM, QR: [], SJT: [] } });
+  expect(await (await request.get(url)).json()).toEqual(original);
+});
+
+test('Full rehearsal Review remains available without eligible saved sections', async ({ page, request }) => {
+  const saved = await submitAttempt(request, { activityType: 'full', definitionId: 'phase1-full-rehearsal' });
+  await page.route('**/api/bootstrap', async route => {
+    const response = await route.fetch();
+    const body = await response.json() as Bootstrap;
+    body.attempts[0].retrySections = { VR: -1, DM: 0, QR: 1.1, SJT: 1_000_000 };
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/ucat/qbank/full-exam-mocks');
+  await page.locator('.mock-row.rehearsal').getByRole('button', { name: 'REVIEW' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Review Attempt' });
+  await expect(dialog.getByRole('button', { name: 'RETRY' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'REVIEW' }).click();
+  await expect(page).toHaveURL('/results/' + saved.id);
+});
+
 test('Mock review opens the latest actual submission across offsets and malformed timestamps', async ({ page, request }) => {
   const completed = await submitAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
   await page.route('**/api/bootstrap', async route => {

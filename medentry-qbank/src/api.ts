@@ -37,7 +37,9 @@ const serverApi = {
   beginSection: (id: string, expectedSectionIndex?: number) => request<Attempt>(`/api/attempts/${id}/section/begin`, {
     method: 'POST', body: JSON.stringify({ expectedSectionIndex }),
   }),
-  retry: (id: string) => request<Attempt>(`/api/attempts/${id}/retry`, { method: 'POST' }),
+  retry: (id: string, section?: Section) => request<Attempt>(`/api/attempts/${id}/retry`, {
+    method: 'POST', body: section === undefined ? undefined : JSON.stringify({ section }),
+  }),
   remove: (id: string) => request<void>(`/api/attempts/${id}`, { method: 'DELETE' }),
 };
 

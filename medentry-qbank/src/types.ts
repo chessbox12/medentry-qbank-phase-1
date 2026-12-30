@@ -85,7 +85,12 @@ export type Definition = {
   rehearsal: boolean;
 };
 
-export type HistoryItem = Omit<Attempt, 'questions' | 'review'> & { historyCategories?: string[]; retryUnavailable?: boolean };
+export type HistoryItem = Omit<Attempt, 'questions' | 'review'> & {
+  historyCategories?: string[];
+  retryUnavailable?: boolean;
+  /** Counts only. Submitted full rehearsals can open one untimed practice set at a time. */
+  retrySections?: Partial<Record<Section, number>>;
+};
 
 export type Bootstrap = {
   bankVersion: string;

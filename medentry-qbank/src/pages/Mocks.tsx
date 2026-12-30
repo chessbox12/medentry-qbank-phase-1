@@ -261,7 +261,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   const nextMock = fixtureDefinitions[0];
   // Only a saved rehearsal can be reviewed here. Never retarget an open
   // decision to another submission if the catalogue refreshes at expiry.
-  const review = kind === 'subtest' && reviewId ? data.attempts.find(item =>
+  const review = reviewId ? data.attempts.find(item =>
     item.id === reviewId && item.status === 'submitted' &&
     fixtureDefinitions.some(definition => matchesRehearsal(item, definition))) : undefined;
   const pendingDefinition = restartCandidate
@@ -320,9 +320,9 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
               }}>Rehearsal guide</button>}
           </div><div className="mock-actions">
             {completed && <><span className="score-label">{hasValidScore(completed.score, completed) ? `Raw score: ${completed.score.earned}/${completed.score.possible}` : 'Raw score unavailable'}</span>
-              <button className="text-button green" disabled={Boolean(busy)} aria-haspopup={kind === 'subtest' ? 'dialog' : undefined}
-                onClick={() => kind === 'subtest' ? setReviewId(completed.id) : navigate(`/results/${completed.id}`)}>REVIEW</button></>}
-            {active ? restartRequired ? <><span className="stale-attempt-note" role="status">Question bank updated · restart required</span><button className="button outline" disabled={Boolean(busy)} onClick={() => setRestartCandidate(active.id)}>RESTART</button></> : <button className="button outline" disabled={Boolean(busy)} onClick={() => navigate(`/attempt/${active.id}`)}>CONTINUE</button> : definition.available ? <button className="button outline" disabled={Boolean(busy)} onClick={() => start(definition)}>{completed ? 'RETRY' : 'ATTEMPT'}</button> : <button className="button outline catalog-attempt" disabled aria-label={`${definition.label} unavailable until Phase 2`}>UNAVAILABLE</button>}
+              <button className="text-button green" disabled={Boolean(busy)} aria-haspopup="dialog"
+                onClick={() => setReviewId(completed.id)}>REVIEW</button></>}
+            {active ? restartRequired ? <><span className="stale-attempt-note" role="status">Question bank updated · restart required</span><button className="button outline" disabled={Boolean(busy)} onClick={() => setRestartCandidate(active.id)}>RESTART</button></> : <button className="button outline" disabled={Boolean(busy)} onClick={() => navigate(`/attempt/${active.id}`)}>CONTINUE</button> : definition.available ? <button className="button outline" disabled={Boolean(busy)} onClick={() => start(definition)}>{completed ? kind === 'full' ? 'RETAKE' : 'RETRY' : 'ATTEMPT'}</button> : <button className="button outline catalog-attempt" disabled aria-label={`${definition.label} unavailable until Phase 2`}>UNAVAILABLE</button>}
           </div></div>;
         })}
         {!visibleDefinitions.length && <div className="mock-filter-empty" role="status">
@@ -355,32 +355,48 @@ function ReviewAttempt({ attempt, latest, close }: { attempt: HistoryItem; lates
   const heading = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
+  const chooser = useRef<HTMLDivElement>(null);
+  const [choosing, setChoosing] = useState(false);
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   const score = attempt.score;
-  const unavailable = !latest || !canPracticeAgain(attempt, error ? null : data) || !hasValidScore(score, attempt)
+  const full = attempt.activityType === 'full';
+  const sections = mockSections.filter(section => {
+    const count = attempt.retrySections?.[section];
+    return typeof count === 'number' && Number.isInteger(count) && count > 0 &&
+      count <= (attempt.questionIds?.[section]?.length ?? 0) && count <= (data?.fixtureCounts[section] ?? 0)
+      && !data?.importedSections?.includes(section);
+  });
+  const eligible = full
+    ? !error && !attempt.retryUnavailable && data?.bankVersion && data.bankVersion === attempt.bankVersion
+    : canPracticeAgain(attempt, error ? null : data);
+  const unavailable = !latest || !eligible || !hasValidScore(score, attempt)
     ? 'Retry is unavailable for this saved attempt.'
-    : score.correct === score.possible ? 'There are no incorrect questions to retry.' : '';
+    : score.correct === score.possible ? 'There are no incorrect questions to retry.'
+      : full && !sections.length ? 'Retry is unavailable for this saved attempt.' : '';
   useLayoutEffect(() => {
     const panel = dialog.current!;
     const root = document.documentElement;
     const previous = root.style.overflow;
     panel.showModal();
     root.style.overflow = 'hidden';
-    reviewButton.current?.focus({ preventScroll: true });
     return () => {
       panel.close();
       root.style.overflow = previous;
     };
   }, []);
-  const retry = async () => {
-    if (pending.current || unavailable) return;
+  useLayoutEffect(() => {
+    if (choosing) chooser.current?.querySelector<HTMLButtonElement>('button:enabled')?.focus();
+    else reviewButton.current?.focus({ preventScroll: true });
+  }, [choosing, unavailable, failure]);
+  const retry = async (section?: Section) => {
+    if (pending.current || unavailable || (full && (!section || !sections.includes(section)))) return;
     pending.current = true;
     setBusy(true);
     setFailure('');
     try {
-      const practice = await api.retry(attempt.id);
+      const practice = await api.retry(attempt.id, section);
       if (dialog.current?.open) navigate(`/attempt/${practice.id}`);
       void refresh().catch(() => undefined);
     } catch (cause) {
@@ -390,24 +406,38 @@ function ReviewAttempt({ attempt, latest, close }: { attempt: HistoryItem; lates
       setFailure(cause instanceof Error ? cause.message : 'Could not retry this attempt.');
     }
   };
-  return <dialog ref={dialog} className="mock-review-choice" aria-labelledby={heading} aria-busy={busy}
+  return <dialog ref={dialog} className="mock-review-choice" data-full={full} aria-labelledby={heading} aria-busy={busy}
     onCancel={event => { event.preventDefault(); if (!pending.current) close(); }}
     onClick={event => {
       if (pending.current || event.target !== event.currentTarget) return;
       const box = event.currentTarget.getBoundingClientRect();
       if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) close();
     }}>
-    <h2 id={heading}>Review Attempt</h2>
-    <p className="mock-review-advice">Try the questions you missed before reading the explanations. Retry opens just the questions you got wrong or left unanswered on your latest attempt. See our <a href="https://masterucat.medentry.edu.au/ucat/learn/how-to-gain-the-most-from-your-practice-attempts/1" target="_blank" rel="noopener noreferrer">guide</a> for tips on reviewing your subtest mocks.</p>
-    <p>What would you like to do?</p>
-    {unavailable && <p role="status">{unavailable}</p>}
-    {failure && <p role="alert">{failure}</p>}
-    <div className="mock-review-actions">
-      <button type="button" disabled={busy || Boolean(unavailable)} onClick={retry}>RETRY</button>
-      <button type="button" ref={reviewButton} disabled={busy} onClick={() => {
-        if (!pending.current) navigate(`/results/${attempt.id}`);
-      }}>REVIEW</button>
-    </div>
+    <h2 id={heading}>{choosing ? 'Retry missed questions' : 'Review Attempt'}</h2>
+    {choosing ? <>
+      <p>Choose a section for untimed practice. Your saved rehearsal score will stay the same.</p>
+      {unavailable && <p role="status">{unavailable}</p>}
+      {failure && <p role="alert">{failure}</p>}
+      <div className="mock-retry-sections" ref={chooser}>
+        {!unavailable && sections.map(section => <button type="button" key={section} disabled={busy} onClick={() => void retry(section)}>
+          {sectionNames[section]} ({attempt.retrySections?.[section]})
+        </button>)}
+        <button type="button" disabled={busy} onClick={() => { setFailure(''); setChoosing(false); }}>Back</button>
+      </div>
+    </> : <>
+      <p className="mock-review-advice">Try the questions you missed before reading the explanations. {full
+        ? 'Choose Retry to practise one section of this saved full rehearsal. '
+        : 'Retry opens just the questions you got wrong or left unanswered on your latest attempt. '}See our <a href="https://masterucat.medentry.edu.au/ucat/learn/how-to-gain-the-most-from-your-practice-attempts/1" target="_blank" rel="noopener noreferrer">guide</a> for tips on reviewing your {full ? 'full' : 'subtest'} mocks.</p>
+      <p>What would you like to do?</p>
+      {unavailable && <p role="status">{unavailable}</p>}
+      {failure && <p role="alert">{failure}</p>}
+      <div className="mock-review-actions">
+        <button type="button" disabled={busy || Boolean(unavailable)} onClick={() => full ? setChoosing(true) : void retry()}>RETRY</button>
+        <button type="button" ref={reviewButton} disabled={busy} onClick={() => {
+          if (!pending.current) navigate(`/results/${attempt.id}`);
+        }}>REVIEW</button>
+      </div>
+    </>}
   </dialog>;
 }
 

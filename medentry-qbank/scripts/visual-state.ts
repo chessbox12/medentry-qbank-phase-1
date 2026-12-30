@@ -24,3 +24,12 @@ export function captureStateErrors(reference: Raster, actual: Raster, probes: Pr
   }
   return errors;
 }
+
+export function captureDiagnosis(errors: string[]) {
+  const reference = errors.some(message => message.startsWith('reference '));
+  const actual = errors.some(message => message.startsWith('actual '));
+  if (reference && actual) return 'Both images miss the required state. Inspect both captures before comparing pixels.';
+  if (reference) return 'The new capture meets the landmarks. Recapture the reference privately in the same state.';
+  if (actual) return 'The reference meets the landmarks. Inspect the current layout and interaction state.';
+  return '';
+}

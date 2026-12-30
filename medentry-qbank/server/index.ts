@@ -9,9 +9,9 @@ import { assertValidQuestionResponse, practiceVisits, updatedFlags } from './res
 import { practiceClocks } from './practice-clock.js';
 import { historySummary } from './history.js';
 import { databaseIdentity, db, resetForTests } from './db.js';
-import { authorizeAttemptAsset, BANK_VERSION, definitions, isImportedSection, publicQuestion, QUESTION_SOURCE, questionById, questionIds, rehearsalQuestionIds, readImportedAsset, responseScore, scopeImportedAssets } from './question-source.js';
+import { authorizeAttemptAsset, BANK_VERSION, definitions, isImportedSection, publicQuestion, QUESTION_SOURCE, questionById, questionIds, rehearsalQuestionIds, readImportedAsset, scopeImportedAssets } from './question-source.js';
 import { scoreAttempt } from './scoring.js';
-import { activePracticeIds, completePassageGroups, hasRetryReview, leastSeenFirst, readableReview, passageUnitQuestionCounts, practiceAvailability, reachablePassageQuestionCounts, retryInventory, selectExactPassageQuestions, validateDmCategories, validatePracticeCount } from './practice-selection.js';
+import { activePracticeIds, completePassageGroups, retrySelection, leastSeenFirst, readableReview, passageUnitQuestionCounts, practiceAvailability, reachablePassageQuestionCounts, retryInventory, selectExactPassageQuestions, validateDmCategories, validatePracticeCount } from './practice-selection.js';
 
 type Row = Record<string, any>;
 const sections: Section[] = ['VR', 'DM', 'QR', 'SJT'];
@@ -677,11 +677,8 @@ app.post('/api/attempts/:id/retry', (req, res, next) => {
     const attempt = attemptFromRow(row);
     if (attempt.status !== 'submitted') throw new Error('Submit the original attempt before retrying');
     if (attempt.bankVersion !== BANK_VERSION) throw new Error('The question bank has changed. Review is still available.');
-    if (!hasRetryReview(attempt, selectionMetadata)) throw new Error('Cannot retry an incomplete or inconsistent saved review.');
-    const section = attempt.section;
-    const incorrect = attempt.review.filter(q => responseScore(q.correct, attempt.responses[q.id]).earned < 1).map(q => q.id);
-    if (!incorrect.length) throw new Error('There are no incorrect questions to retry');
-    res.status(201).json(createAttempt({ activityType: 'practice', section, mode: 'untimed', retryQuestionIds: incorrect }));
+    const selection = retrySelection(attempt, req.body?.section, selectionMetadata);
+    res.status(201).json(createAttempt({ activityType: 'practice', mode: 'untimed', ...selection }));
   } catch (error) { next(error); }
 });
 

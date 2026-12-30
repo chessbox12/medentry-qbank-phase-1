@@ -7,7 +7,19 @@
     "src/App.tsx",
     "src/api.ts",
     "src/context.tsx",
+    "src/components/Shell.tsx",
+    "src/components/Brand.tsx",
+    "src/components/HelpMenu.tsx",
+    "src/components/HeaderMenus.tsx",
     "src/components/ShellIcons.tsx",
+    "src/theme.ts",
+    "src/theme-palette.ts",
+    "src/styles/header-menus.css",
+    "vite.config.ts",
+    "src/practiceContinuation.ts",
+    "src/scoreIntegrity.ts",
+    "server/history.ts",
+    "server/practice-selection.ts",
     "src/styles.css",
     "src/styles/practice.css",
     "src/styles/questions.css",
@@ -32,11 +44,10 @@
       "actual": "evaluation/local/practice-results.png",
       "sources": [
         "src/pages/Results.tsx",
-        "src/components/Shell.tsx",
-        "src/components/Brand.tsx",
-        "src/components/HelpMenu.tsx",
         "src/pages/Review.tsx",
-        "src/scoreIntegrity.ts"
+        "src/reviewSnapshot.ts",
+        "src/questionTiming.ts",
+        "src/errorReasons.ts"
       ],
       "maxMeanAbsoluteDifference": 8,
       "maxChangedPixelPercent": 13
@@ -50,7 +61,9 @@
         "src/pages/Review.tsx",
         "src/pages/Results.tsx",
         "src/components/CalculatorPanel.tsx",
-        "src/scoreIntegrity.ts"
+        "src/reviewSnapshot.ts",
+        "src/questionTiming.ts",
+        "src/errorReasons.ts"
       ],
       "maxMeanAbsoluteDifference": 17,
       "maxChangedPixelPercent": 14
@@ -66,9 +79,6 @@
       "actual": "evaluation/local/practice-category.png",
       "sources": [
         "src/pages/Practice.tsx",
-        "src/components/Shell.tsx",
-        "src/components/Brand.tsx",
-        "src/components/HelpMenu.tsx",
         "src/components/ClearAttemptDialog.tsx"
       ],
       "maxMeanAbsoluteDifference": 5,
