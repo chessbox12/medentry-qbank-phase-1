@@ -3,9 +3,9 @@ import { resolve } from 'node:path';
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import type { Attempt } from '../../src/types.js';
 
-test.describe.configure({ mode: 'serial' });
+test.describe.configure({ mode: 'default' });
 
-test.beforeAll(async ({ request }) => {
+test.beforeEach(async ({ request }) => {
   const response = await request.post('http://127.0.0.1:4173/api/test/reset');
   expect(response.ok()).toBeTruthy();
 });

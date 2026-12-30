@@ -3,7 +3,8 @@ import type { Bootstrap } from '../../src/types.js';
 
 const apiRoot = 'http://127.0.0.1:4173/api';
 
-test.describe.configure({ mode: 'serial' });
+// Each case resets the database. Keep investigating after an isolated failure.
+test.describe.configure({ mode: 'default' });
 
 test.beforeEach(async ({ request }) => {
   const response = await request.post(`${apiRoot}/test/reset`);

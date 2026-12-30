@@ -37,6 +37,29 @@ jobs:
       - run: npm ci
       - run: npm test -- tests/unit/orchestrator-security.test.ts --reporter=github-actions --reporter=default
 
+  browser:
+    # Each shard has its own server, database and browser. Keep the screenshot
+    # producer on the regression runner with its comparison step.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: medentry-qbank
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Exercise Practice, Review and related routes in Chrome
+        run: npm run test:e2e -- --grep-invert='qbank\.spec\.ts' --shard=${{ matrix.shard }}/4 --reporter=github,list
+
   regression:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -55,9 +78,9 @@ jobs:
         id: build
       - name: Product tests
         run: npm test -- --exclude='**/orchestrator-security.test.ts' --reporter=github-actions --reporter=default
-      - name: Exercise QBank in Chrome
+      - name: Exercise QBank and capture fresh screenshots in Chrome
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: npm run test:e2e -- --reporter=github,list --max-failures=12
+        run: npm run test:e2e -- --grep='qbank\.spec\.ts' --reporter=github,list
         id: browser
       - name: Compare fresh screenshots locally on the runner
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}

@@ -2,7 +2,8 @@ import { expect, test } from '@playwright/test';
 
 const api = 'http://127.0.0.1:4173/api';
 
-test.describe.configure({ mode: 'serial' });
+// Each case resets the database. Keep investigating after an isolated failure.
+test.describe.configure({ mode: 'default' });
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post(`${api}/test/reset`)).ok()).toBeTruthy();

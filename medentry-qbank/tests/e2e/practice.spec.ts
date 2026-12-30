@@ -1,7 +1,8 @@
 import { expect, test, type APIRequestContext, type Locator, type Page, type Route } from '@playwright/test';
 import type { Bootstrap } from '../../src/types.js';
 
-test.describe.configure({ mode: 'serial' });
+// Each case resets the database. Keep investigating after an isolated failure.
+test.describe.configure({ mode: 'default' });
 
 let createdAttemptId: string | undefined;
 
