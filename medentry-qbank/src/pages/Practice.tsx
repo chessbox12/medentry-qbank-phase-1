@@ -126,7 +126,8 @@ export function Practice() {
       .filter((attempt) => attempt.section === value)
       .flatMap((attempt) => attempt.questionIds[value] ?? []));
     const available = data.fixtureCounts[value];
-    return [value, available > 0 ? Math.min(100, Math.round((completed.size / available) * 100)) : 0];
+    const count = data.practiceProgress?.[value] ?? completed.size;
+    return [value, available > 0 ? Math.min(100, Math.round((count / available) * 100)) : 0];
   })) as Record<Section, number>, [completedPractice, data]);
   const isDM = activeSection === 'DM';
   const unitLabel = isDM ? 'Number of questions' : 'Number of units';
@@ -358,24 +359,25 @@ export function Practice() {
   const unitsAreWhole = /^\d+$/.test(unitsInput) && Number.isInteger(parsedUnits);
   const unitsAreValid = unitsAreWhole && parsedUnits >= 1 && parsedUnits <= maxUnits;
   const requestedTotal = unitQuestionCounts?.[parsedUnits - 1] ?? parsedUnits * unitSize;
-  const showRequestedTotal = (activeSection === 'VR' || isQR) && !retryIncorrect && maxUnits > 0 && unitsAreWhole && parsedUnits > maxUnits &&
+  const fullSjt = activeSection === 'SJT' && !retryIncorrect && maxUnits === unitLimit;
+  const emptySjt = fullSjt && (unitsInput === '' || (unitsAreWhole && parsedUnits === 0));
+  const showRequestedTotal = (activeSection === 'VR' || isQR || fullSjt) && !retryIncorrect && maxUnits > 0 && unitsAreWhole && parsedUnits > maxUnits &&
     Number.isSafeInteger(requestedTotal) && (maxUnits === unitLimit || unitQuestionCounts?.[parsedUnits - 1] !== undefined);
   const unavailableMessage = retryIncorrect
     ? remaining ? 'No incorrect questions are available for this selection.' : 'Retry counts are unavailable. Reload QBank before retrying.'
     : remaining && !availableQuestionCount
       ? 'No questions remain for this selection. Continue or clear an unfinished attempt, or change your selection.'
       : 'No practice units are available for this selection.';
-  const unitsValidation = !maxUnits
-    ? unavailableMessage
-    : unitsInput === ''
-      ? `Enter the ${unitLabel.toLowerCase()}.`
-      : !unitsAreWhole
-        ? `${unitLabel} must be a whole number.`
-        : parsedUnits < 1
-          ? `${unitLabel} must be at least 1.`
-          : parsedUnits > maxUnits
-            ? `Max questions limit is ${questionsForUnits(maxUnits)}.`
-            : '';
+  const unitsValidation = unitError();
+  function unitError() {
+    if (!maxUnits) return unavailableMessage;
+    if (emptySjt) return 'The number of questions must be at least 1';
+    if (unitsInput === '') return `Enter the ${unitLabel.toLowerCase()}.`;
+    if (!unitsAreWhole) return `${unitLabel} must be a whole number.`;
+    if (parsedUnits < 1) return `${unitLabel} must be at least 1.`;
+    if (parsedUnits > maxUnits) return `Max questions limit is ${questionsForUnits(maxUnits)}${fullSjt ? '' : '.'}`;
+    return '';
+  }
   useEffect(() => {
     if (step !== 'time' || !data) return;
     if (mode === 'timed') {
@@ -511,11 +513,12 @@ export function Practice() {
                 })}</div>
                 <p className="practice-recommendation">If you would like to do longer timed practice, we recommend you do a <button onClick={() => navigate('/ucat/qbank/subtest-mocks')}>Subtest Mock</button> or a <button onClick={() => navigate('/ucat/qbank/full-exam-mocks')}>Full Mock</button>.</p>
                 <button className="button primary start-practice" disabled={busy || !categoriesAreValid || !timedCountIsValid} onClick={start}>START PRACTICE <Play size={18} /></button>
-              </div> : <div id="practice-panel-untimed" className="mode-panel untimed-panel" role="tabpanel" aria-label="UNTIMED" aria-labelledby="practice-tab-untimed" key="untimed">
+              </div> : <div id="practice-panel-untimed" className="mode-panel untimed-panel" data-section={activeSection} role="tabpanel" aria-label="UNTIMED" aria-labelledby="practice-tab-untimed" key="untimed">
                 <div className="untimed-advice"><Info size={15} /><p>We recommend that you select timed practice to simulate the live UCAT and so more accurate feedback can be provided.</p></div>
                 <h3>How many questions / units would you like to practice?</h3>
                 <label className="unit-input"><span>{unitLabel}</span><input aria-label={unitLabel} type="number" min={maxUnits ? 1 : 0} max={maxUnits} step={1} value={maxUnits ? unitsInput : ''} disabled={busy || !maxUnits} aria-invalid={!unitsAreValid} aria-describedby={unitsAreValid ? 'practice-unit-question-count' : 'practice-unit-validation'} onChange={(event) => updateUnits(event.currentTarget.value)} /></label>
                 {unitsAreValid && <p id="practice-unit-question-count" className="untimed-question-count">{untimedCount} {untimedCount === 1 ? 'Question' : 'Questions'}</p>}
+                {emptySjt && <p className="untimed-question-count">0 Question</p>}
                 {showRequestedTotal && <p className="untimed-question-count">{requestedTotal} Questions</p>}
                 {!unitsAreValid && <p id="practice-unit-validation" className="unit-validation" role="status" aria-live="polite">{unitsValidation}</p>}
                 <button className="button primary start-practice" disabled={busy || !categoriesAreValid || !unitsAreValid} onClick={start}>START PRACTICE <Play size={18} /></button>

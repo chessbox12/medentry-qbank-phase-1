@@ -44,7 +44,7 @@ export function continuationPath(attempt: Attempt, data: Bootstrap | null, same:
   // selection for those, or restore damaged or obsolete category keys.
   const filter = attempt.practiceFilter;
   if (filter !== undefined && (!filter || attempt.activityType !== 'practice'
-    || (section !== 'DM' && section !== 'QR') || typeof filter.all !== 'boolean'
+    || typeof filter.all !== 'boolean'
     || !Array.isArray(filter.categories) || !filter.categories.length
     || filter.categories.length !== new Set(filter.categories).size
     || drawn.some(key => !filter.categories.includes(key))

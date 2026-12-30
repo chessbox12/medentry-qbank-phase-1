@@ -458,6 +458,29 @@ describe('private question import boundary', () => {
     }
   });
 
+  it.each([true, false])('rejects a splice of separately approved VR captures for the same passage (TFCT %s)', tfct => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-vr-roster-'));
+    const output = join(directory, 'synthetic', 'private');
+    const first = syntheticVrCapture(tfct);
+    const second = syntheticVrCapture(tfct);
+    for (const row of second.passages[0].questions) {
+      row.id = 'alternate-' + row.id;
+      row.question_and_options = 'Alternate ' + row.question_and_options;
+    }
+    const manifest: ValidationManifest = { schemaVersion: 2, section: 'VR', entries: {} };
+    const run = (rows: SourceRecord[]) => importSource(rows, 'VR', manifest, directory, join(output, 'assets', 'vr'), output);
+    for (const source of [first, second]) {
+      for (const { sourceRef, sourceDigest } of auditSource(source, 'VR')) {
+        manifest.entries[sourceRef] = { sourceDigest, validated: true };
+      }
+      expect(run(recordsFromRoot(source).reverse()).questions).toHaveLength(4);
+    }
+    // Flattened rows can carry stale membership from both exports.
+    const splice = [...recordsFromRoot(first).slice(0, 2), ...recordsFromRoot(second).slice(2)];
+    expect(auditSource(splice, 'VR').every(row => row.eligible)).toBe(true);
+    expect(run(splice).summary).toMatchObject({ imported: 0, excluded: 4, exclusionReasons: { 'validation-digest-mismatch': 4 } });
+  });
+
   it('keeps normalized VR approvals bound to the reviewed siblings across export formats', () => {
     const directory = mkdtempSync(join(tmpdir(), 'medentry-vr-members-'));
     const output = join(directory, 'synthetic', 'private');

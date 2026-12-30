@@ -6,8 +6,9 @@ import { isValidQuestionResponse } from './response-validation.js';
 export const dmMaximumCategories = 4;
 
 export function practiceFilter(section: Section, requested: string[] | undefined, available: string[], retry: boolean): Attempt['practiceFilter'] {
-  if (section !== 'DM' && section !== 'QR') return;
-  if (!requested?.length && retry) return;
+  // Single-category screens also pass the complete list for an explicit All
+  // selection. Retain it even if the first unit covers only one category.
+  if (!requested?.length && (retry || section === 'SJT' || section === 'VR')) return;
   const topics = requested?.length ? requested : available;
   const active = new Set(available);
   if (!topics.length || new Set(topics).size !== topics.length || topics.some(key => !active.has(key))) {

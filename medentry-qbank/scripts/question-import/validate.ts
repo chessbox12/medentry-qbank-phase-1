@@ -222,9 +222,8 @@ export function recordsFromRoot(root: unknown): SourceRecord[] {
     return row;
   });
   for (const group of groups.values()) {
-    // Preserve reviewed capture digests. Normalized records bind the sibling
-    // roster even when a replacement keeps the total at four questions.
-    if (group.length === 4 && group.every(row => object(row.explanation_read) && text(row.explanation_read.capture))) continue;
+    // A reviewed capture establishes one question, not its siblings. Bind
+    // both formats to these four source references regardless of row order.
     const refs = group.map((row, index) => sourceRef(row, 'VR', index)).sort();
     const roster = createHash('sha256').update(canonical(refs)).digest('hex');
     for (const row of group) row.__passageMembers = roster;

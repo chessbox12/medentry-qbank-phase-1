@@ -99,6 +99,8 @@ export type Bootstrap = {
   /** Section-level availability only. Never expose source files or approval records. */
   importedSections?: Section[];
   fixtureCounts: Record<Section, number>;
+  /** Distinct completed IDs still offered for ordinary practice, excluding retry-only material. */
+  practiceProgress?: Partial<Record<Section, number>>;
   categories: Record<Section, string[]>;
   categoryCounts: Record<Section, Record<string, number>>;
   /** Unique misses in readable, current Practice reviews. No keys or answers. */

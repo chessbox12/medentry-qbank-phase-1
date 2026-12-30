@@ -282,6 +282,10 @@ dialog.clear-attempt-dialog::backdrop { background: rgb(0 0 0 / 45%); }
   line-height: 20px;
 }
 
+.untimed-panel[data-section="SJT"] .untimed-question-count + .unit-validation {
+  margin-top: 16px;
+}
+
 .start-practice {
   width: 194px;
   border: 0;

@@ -653,6 +653,9 @@ test('A null saved response stays unavailable while valid and omitted answers re
   await expect(page).toHaveURL(`/review/${attempt.id}/3`);
   await expect(numbers.getByRole('button')).toHaveText(['3']);
   await expect(page.locator('.explanation-block .incorrect-feedback')).toHaveText('Your answer was incorrect');
+  // Switching questions can leave the previous metadata save in flight.
+  // Finish the real intercepted response before Playwright disposes the context.
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('A missing or malformed response map keeps Results and Review reachable without inventing unanswered marks', async ({ page, request }) => {

@@ -14,7 +14,7 @@ beforeEach(() => {
   return () => vi.unstubAllGlobals();
 });
 
-it.each([['VR', 52, 44], ['DM', 82, 35], ['QR', 184, 36]] as const)(
+it.each([['VR', 52, 44], ['DM', 82, 35], ['QR', 184, 36], ['SJT', 70, 35]] as const)(
   'publishes complete original %s sets and retains their exact answers through History', async (section, size, count) => {
     const ids = practiceIds(section);
     const bank = ids.map(id => practiceQuestion(id)!);
@@ -52,7 +52,7 @@ it.each([['VR', 52, 44], ['DM', 82, 35], ['QR', 184, 36]] as const)(
     expect(rehearsal.questionIds[section]).toEqual(rehearsalIds(section));
   });
 
-it.each([['VR', 44], ['DM', 35], ['QR', 36]] as const)(
+it.each([['VR', 44], ['DM', 35], ['QR', 36], ['SJT', 35]] as const)(
   'rejects oversized %s requests before writing a new attempt even when the pool is larger', async (section, limit) => {
     for (const mode of ['timed', 'untimed'] as const) {
       const config = { activityType: 'practice' as const, section, mode };
@@ -62,6 +62,59 @@ it.each([['VR', 44], ['DM', 35], ['QR', 36]] as const)(
     const attempt = await demoApi.start({ activityType: 'practice', section, mode: 'untimed', questionCount: limit });
     expect(attempt.questionIds[section]).toHaveLength(limit);
   });
+
+it.each(['Appropriateness', 'Importance'])('offers seven intact SJT %s units with independent ratings', async category => {
+  const config = { activityType: 'practice' as const, section: 'SJT' as const, categories: [category], mode: 'timed' as const };
+  expect((await demoApi.bootstrap()).categoryCounts.SJT[category]).toBe(35);
+  for (let units = 1; units <= 7; units++) {
+    const attempt = await demoApi.start({ ...config, questionCount: units * 5 });
+    expect(attempt.deadline).toBe(Date.parse(attempt.createdAt) + units * 113_000);
+    expect(new Set(attempt.questions.map(q => q.groupId)).size).toBe(units);
+    for (let i = 0; i < units; i++) {
+      const group = attempt.questions.slice(i * 5, i * 5 + 5);
+      expect(new Set(group.map(q => q.stimulus)).size).toBe(1);
+      expect(new Set(group.map(q => q.prompt)).size).toBe(5);
+      expect(group.every(q => q.category === category && q.renderer === 'sjt' && q.options?.length === 4)).toBe(true);
+      expect(group.every(q => q.options?.some(o => o.id === practiceQuestion(q.id)!.correct))).toBe(true);
+      expect(new Set(group.map(q => practiceQuestion(q.id)!.correct)).size).toBeGreaterThanOrEqual(3);
+    }
+    await demoApi.remove(attempt.id);
+  }
+});
+
+it('retains earlier SJT Practice questions for grading and explicit retries only', async () => {
+  const old = rehearsalIds('SJT');
+  expect(practiceIds('SJT').some(id => old.includes(id))).toBe(false);
+  const a = await demoApi.start({ activityType: 'practice', section: 'SJT', retryQuestionIds: old, mode: 'untimed' });
+  expect(a.questionIds.SJT).toEqual(old);
+  await demoApi.save(a.id, { response: { questionId: old[0], value: questionById(old[0])!.correct } });
+  await demoApi.submit(a.id);
+  expect((await demoApi.bootstrap()).practiceProgress?.SJT).toBe(0);
+  expect((await demoApi.retry(a.id)).questionIds.SJT).toEqual(old.slice(1));
+});
+
+it('keeps SJT scenarios whole when a one-question retry is put aside', async () => {
+  const input = { activityType: 'practice' as const, section: 'SJT' as const, mode: 'untimed' as const,
+    categories: ['Appropriateness'], questionCount: 5 };
+  const first = await demoApi.start(input);
+  for (const { id } of first.questions.slice(1)) {
+    await demoApi.save(first.id, { response: { questionId: id, value: practiceQuestion(id)!.correct } });
+  }
+  await demoApi.submit(first.id);
+  const retry = await demoApi.retry(first.id);
+  expect(retry.questionIds.SJT).toEqual([first.questions[0].id]);
+  await demoApi.save(retry.id, { reserveQuestions: true });
+  const data = await demoApi.bootstrap();
+  expect(data.practiceProgress?.SJT).toBe(5);
+  expect(data.practiceAvailability?.SJT).toEqual({ count: 65, categoryCounts: { Appropriateness: 30, Importance: 35 } });
+  const next = await demoApi.start({ ...input, questionCount: 30 });
+  await demoApi.submit(next.id);
+  const repeat = await demoApi.start(input);
+  expect(new Set(repeat.questions.map(q => q.groupId)).size).toBe(1);
+  expect(repeat.questions[0].groupId).not.toBe(first.questions[0].groupId);
+  await demoApi.remove(retry.id);
+  expect((await demoApi.bootstrap()).practiceAvailability?.SJT).toBeUndefined();
+});
 
 it('keeps every current passage together with exactly four questions of the same type', () => {
   const fixtures = createQuestionSource();

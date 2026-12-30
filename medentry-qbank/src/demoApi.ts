@@ -1,5 +1,5 @@
 import { BANK_VERSION, definitions, publicQuestion, questionIds as rehearsalIds, responseScore } from '../server/fixtures.js';
-import { activePracticeQuestion, practiceIds as questionIds, practiceQuestion as questionById } from './practiceBank.js';
+import { activePracticeQuestion, practiceIds as questionIds, practiceQuestion as questionById, retryableIds } from './practiceBank.js';
 import type { Attempt, Bootstrap, ResponseValue, Section } from './types.js';
 import { assertMockSection } from '../server/mock-section.js';
 import { assertValidQuestionResponse, practiceVisits, updatedFlags } from '../server/response-validation.js';
@@ -41,7 +41,9 @@ function remainingPracticeIds(section: Section, attempts: Attempt[], categories?
   const available = questionIds(section).filter(id => !reserved.has(id));
   const completed = attempts.filter(a => a.activityType === 'practice' && a.status === 'submitted'
     && a.bankVersion === BANK_VERSION && a.section === section);
-  const eligible = section === 'VR' ? wholePassages(available) : available;
+  // A paused retry may reserve just one item from a passage or scenario.
+  // Never fill an ordinary unit with fragments of two different groups.
+  const eligible = section === 'VR' || section === 'SJT' ? wholeUnits(section, available) : available;
   if ((section === 'QR' || section === 'DM') && categories && categories.length > 1
     && categories.length < Object.keys(categoryCounts(section)).length) {
     // For short mixed sets, give each selected topic a turn before repeating
@@ -62,15 +64,15 @@ function remainingPracticeIds(section: Section, attempts: Attempt[], categories?
   return leastSeenFirst(eligible, completed.map(a => a.questionIds[section]), id => questionById(id)?.groupId);
 }
 
-function wholePassages(available: string[]) {
-  const eligible = new Set(completePassageGroups(questionIds('VR'), available, questionById).flat());
+function wholeUnits(section: 'VR' | 'SJT', available: string[]) {
+  const eligible = new Set(completePassageGroups(questionIds(section), available, questionById).flat());
   return available.filter(id => eligible.has(id));
 }
 
 function passageSelection(attempts: Attempt[]) {
   const available = remainingPracticeIds('VR', attempts);
   const contract = (ids: string[]) => {
-    const counts = Array.from({ length: wholePassages(ids).length / 4 }, (_, i) => 4 * (i + 1));
+    const counts = Array.from({ length: wholeUnits('VR', ids).length / 4 }, (_, i) => 4 * (i + 1));
     return { counts, unitQuestionCounts: counts };
   };
   return { all: contract(available), categories: Object.fromEntries(Object.keys(categoryCounts('VR')).map(category =>
@@ -359,7 +361,7 @@ function createAttempt(input: StartInput) {
     if (!section || !sections.includes(section)) throw new Error('Choose a valid subtest');
     if (section === 'DM') validateDmCategories(input.categories, Object.keys(categoryCounts(section)));
     const sectionQuestions = input.retryQuestionIds === undefined ? remainingPracticeIds(section, attempts, input.categories)
-      : activePracticeIds(questionIds(section), input.retryQuestionIds);
+      : activePracticeIds(retryableIds(section), input.retryQuestionIds);
     const available = input.categories?.length
       ? sectionQuestions.filter((id) => input.categories?.includes(questionById(id)?.category ?? ''))
       : sectionQuestions;
@@ -469,18 +471,24 @@ function bootstrap(): Bootstrap {
     return rightTime.localeCompare(leftTime);
   });
   const retry = retryInventory(sections, BANK_VERSION, activePracticeQuestion);
+  const history = attempts.map(attempt => historySummary(attempt, BANK_VERSION, retry.include(attempt), activePracticeQuestion));
+  // Rehearsal-only and historical SJT items are retryable, but they cannot
+  // count towards completion of the new set of practice scenarios.
+  const completedSjt = new Set(history.filter(a => a.activityType === 'practice' && a.section === 'SJT'
+    && a.status === 'submitted' && !a.retryUnavailable).flatMap(a => a.questionIds.SJT));
   return {
     ...(store.unreadable.length && { unreadableAttempts: store.unreadable.length }),
     ...(pendingExpiry && { pendingExpiry }),
     bankVersion: BANK_VERSION,
     retryAvailability: retry.counts,
+    practiceProgress: { SJT: questionIds('SJT').filter(id => completedSjt.has(id)).length },
     practiceSelection: { VR: passageSelection(attempts) },
     fixtureCounts: Object.fromEntries(sections.map((section) => [section, questionIds(section).length])) as Record<Section, number>,
     categories: Object.fromEntries(sections.map((section) => [section, [...new Set(questionIds(section).map((id) => questionById(id)?.category).filter((value): value is string => Boolean(value)))] ])) as Record<Section, string[]>,
     categoryCounts: Object.fromEntries(sections.map((section) => [section, categoryCounts(section)])) as Record<Section, Record<string, number>>,
     definitions,
     practiceAvailability: practiceAvailability(sections, questionIds, section => remainingPracticeIds(section, attempts), categoryCounts),
-    attempts: attempts.map(attempt => historySummary(attempt, BANK_VERSION, retry.include(attempt), activePracticeQuestion)),
+    attempts: history,
   };
 }
 

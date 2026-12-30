@@ -1823,6 +1823,54 @@ test('batch clear reconciles successful deletions before retrying a partial fail
   }
 });
 
+test('untimed SJT shows the requested total and recovers at the seven-unit limit', async ({ page, request }) => {
+  const response = await request.get('http://127.0.0.1:4173/api/bootstrap');
+  expect(response.ok()).toBeTruthy();
+  const data = await response.json() as Bootstrap;
+  const categoryCounts = { Appropriateness: 35, Importance: 35 };
+  data.fixtureCounts.SJT = 70;
+  data.categories.SJT = Object.keys(categoryCounts);
+  data.categoryCounts.SJT = categoryCounts;
+  data.practiceAvailability = { ...data.practiceAvailability, SJT: { count: 70, categoryCounts } };
+  await page.route('**/api/bootstrap', route => route.fulfill({ json: data }));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: /^Situational Judgement/ }).click();
+  await page.getByRole('button', { name: 'All Situational Judgement Question Types' }).click();
+  await expect(page.locator('.size-grid button:enabled')).toHaveCount(7);
+  await page.getByRole('tab', { name: 'UNTIMED', exact: true }).click();
+  const units = page.getByLabel('Number of units');
+  const count = page.locator('.untimed-question-count');
+  const start = page.getByRole('button', { name: 'START PRACTICE' });
+  const error = page.getByRole('status');
+  await expect(units).toHaveAttribute('max', '7');
+  await expect(count).toHaveText('5 Questions');
+  await expect(start).toBeEnabled();
+  const initial = await documentBox(start);
+  await units.fill('8');
+  await expect(units).toHaveValue('8');
+  await expect(count).toHaveText('40 Questions');
+  await expect(error).toHaveText('Max questions limit is 35');
+  await expect(start).toBeDisabled();
+  await expect.poll(() => documentBox(start)).toEqual({ ...initial, y: initial.y + 36 });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(count).toHaveText('40 Questions');
+  await expectNoHorizontalOverflow(page);
+  for (const input of ['', '0']) {
+    await units.fill(input);
+    await expect(units).toHaveValue(input);
+    await expect(count).toHaveText('0 Question');
+    await expect(error).toHaveText('The number of questions must be at least 1');
+    await expect(start).toBeDisabled();
+  }
+  await units.fill('7');
+  await expect(count).toHaveText('35 Questions');
+  await expect(error).toHaveCount(0);
+  await expect(start).toBeEnabled();
+  await expectNoHorizontalOverflow(page);
+});
+
 test('untimed VR caps both whole passages and cumulative questions without limiting the timed combinations', async ({ page }) => {
   await page.route('**/api/bootstrap', async route => {
     const response = await route.fetch();

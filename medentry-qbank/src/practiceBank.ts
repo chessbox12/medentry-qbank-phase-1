@@ -3,6 +3,7 @@ import { readingRound } from './trainers/verbal.js';
 import { graphRound } from './trainers/quantitative.js';
 import { syllogism } from './trainers/decision.js';
 import { assumptions, earlierAssumptions, quantitativeTopics } from './practiceTopics.js';
+import { judgementQuestions } from './practiceJudgement.js';
 import type { ReviewQuestion, Section } from './types.js';
 
 // Original exercises only. Keep every version's IDs, seeds and answer order
@@ -130,6 +131,7 @@ function reasoning(n: number): ReviewQuestion[] {
 }
 
 const extra = [
+  ...judgementQuestions,
   ...[1, 2, 4, 7, 9, 14].flatMap(comprehension),
   ...statements.flatMap(trueFalse),
   // Distribute new topics throughout All, keeping the original questions,
@@ -145,4 +147,7 @@ const bank = new Map([...questions, ...extra].map(q => [q.id, q]));
 const legacy = new Map([...legacyQuestions, ...earlierAssumptions].map(q => [q.id, q]));
 export const activePracticeQuestion = (id: string) => bank.get(id);
 export const practiceQuestion = (id: string) => activePracticeQuestion(id) ?? legacy.get(id);
-export const practiceIds = (section: Section) => [...bank.values()].filter(q => q.section === section).map(q => q.id);
+// Keep the original five SJT items available to saved and rehearsal retries.
+// New SJT sets draw exclusively from complete five-question scenarios.
+export const retryableIds = (section: Section) => [...bank.values()].filter(q => q.section === section).map(q => q.id);
+export const practiceIds = (section: Section) => section === 'SJT' ? judgementQuestions.map(q => q.id) : retryableIds(section);
