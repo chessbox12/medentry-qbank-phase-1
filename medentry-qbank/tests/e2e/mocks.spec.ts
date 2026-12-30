@@ -11,8 +11,8 @@ test.beforeEach(async ({ request }) => {
 });
 
 for (const catalogue of [
-  { path: 'subtest-mocks/4', label: 'subtest', count: 6, top: 708, height: 244 },
-  { path: 'full-exam-mocks', label: 'exam', count: 26, top: 723, height: 220 },
+  { path: 'subtest-mocks/4', label: 'subtest', count: 6, top: 708, height: 244, hintWidth: 457 },
+  { path: 'full-exam-mocks', label: 'exam', count: 26, top: 723, height: 220, hintWidth: 608 },
 ]) {
   test(`Mock filters support keyboard selection and measured empty states for ${catalogue.label} mocks`, async ({ page }) => {
     let creates = 0;
@@ -53,6 +53,8 @@ for (const catalogue of [
       return [Math.round(rect.y + window.scrollY), Math.round(rect.height)];
     }))).toEqual([[catalogue.top, catalogue.height], [catalogue.top + 40, 56],
       [catalogue.top + 112, 28], [catalogue.top + 156, catalogue.height - 196]]);
+    await expect.poll(() => empty.locator('.mock-filter-hint').evaluate(el =>
+      Math.round(el.getBoundingClientRect().width))).toBe(catalogue.hintWidth);
     await tab('Attempted').click();
     await current('Attempted');
     await expect(empty).toBeVisible();
@@ -1188,21 +1190,22 @@ test('completed rehearsals stay immutable and reopen through filtered History', 
 
   await page.goto('/ucat/qbank/history');
   await page.getByRole('tab', { name: 'Subtest Mocks' }).click();
+  await expect(page).toHaveURL('/ucat/qbank/history/subtest');
 
-  await page.getByLabel('Complete').check();
+  await selectAttemptState(page, 'Complete');
   await expect(page).toHaveURL('/ucat/qbank/history/subtest?attemptState=complete');
   await page.reload();
   await expect(page.getByLabel('Complete')).toBeChecked();
   await expect(page.locator('.history-row')).toHaveCount(1);
   await expect(page.locator('.history-row')).toContainText('Phase 1 Rehearsal');
-  await page.getByLabel('In Progress').check();
+  await selectAttemptState(page, 'In Progress');
   await expect(page).toHaveURL('/ucat/qbank/history/subtest?attemptState=inprogress');
   await expect(page.locator('.history-row')).toHaveCount(1);
   await expect(page.locator('.history-row').getByRole('button', { name: 'CONTINUE' })).toBeVisible();
   await page.getByRole('button', { name: 'CLEAR' }).click();
   await expect(page.locator('.history-row')).toHaveCount(2);
 
-  await page.getByLabel('Complete').check();
+  await selectAttemptState(page, 'Complete');
   await page.getByRole('button', { name: 'QUESTIONS' }).click();
   await expect(page.locator('.question-history-row')).toHaveCount(8);
   await expect(page.locator('.question-history-row').first()).toHaveAttribute('href', /\/review\//);
@@ -1388,7 +1391,7 @@ test('Continue lets a student choose among unfinished attempts and History resto
   await page.getByLabel('Subtest').selectOption('VR');
   await page.getByLabel('Category').selectOption('T/F/CT');
   await expect(page.locator('.history-row')).toHaveCount(1);
-  await page.getByLabel('Complete').check();
+  await selectAttemptState(page, 'Complete');
   await expect(page).toHaveURL(/history\?subtest=1&category=1&attemptState=complete$/);
   await page.reload();
   await expect(page.getByLabel('Category')).toHaveValue('T/F/CT');
@@ -1522,10 +1525,10 @@ test('Practice History filters, clears and routes attempts and questions across 
   await expect(page.locator('.history-row')).toHaveCount(2);
   await expect(page.locator('.history-row', { hasText: submittedVr.label })).toBeVisible();
   await expect(page.locator('.history-row', { hasText: activeVr.label })).toBeVisible();
-  await page.getByLabel('Complete').check();
+  await selectAttemptState(page, 'Complete');
   await expect(page.locator('.history-row')).toHaveCount(1);
   await expect(page.locator('.history-row')).toContainText(submittedVr.label);
-  await page.getByLabel('In Progress').check();
+  await selectAttemptState(page, 'In Progress');
   await expect(page.locator('.history-row')).toHaveCount(1);
   await expect(page.locator('.history-row')).toContainText(activeVr.label);
 
@@ -1619,7 +1622,7 @@ test('Practice History filters, clears and routes attempts and questions across 
   expect((await request.delete(`${apiRoot}/attempts/${retryId}`)).ok()).toBeTruthy();
 
   await page.goto('/ucat/qbank/history');
-  await page.getByLabel('Complete').check();
+  await selectAttemptState(page, 'Complete');
   await page.getByRole('button', { name: 'QUESTIONS' }).click();
   await expect(page.locator('.question-history-row')).toHaveCount(9);
   await expect(page.getByRole('group', { name: 'Attempt State' })).toHaveCount(0);
@@ -1850,6 +1853,16 @@ test('mock catalogue keeps the latest submitted result when older review metadat
   await rehearsal.getByRole('button', { name: 'REVIEW' }).click();
   await expect(page).toHaveURL(new RegExp(`/results/${newer.id}$`));
 });
+
+async function selectAttemptState(page: Page, name: 'Complete' | 'In Progress') {
+  // History derives these radios from the URL. The router may commit after
+  // Playwright's immediate check() verification, particularly on slower CI.
+  const radio = page.getByRole('group', { name: 'Attempt State' }).getByRole('radio', { name, exact: true });
+  await radio.click();
+  const expected = name === 'Complete' ? 'complete' : 'inprogress';
+  await expect(page).toHaveURL(url => url.searchParams.get('attemptState') === expected);
+  await expect(radio).toBeChecked();
+}
 
 async function startAttempt(request: APIRequestContext, data: Record<string, unknown>) {
   const response = await request.post(`${apiRoot}/attempts`, { data });

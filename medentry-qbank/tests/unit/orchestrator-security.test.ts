@@ -202,6 +202,7 @@ describe('trusted autonomous runtime boundary', () => {
       cwd: isolatedRoot,
       env: {
         ...process.env,
+        CODEX_HOME: mkdtempSync(join(tempRoot, 'synthetic-codex-')),
         ME_ORCHESTRATOR_RUNTIME_ROOT: runtimeBase,
         ME_MAX_WORKERS: '2',
         ME_MAX_CYCLES: '1',
@@ -272,6 +273,7 @@ printf '{"type":"thread.started","thread_id":"00000000-0000-0000-0000-0000000000
       cwd: isolatedRoot,
       env: {
         ...process.env,
+        CODEX_HOME: mkdtempSync(join(tempRoot, 'synthetic-codex-')),
         PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
         TMPDIR: tempRoot,
         ME_ORCHESTRATOR_RUNTIME_ROOT: runtimeBase,
@@ -353,6 +355,7 @@ printf '{"type":"thread.started","thread_id":"00000000-0000-0000-0000-0000000000
         cwd: isolatedRoot,
         env: {
           ...process.env,
+          CODEX_HOME: mkdtempSync(join(tempRoot, 'synthetic-codex-')),
           PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
           TMPDIR: tempRoot,
           FAKE_CODEX_MODE: mode,
@@ -534,7 +537,8 @@ printf '{"type":"thread.started","thread_id":"00000000-0000-0000-0000-0000000000
     expect(runScript).toContain('unset MEDENTRY_IMPORTED_BANK_FILES MEDENTRY_TRUSTED_BUNDLE_DIGESTS MEDENTRY_TRUSTED_VALIDATION_DIGESTS');
     expect(runScript).toContain('unset PW_REUSE_SERVER');
     expect(runScript).toContain('/usr/bin/sandbox-exec');
-    expect(runScript).toContain('--sandbox danger-full-access');
+    expect(runScript.match(/--sandbox workspace-write/g)).toHaveLength(2);
+    expect(runScript).not.toContain('--sandbox danger-full-access');
     expect(runScript).not.toContain('--dangerously-bypass-approvals-and-sandbox');
     expect(runScript).toContain('-D "PROJECT_ROOT=$PROJECT_ROOT"');
     expect(runScript).toContain('-D "RUNTIME_ROOT=$RUNTIME_DIR"');

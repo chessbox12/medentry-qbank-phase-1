@@ -140,10 +140,16 @@ CODEX_VERSION="$(codex --version 2>/dev/null | awk '{print $2}')"
 [[ -n "$CODEX_VERSION" ]] || fail "Unable to determine Codex CLI version"
 
 safe_runtime_target "$PID_FILE"
+SUPERVISOR_FINGERPRINT="$(medentry_process_fingerprint "$$")" || fail "cannot verify process identity in this environment, no supervisor was started"
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-  read -r existing_pid existing_fingerprint < "$PID_FILE" 2>/dev/null || true
+  [[ -d "$LOCK_DIR" && ! -L "$LOCK_DIR" ]] || fail "private supervisor runtime is not writable"
+  [[ -f "$PID_FILE" ]] || fail "lock owner is starting or missing, refusing to race startup"
+  read -r existing_pid existing_fingerprint < "$PID_FILE" || fail "incomplete lock owner identity"
   if medentry_process_matches "${existing_pid:-}" "${existing_fingerprint:-}"; then
     fail "an orchestrator is already running with PID $existing_pid"
+  fi
+  if [[ "$existing_pid" =~ ^[0-9]+$ ]] && kill -0 "$existing_pid" 2>/dev/null; then
+    fail "cannot verify the live owner of the existing lock"
   fi
   rmdir "$LOCK_DIR" 2>/dev/null || fail "orchestrator lock exists and cannot be recovered"
   mkdir "$LOCK_DIR" 2>/dev/null || fail "could not acquire orchestrator lock"
@@ -156,7 +162,6 @@ if [[ -d "$COUNT_LOCK" ]] && ! rmdir "$COUNT_LOCK" 2>/dev/null; then
   fail "stale agent-run counter lock cannot be recovered"
 fi
 
-SUPERVISOR_FINGERPRINT="$(medentry_process_fingerprint "$$")" || fail "could not fingerprint supervisor process"
 for target in "$PID_FILE" "$STOP_FILE" "$COUNT_FILE" "$RUNTIME_DIR/workers.pids" "$STATE_FILE" "$HEARTBEAT_FILE"; do safe_runtime_target "$target"; done
 printf '%s %s\n' "$$" "$SUPERVISOR_FINGERPRINT" > "$PID_FILE"
 rm -f "$STOP_FILE"
@@ -526,18 +531,15 @@ run_codex_with_timeout() {
     "$PROJECT_ROOT/orchestration/report.schema.json" > "$role_schema_tmp" || return 1
   mv "$role_schema_tmp" "$role_schema"
 
-  # A Codex workspace sandbox cannot be nested inside macOS sandbox-exec on
-  # this host (sandbox_apply exits 71). The CLI therefore does not install a
-  # second policy. This is not an unisolated launch: the inherited native role
-  # profile below denies all writes outside the project, trusted runtime,
-  # Codex state and host temp roots, and independently denies private imports.
-  command=(codex --ask-for-approval never --sandbox danger-full-access --config 'approval_policy="never"' exec --no-subagents -C "$PROJECT_ROOT" --json --output-schema "$role_schema" -o "$report")
+  # Preserve both role isolation and the workspace boundary. Hosts that
+  # cannot nest these policies must use the managed controller instead.
+  command=(codex --ask-for-approval never --sandbox workspace-write --config 'approval_policy="never"' exec --no-subagents -C "$PROJECT_ROOT" --json --output-schema "$role_schema" -o "$report")
   if [[ -n "$ME_CODEX_MODEL" ]]; then command+=(--model "$ME_CODEX_MODEL"); fi
 
   if [[ -s "$session_file" ]]; then
     session_id="$(sed -n '1p' "$session_file")"
     if valid_session_id "$session_id"; then
-      command=(codex --ask-for-approval never --sandbox danger-full-access --config 'approval_policy="never"' exec resume --json --output-schema "$role_schema" -o "$report")
+      command=(codex --ask-for-approval never --sandbox workspace-write --config 'approval_policy="never"' exec resume --json --output-schema "$role_schema" -o "$report")
       if [[ -n "$ME_CODEX_MODEL" ]]; then command+=(--model "$ME_CODEX_MODEL"); fi
       command+=("$session_id")
     else
@@ -590,6 +592,14 @@ run_codex_with_timeout() {
   stop_recorded_process "$watchdog_pid" "$watchdog_fingerprint"
   wait "$watchdog_pid" 2>/dev/null || true
   rm -f "$session_file.pid" "$session_file.watchdog.pid"
+  # A deleted thread cannot be resumed. Keep ordinary network and quota
+  # failures on the existing thread and charge replacements to the same cap.
+  if (( rc != 0 )) && [[ -n "${session_id:-}" ]] &&
+    grep -Eqi '(thread|session|rollout) (not found|does not exist)|no (saved )?(thread|session|rollout) found' "$errors" "$events"; then
+    safe_runtime_target "$session_file"
+    rm -f "$session_file"
+    return "$rc"
+  fi
   save_session_id "$events" "$session_file"
   if (( rc == 0 )) && ! jq -e --arg role "$expected_role" '
     type == "object"
@@ -754,9 +764,15 @@ fi
 start_preview || fail "$LAST_ERROR"
 
 cycle=1
-while (( cycle <= ME_MAX_CYCLES )); do
+# Never overwrite reports or logs from a previous invocation. The limit
+# applies per bounded invocation, while the role rotation uses the global ID.
+while [[ -e "$REPORT_DIR/cycle-$cycle" || -e "$LOG_DIR/cycle-$cycle-ownership.log" ]]; do
+  cycle=$((cycle + 1))
+done
+end_cycle=$((cycle + ME_MAX_CYCLES))
+while (( cycle < end_cycle )); do
   should_stop && break
-  start_preview || { LAST_ERROR="localhost preview did not become healthy"; RUN_FAILED=1; break; }
+  start_preview || { RUN_FAILED=1; break; }
   CURRENT_CYCLE=$cycle
   CURRENT_PHASE="workers"
   LAST_ERROR=""
@@ -845,7 +861,11 @@ while (( cycle <= ME_MAX_CYCLES )); do
   cycle=$((cycle + 1))
 done
 
+if (( RUN_FAILED > 0 )); then
+  CURRENT_PHASE="checkpointed-with-failures"
+  write_state "failed"
+  exit 1
+fi
 CURRENT_PHASE="execution-limit-reached"
-write_state "completed"
-if (( RUN_FAILED > 0 )); then exit 1; fi
+write_state "checkpointed"
 exit 0

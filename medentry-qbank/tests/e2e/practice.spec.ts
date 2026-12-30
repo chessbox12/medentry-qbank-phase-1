@@ -224,6 +224,120 @@ test('QR Category and Time reflow around a two-digit pending count', async ({ pa
   }
 });
 
+test('DM keeps up to four specific categories through Back, resize, reload and an untimed start', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 920 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: /^Decision Making/ }).click();
+  await page.mouse.move(0, 0);
+  const options = page.locator('.category-option input');
+  const next = page.locator('.category-continue');
+  const all = page.getByRole('button', { name: 'All Decision Making Question Types' });
+  const summary = page.locator('.setup-step').nth(1);
+  await expect(page.getByText('Please select 1-4 categories', { exact: true })).toBeVisible();
+  await expect(options).toHaveCount(5);
+  await expect.poll(() => roundedBox(all)).toMatchObject({ x: 568, width: 656, height: 74 });
+  await expect.poll(() => roundedBox(page.locator('.category-option').first())).toMatchObject({ x: 568, width: 656, height: 76 });
+  await expect(next).toBeDisabled();
+  await options.first().press('Space');
+  await expect(next).toBeEnabled();
+  const chosen = (await page.locator('.category-option span').allTextContents()).slice(0, 4);
+  await expect(summary).toContainText(chosen[0]);
+  for (let i = 1; i < 4; i++) {
+    await options.nth(i).check();
+    await expect(next).toBeEnabled();
+    await expect(summary).toContainText('Multiple Categories');
+  }
+  await options.nth(4).check();
+  await expect(next).toBeDisabled();
+  await page.goto('/ucat/qbank/practice/time');
+  await expect(page).toHaveURL(/practice\/category$/);
+  await expect(page.locator('.category-option input:checked')).toHaveCount(5);
+  await options.nth(4).uncheck();
+  await next.click();
+  await expect(page).toHaveURL(/practice\/time$/);
+  await expect(summary).toContainText('Multiple Categories');
+  await expect(page.getByRole('button', { name: 'START PRACTICE' })).toBeDisabled();
+  await page.goBack();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('.category-option input:checked')).toHaveCount(4);
+  await expect(options.nth(4)).not.toBeChecked();
+  await expect.poll(() => roundedBox(all)).toMatchObject({ x: 40, width: 310, height: 98 });
+  await expectNoHorizontalOverflow(page);
+  await next.click();
+  await expect(page).toHaveURL(/practice\/time$/);
+  await page.reload();
+  await page.getByRole('tab', { name: 'UNTIMED', exact: true }).click();
+  const questions = page.getByLabel('Number of questions');
+  await expect(questions).toHaveValue('1');
+  await expect(questions).toHaveAttribute('max', '4');
+  await expect(page.locator('.untimed-question-count')).toHaveText('1 Question');
+  await questions.fill('0');
+  await expect(page.getByRole('status')).toHaveText('Number of questions must be at least 1.');
+  await questions.fill('4');
+  await expect(page.locator('.untimed-question-count')).toHaveText('4 Questions');
+  const started = await startAndReadAttempt(page);
+  createdAttemptId = started.id;
+  expect(started.request).toMatchObject({ section: 'DM', mode: 'untimed', questionCount: 4, categories: chosen });
+  expect(new Set(started.attempt.questionIds.DM).size).toBe(4);
+});
+
+test('DM drops stale and duplicate choices without counting reserved questions or restricting All', async ({ page }) => {
+  await page.route('**/api/bootstrap', async route => {
+    const response = await route.fetch();
+    const body = await response.json() as Bootstrap;
+    body.categories.DM = ['A', 'B', 'C', 'D', 'E', 'F', 'Empty', 'A'];
+    body.categoryCounts.DM = { A: 5, B: 5, C: 4, D: 1, E: 1, F: 2, Empty: 0 };
+    body.fixtureCounts.DM = 18;
+    body.practiceAvailability = { DM: { count: 15, categoryCounts: { A: 2, B: 5, C: 4, D: 1, E: 1, F: 2 } } };
+    await route.fulfill({ response, json: body });
+  });
+  await page.addInitScript(() => {
+    sessionStorage.setItem('practice-section', 'DM');
+    sessionStorage.setItem('practice-category-scope', 'specific');
+    sessionStorage.setItem('practice-categories', JSON.stringify(['A', 'B', 'B', 'Empty', 'Retired']));
+  });
+  await page.goto('/ucat/qbank/practice/time');
+  await expect(page).toHaveURL(/practice\/category$/);
+  await expect(page.locator('.category-option span')).toHaveText(['A', 'B', 'C', 'D', 'E', 'F']);
+  await expect(page.locator('.category-option input:checked')).toHaveCount(2);
+  await page.locator('.category-continue').click();
+  await expect(page.locator('.size-grid button:not(:disabled)')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'START PRACTICE' })).toBeEnabled();
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('practice-categories')!))).toEqual(['A', 'B']);
+  await page.getByRole('tab', { name: 'UNTIMED', exact: true }).click();
+  const questions = page.getByLabel('Number of questions');
+  await expect(questions).toHaveAttribute('max', '7');
+  await page.locator('.setup-step').nth(1).click();
+  await page.getByRole('checkbox', { name: 'B', exact: true }).uncheck();
+  await page.locator('.category-continue').click();
+  await expect(page.getByRole('tab', { name: 'UNTIMED', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(questions).toHaveAttribute('max', '2');
+  await page.locator('.setup-step').nth(1).click();
+  await page.getByRole('button', { name: 'All Decision Making Question Types' }).click();
+  await expect(page.locator('.setup-step').nth(1)).toContainText('All Question Types');
+  await expect(questions).toHaveAttribute('max', '15');
+  await page.getByRole('tab', { name: 'TIMED', exact: true }).click();
+  await expect(page.locator('.size-grid button:not(:disabled)')).toHaveCount(3);
+});
+
+test('SJT pending Category reserves padding for a wrapped All label on phones', async ({ page, request }) => {
+  const response = await request.post('http://127.0.0.1:4173/api/attempts', {
+    data: { activityType: 'practice', section: 'SJT', questionCount: 5, mode: 'untimed' },
+  });
+  expect(response.status()).toBe(201);
+  createdAttemptId = (await response.json() as { id: string }).id;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: /^Situational Judgement/ }).click();
+  await page.mouse.move(0, 0);
+  const cards = page.locator('.category-card');
+  for (const [index, y, height] of [[0, 352, 98], [1, 466, 74], [2, 556, 74]]) {
+    await expect.poll(() => documentBox(cards.nth(index))).toEqual({ x: 40, width: 310, y, height });
+  }
+  await cards.nth(1).click();
+  await expect(page).toHaveURL(/practice\/time$/);
+});
+
 test('QR specific selection gates Time at four and submits only checked categories', async ({ page }) => {
   const names = ['A', 'B', 'C', 'D', 'E'];
   await page.route('**/api/bootstrap', async (route) => {
@@ -574,7 +688,8 @@ test('Practice step and control transitions stay coherent and honor reduced moti
   await expect(categoryContent).toHaveCSS('animation-duration', '0.3s');
   await expect(page.locator('.category-card').first()).toHaveCSS('transition-duration', '0.3s');
   const category = page.locator('.category-card').nth(1);
-  await expect(category).toHaveCSS('justify-content', 'flex-start');
+  // Chrome may serialize the same alignment as flow-start in this flex row.
+  await expect(category).toHaveCSS('justify-content', /^(flex|flow)-start$/);
   await expect(category).toHaveCSS('column-gap', '8px');
   await expect(category.locator('svg')).toHaveCSS('width', '16px');
   await expect(category.locator('svg')).toHaveCSS('color', 'rgb(242, 71, 58)');
@@ -781,7 +896,7 @@ test('all four subtests preserve setup navigation and route timed and untimed se
   const attemptsToRemove: string[] = [];
   const sections = [
     { code: 'VR' as const, name: 'Verbal Reasoning', unitSize: 4 },
-    { code: 'DM' as const, name: 'Decision Making', unitSize: 5 },
+    { code: 'DM' as const, name: 'Decision Making', unitSize: 1 },
     { code: 'QR' as const, name: 'Quantitative Reasoning', unitSize: 4 },
     { code: 'SJT' as const, name: 'Situational Judgement', unitSize: 5 },
   ];
@@ -799,8 +914,9 @@ test('all four subtests preserve setup navigation and route timed and untimed se
       await sectionCard.click();
       await expect(page).toHaveURL(/practice\/category$/);
       await expect(page.locator('.category-card')).toHaveCount(bootstrap.categories[section.code].length + 1);
+      const multiSelect = section.code === 'QR' || section.code === 'DM';
       for (const category of bootstrap.categories[section.code]) {
-        await expect(page.getByRole(section.code === 'QR' ? 'checkbox' : 'button', { name: category, exact: true })).toBeVisible();
+        await expect(page.getByRole(multiSelect ? 'checkbox' : 'button', { name: category, exact: true })).toBeVisible();
       }
 
       await page.goBack();
@@ -810,7 +926,7 @@ test('all four subtests preserve setup navigation and route timed and untimed se
       await expect(page).toHaveURL(/practice\/category$/);
 
       const chosen = bootstrap.categories[section.code].slice(0, section.code === 'QR' ? 4 : 1);
-      if (section.code === 'QR') {
+      if (multiSelect) {
         for (const category of chosen) await page.getByRole('checkbox', { name: category, exact: true }).check();
         await page.locator('.setup-content-category').getByRole('button', { name: 'CONTINUE' }).click();
       } else await page.getByRole('button', { name: chosen[0], exact: true }).click();
@@ -872,7 +988,7 @@ test('all four subtests preserve setup navigation and route timed and untimed se
       await expect(untimedTab).toHaveAttribute('aria-selected', 'true');
       await expect(page.getByRole('tabpanel', { name: 'TIMED', exact: true })).toHaveCount(0);
       await expect(page.getByRole('tabpanel', { name: 'UNTIMED', exact: true })).toBeVisible();
-      const units = page.getByLabel('Number of units');
+      const units = page.getByLabel(section.code === 'DM' ? 'Number of questions' : 'Number of units');
       const maxUnits = Math.max(1, Math.floor(fixtureCount / Math.max(1, unitSize)));
       const start = page.getByRole('button', { name: 'START PRACTICE' });
       await units.fill(String(maxUnits + 1));
@@ -910,8 +1026,7 @@ test('all four subtests preserve setup navigation and route timed and untimed se
 
       await page.goto('/ucat/qbank/practice/time');
       await untimedTab.click();
-      const untimedUnits = page.getByLabel('Number of units');
-      await untimedUnits.fill(String(maxUnits));
+      await units.fill(String(maxUnits));
       const untimed = await startAndReadAttempt(page);
       attemptsToRemove.push(untimed.id);
       expect(untimed.request).toMatchObject({
@@ -1049,7 +1164,7 @@ test('Retry incorrect starts only the single missed question in each subtest', a
     const start = page.getByRole('button', { name: 'START PRACTICE' });
     await expect(start).toBeDisabled();
     await page.getByRole('tab', { name: 'UNTIMED', exact: true }).click();
-    await expect(page.getByLabel('Number of units')).toHaveAttribute('max', '1');
+    await expect(page.getByLabel(section === 'DM' ? 'Number of questions' : 'Number of units')).toHaveAttribute('max', '1');
     await expect(page.locator('.untimed-question-count')).toHaveText('1 Question');
     await expect(start).toBeEnabled();
     const result = await startAndReadAttempt(page);

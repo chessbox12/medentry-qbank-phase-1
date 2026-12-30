@@ -2,7 +2,7 @@ name: QBank integration checks
 
 on:
   push:
-    branches: [qbank-integration]
+    branches: [main, qbank-integration]
     paths:
       - 'medentry-qbank/**'
       - '.github/workflows/qbank-checks.yml'
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: qbank-integration-checks
+  group: qbank-integration-checks-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

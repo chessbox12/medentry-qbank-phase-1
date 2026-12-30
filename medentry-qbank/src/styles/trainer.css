@@ -40,11 +40,17 @@
 .tr-stats b { font-size: 18px; line-height: 28px; color: #222; gap: 8px; }
 .tr-stats button:hover { border-color: var(--red); }
 .tr-board, .tr-review, .tr-results { position: relative; border: 1px solid #dedede; border-radius: 6px; overflow: clip; }
-.tr-preview { display: grid; place-items: center; height: 526px; }
-[data-trainer="inference"] .tr-preview .tr-start { margin-top: 48px; }
+.tr-preview { display: grid; place-items: center; height: 480px; }
+.tr-preview .tr-start { margin-top: 48px; }
 [data-trainer="inference"] .tr-preview { height: 326px; }
-[data-trainer="arithmetic"] .tr-preview { height: 490px; }
-[data-trainer="numeric-keypad"] .tr-preview { height: 608px; }
+[data-trainer="speed-reading"] .tr-preview { height: 306px; }
+[data-trainer="arithmetic"] .tr-preview { height: 492px; }
+[data-trainer="arithmetic"] .tr-preview .tr-start { margin-top: 0; }
+[data-trainer="numeric-keypad"] .tr-preview { height: 561px; }
+@media (min-width: 1024px) {
+  [data-trainer="graph-table"] .tr-crumb { margin-bottom: 20px; }
+  [data-trainer="graph-table"] .tr-heading { margin-bottom: 20px; }
+}
 .tr-preview > .tr-exercise { position: absolute; inset: 0; pointer-events: none; filter: blur(7px); opacity: .55; }
 .tr-preview .tr-right { display: none; }
 .tr-board:not(.tr-preview) .tr-paced { height: clamp(320px, calc(100dvh - 304px), 640px); }
@@ -176,11 +182,11 @@
   .tr-page > .tr-stats { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .tr-page > .tr-stats > * { min-height: 78px; padding: 16px; font-size: 12px; line-height: 16px; }
   .tr-page > .tr-stats b { font-size: 16px; line-height: 24px; }
-  .tr-page > .tr-stats + .tr-preview { height: max(380px, calc(100dvh - 210px)); }
-  [data-trainer="arithmetic"] > .tr-stats + .tr-preview { height: max(332px, calc(100dvh - 258px)); }
-  [data-trainer="inference"] > .tr-stats + .tr-preview { height: max(270px, calc(100dvh - 468px)); }
-  [data-trainer="speed-reading"] > .tr-stats + .tr-preview { height: max(270px, calc(100dvh - 440px)); }
-  .tr-page > .tr-board.tr-preview:not(.tr-stats + *) { max-height: 400px; }
+  [data-trainer="arithmetic"] .tr-preview { height: 480px; }
+  [data-trainer="inference"] .tr-preview { height: 270px; }
+  [data-trainer="speed-reading"] .tr-preview { height: 250px; }
+  .tr-page > .tr-preview { max-height: 400px; }
+  .tr-page > .tr-stats + .tr-preview { max-height: none; }
 }
 @container training (min-width: 290px) and (max-width: 400px) {
   .tr-heading .tr-crumb { min-height: 20px; }

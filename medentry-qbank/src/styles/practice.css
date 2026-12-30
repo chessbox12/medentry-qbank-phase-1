@@ -38,11 +38,11 @@ dialog.clear-attempt-dialog::backdrop { background: rgb(0 0 0 / 45%); }
 }
 
 /* Wrapped labels retain a full line of space on both sides. */
-.setup-content-category[data-section="QR"] { padding-top: 0; }
-.setup-content-category[data-section="QR"] > h2 { margin-bottom: 8px; }
+.setup-content-category:is([data-section="QR"], [data-section="DM"]) { padding-top: 0; }
+.setup-content-category:is([data-section="QR"], [data-section="DM"]) > h2 { margin-bottom: 8px; }
 .category-prompt { margin-bottom: 16px; }
 .practice-heading.has-incomplete + .practice-layout .setup-content-category[data-section="VR"] .category-card,
-.setup-content-category[data-section="QR"] .category-card {
+.setup-content-category:is([data-section="QR"], [data-section="DM"], [data-section="SJT"]) .category-card {
   padding-block: 24px;
   line-height: 24px;
   overflow-wrap: anywhere;
@@ -68,10 +68,10 @@ dialog.clear-attempt-dialog::backdrop { background: rgb(0 0 0 / 45%); }
   justify-content: space-between;
 }
 .category-continue:disabled { opacity: .25; cursor: not-allowed; }
-.practice-heading.has-incomplete + .practice-layout .setup-content-category[data-section="VR"] {
+.practice-heading.has-incomplete + .practice-layout .setup-content-category:is([data-section="VR"], [data-section="SJT"]) {
   padding-top: 0;
 }
-.practice-heading.has-incomplete + .practice-layout .setup-content-category[data-section="VR"] > h2 {
+.practice-heading.has-incomplete + .practice-layout .setup-content-category:is([data-section="VR"], [data-section="SJT"]) > h2 {
   margin-bottom: 16px;
 }
 @media (max-width: 768px) {

@@ -813,7 +813,8 @@ test('VR split divider is centred on the retained 60 percent boundary and tracks
     expect(await centre()).toBe(880);
     expect(await divider.evaluate((el, id) => el.hasPointerCapture(id), owner)).toBe(true);
     await page.mouse.move(nearEdge + 64, beforeCancel!.y + 170);
-    await expect.poll(centre).toBe(944);
+    // The percentage-based divider can land one layout unit off (1/64 px).
+    await expect.poll(centre).toBeCloseTo(944, 1);
     await page.mouse.move(nearEdge, beforeCancel!.y + 170);
     await expect.poll(centre).toBe(880);
     await page.evaluate(id => window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: id })), owner);
@@ -1135,6 +1136,66 @@ test('QR calculator supports six rows, memory, percentages and bounded dragging 
       await trigger.click();
       await expect(display).toHaveText('0');
       await key('Close calculator').click();
+      await expect(trigger).toBeFocused();
+    }
+  } finally {
+    expect((await request.post(`${api}/test/reset`)).ok()).toBeTruthy();
+  }
+});
+
+test('QR calculator keeps physical Enter across a drag and recovers input after leaving the panel', async ({ page, request }) => {
+  const api = 'http://127.0.0.1:4173/api';
+  const started = await request.post(`${api}/attempts`, {
+    data: { activityType: 'practice', section: 'QR', questionCount: 4, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const { id } = await started.json() as Attempt;
+  const trigger = page.getByRole('button', { name: 'Open calculator' });
+  const panel = page.getByRole('dialog', { name: 'Calculator' });
+  const display = panel.locator('.calculator-display');
+  const close = panel.getByRole('button', { name: 'Close calculator' });
+  const drag = async () => {
+    const before = (await panel.boundingBox())!;
+    await page.mouse.move(before.x + 60, before.y + 18);
+    await page.mouse.down();
+    await page.mouse.move(before.x + 20, before.y - 12, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(() => panel.boundingBox()).toMatchObject({ x: before.x - 40, y: before.y - 30 });
+    await expect(close).toBeFocused();
+  };
+  try {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 1280, height: 920 });
+    for (const screen of ['Exam', 'Review']) {
+      if (screen === 'Review') expect((await request.post(`${api}/attempts/${id}/submit`)).ok()).toBeTruthy();
+      await page.goto(screen === 'Exam' ? `/attempt/${id}` : `/review/${id}/1`);
+      await trigger.click();
+      await expect(close).toBeFocused();
+      for (const key of ['7', '-', '2']) await page.keyboard.press(key);
+      await drag();
+      await page.keyboard.press('Enter');
+      await expect(display).toHaveText('5');
+      await page.keyboard.press('+');
+      await trigger.focus();
+      await page.keyboard.press('9');
+      await expect(display).toHaveText('5');
+      await drag();
+      await page.keyboard.press('3');
+      await page.keyboard.press('Enter');
+      await expect(display).toHaveText('8');
+      if (screen === 'Exam') {
+        await page.keyboard.press('/');
+        const position = await panel.boundingBox();
+        await trigger.press('Enter');
+        await expect(close).toBeFocused();
+        expect(await panel.boundingBox()).toEqual(position);
+        await page.keyboard.press('4');
+        await page.keyboard.press('Enter');
+        await expect(display).toHaveText('2');
+        await expect(page.locator('.option-row input:checked')).toHaveCount(0);
+      }
+      await close.click();
+      await expect(panel).toBeHidden();
       await expect(trigger).toBeFocused();
     }
   } finally {

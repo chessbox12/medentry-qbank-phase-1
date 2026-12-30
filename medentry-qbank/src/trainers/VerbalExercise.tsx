@@ -1,7 +1,7 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import type { ExerciseProps } from './model';
-import { exactEvidence, inferenceItems, keywordRound, keywordSelection, readingFrame, readingRound, selectEvidence, selection, toggleSelection } from './verbal';
+import { evidenceSelection, exactEvidence, inferenceItems, keywordRound, keywordSelection, readingFrame, readingRound, selectEvidence, selection, toggleSelection } from './verbal';
 import '../styles/trainer-verbal.css';
 
 function mark(selected: boolean, answer: boolean, review: boolean) {
@@ -20,7 +20,7 @@ function Inference({ seed, level, inferenceVersion, data, preview, review, updat
   const required = question.answers.length;
   const noun = required === 1 ? 'sentence' : 'sentences';
   const key = `question-${index}`;
-  const selected = selection(data, key, sentences.length);
+  const selected = evidenceSelection(data, key, sentences.length, required, inferenceVersion);
   const complete = selected.length === required;
   const correct = exactEvidence(selected, question.answers);
   const last = index === questions.length - 1;
@@ -33,8 +33,8 @@ function Inference({ seed, level, inferenceVersion, data, preview, review, updat
     previousIndex.current = index;
     pane.scrollTop = 0;
     pane.focus({ preventScroll: true });
-    pane.scrollIntoView({ block: 'nearest' });
-  }, [index]);
+    pane.scrollIntoView({ block: review ? 'start' : 'nearest' });
+  }, [index, review]);
 
   function goTo(next: number) {
     if (review) setReviewIndex(next);
@@ -72,9 +72,9 @@ function Inference({ seed, level, inferenceVersion, data, preview, review, updat
         <p className="tr-verbal-prompt">{question.prompt}</p>
       </div>
       {review && <div className="tr-verbal-explanation">
-        <strong>{correct ? 'Correct' : selected.length ? 'Incorrect' : 'Unanswered'}</strong>
+        <strong>{correct ? 'Correct' : !selected.length ? 'Unanswered' : complete ? 'Incorrect' : 'Incomplete'}</strong>
         <p>{question.reason}</p>
-        <p>Evidence in {noun} {question.answers.map(answer => answer + 1).join(' and ')}.</p>
+        <p>Evidence in {noun} {question.answers.map(answer => answer + 1).sort((a, b) => a - b).join(' and ')}.</p>
       </div>}
       <div className="tr-verbal-actions">
         {review && index > 0 && <button className="tr-outline" onClick={() => goTo(index - 1)}><ArrowLeft size={16} /> Previous</button>}

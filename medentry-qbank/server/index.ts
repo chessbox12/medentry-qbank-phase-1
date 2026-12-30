@@ -10,7 +10,7 @@ import { historySummary } from './history.js';
 import { databaseIdentity, db, resetForTests } from './db.js';
 import { authorizeAttemptAsset, BANK_VERSION, definitions, isImportedSection, publicQuestion, QUESTION_SOURCE, questionById, questionIds, rehearsalQuestionIds, readImportedAsset, responseScore, scopeImportedAssets } from './question-source.js';
 import { scoreAttempt } from './scoring.js';
-import { activePracticeIds, completePassageGroups, hasRetryReview, readableReview, passageUnitQuestionCounts, practiceAvailability, reachablePassageQuestionCounts, retryInventory, selectExactPassageQuestions } from './practice-selection.js';
+import { activePracticeIds, completePassageGroups, hasRetryReview, readableReview, passageUnitQuestionCounts, practiceAvailability, reachablePassageQuestionCounts, retryInventory, selectExactPassageQuestions, validateDmCategories } from './practice-selection.js';
 
 type Row = Record<string, any>;
 const sections: Section[] = ['VR', 'DM', 'QR', 'SJT'];
@@ -331,6 +331,7 @@ function createAttempt(input: StartInput) {
 
   if (input.activityType === 'practice') {
     if (!section || !sections.includes(section)) throw new Error('Choose a valid subtest');
+    if (section === 'DM') validateDmCategories(input.categories, Object.keys(categoryCounts(section)));
     const sectionQuestions = input.retryQuestionIds === undefined ? remainingPracticeIds(section)
       : activePracticeIds(questionIds(section), input.retryQuestionIds);
     const filtered = input.categories?.length ? sectionQuestions.filter((id) => input.categories?.includes(selectionMetadata(id)?.category ?? '')) : sectionQuestions;
@@ -700,6 +701,11 @@ if (process.env.NODE_ENV === 'production' && existsSync(dist)) {
 }
 
 const port = Number(process.env.PORT || 4173);
-app.listen(port, '127.0.0.1', () => {
+app.listen(port, '127.0.0.1', (error?: Error) => {
+  if (error) {
+    console.error('QBank API could not start:', error.message);
+    process.exitCode = 1;
+    return;
+  }
   console.log(`MedEntry QBank Phase 1 API ready at http://127.0.0.1:${port}`);
 });

@@ -41,6 +41,9 @@ h2 { font-size: 20px; line-height: 1.3; font-weight: 600; }
 .topbar { grid-column: 1 / -1; grid-row: 1; background: #fff; height: 56px; display: flex; align-items: center; border-bottom: 1px solid #e5e7eb; position: sticky; top: 0; z-index: 50; }
 .topbar-brand { width: var(--side); height: 56px; display: flex; align-items: center; padding: 0 12px; transition: width .2s cubic-bezier(.4,0,.2,1); overflow: hidden; }
 .sidebar-collapsed .topbar-brand { padding-inline: 11px; }
+@media (min-width: 769px) {
+  .topbar:not(.review-topbar) .topbar-brand { align-self: flex-start; }
+}
 .collapse-button { position: absolute; left: calc(var(--side) - 8px); top: 20px; width: 16px; height: 16px; border: 1px solid #202020; background: #fff; border-radius: 50%; padding: 0; display: grid; place-items: center; z-index: 4; cursor: pointer; transition: left .2s cubic-bezier(.4,0,.2,1); }
 .collapse-button svg { transition: transform .2s cubic-bezier(.4,0,.2,1); }
 .sidebar-collapsed .collapse-button svg { transform: rotate(180deg); }

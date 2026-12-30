@@ -17,6 +17,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: medentry-qbank
@@ -24,16 +25,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: medentry-qbank/package-lock.json
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
-      - run: npm test
-      - run: npm run test:e2e
+      # The native macOS supervisor and SQLite-backed Chrome suite run in
+      # qbank-checks.yml on this same commit. Pages serves the static client.
+      - run: npm test -- --exclude='**/orchestrator-security.test.ts'
       - run: npm run test:e2e:static
       - run: cp dist/index.html dist/404.html
+      - name: Record the deployed revision
+        run: printf '%s\n' "$GITHUB_SHA" > dist/revision.txt
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -41,15 +41,29 @@ const unavailable = 'Unable to read saved results on this device. Check browser 
 function DecisionMarkHelp() {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
-  const [offset, setOffset] = useState<number | null>(null);
+  const [placement, setPlacement] = useState<{ left: string; width: string } | null>(null);
   const show = (button: HTMLButtonElement) => {
+    const dialog = button.closest('dialog');
+    const caption = button.closest('.vue-score-caption');
+    if (!dialog || !caption) return;
+    // The scrolling dialog clips the hint before the viewport does. Express
+    // its visible edges relative to the caption, which positions the hint.
+    const origin = caption.getBoundingClientRect().left;
+    const start = dialog.getBoundingClientRect().left + dialog.clientLeft + 8 - origin;
+    const available = dialog.clientWidth - 16;
+    const width = `min(var(--hint-width), ${available}px)`;
     const rect = button.getBoundingClientRect();
-    setOffset(rect.x + rect.width / 2 - window.innerWidth / 2);
+    const center = rect.left + rect.width / 2 - origin;
+    setPlacement({
+      width,
+      left: `clamp(${start}px, calc(${center}px - ${width} / 2), calc(${start + available}px - ${width}))`,
+    });
   };
+  const open = placement !== null;
   useEffect(() => {
-    if (offset === null) return;
+    if (!open) return;
     const dialog = trigger.current?.closest('dialog');
-    const dismiss = () => setOffset(null);
+    const dismiss = () => setPlacement(null);
     const dismissOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
@@ -62,15 +76,15 @@ function DecisionMarkHelp() {
       dialog?.removeEventListener('keydown', dismissOnEscape);
       window.removeEventListener('resize', dismiss);
     };
-  }, [offset]);
-  return <span className="vue-mark-help" onMouseLeave={() => setOffset(null)}>
+  }, [open]);
+  return <span className="vue-mark-help" onMouseLeave={() => setPlacement(null)}>
     <button ref={trigger} type="button" aria-label="Decision Making score guidance"
-      aria-describedby={offset === null ? undefined : id}
+      aria-describedby={open ? id : undefined}
       onMouseEnter={event => show(event.currentTarget)}
       onFocus={event => show(event.currentTarget)}
       onClick={event => show(event.currentTarget)}
-      onBlur={() => setOffset(null)}><Info size={14} aria-hidden="true" /></button>
-    {offset !== null && <span role="tooltip" id={id} style={{ left: `clamp(calc(50% - 50vw + 8px), calc(50% + ${offset}px - var(--hint-width) / 2), calc(50% + 50vw - var(--hint-width) - 8px))` }}>
+      onBlur={() => setPlacement(null)}><Info size={14} aria-hidden="true" /></button>
+    {placement && <span role="tooltip" id={id} style={placement}>
       Use the Decision Making score out of 35 shown on the official UCAT practice test review screen.
       <span>MedEntry and the live UCAT mark each Yes/No conclusion question out of two, giving a total of 47. Enter the original score out of 35 here.</span>
     </span>}

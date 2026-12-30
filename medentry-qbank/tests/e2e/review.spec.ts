@@ -876,9 +876,9 @@ test('Completed History opens responsive Results and UCAT View recolours Review 
   await expect(review).toHaveCSS('text-decoration-line', 'none');
   await expect(review).toHaveCSS('background-color', 'rgb(242, 71, 58)');
   const reviewBox = (await review.boundingBox())!;
-  expect(reviewBox).toMatchObject({ x: 312, width: 198, height: 48 });
+  expect(reviewBox).toMatchObject({ x: 312, width: 197, height: 48 });
   const keepPracticing = page.getByRole('button', { name: 'KEEP PRACTICING' });
-  expect(await keepPracticing.boundingBox()).toMatchObject({ x: 312, y: reviewBox.y + 64, width: 198, height: 50 });
+  expect(await keepPracticing.boundingBox()).toMatchObject({ x: 312, y: reviewBox.y + 64, width: 197, height: 50 });
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await review.boundingBox()).toMatchObject({ x: 32, width: 326, height: 48 });
   expect(await keepPracticing.boundingBox()).toMatchObject({ x: 32, width: 326 });

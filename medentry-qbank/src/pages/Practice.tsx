@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { AlertTriangle, ArrowRight, ChevronLeft, Info, Play } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { dmMaximumCategories } from '../../server/practice-selection';
 import { api } from '../api';
 import { ClearAttemptDialog } from '../components/ClearAttemptDialog';
 import { useAppState } from '../context';
@@ -29,7 +30,7 @@ const timedChoices: Record<Section, { questions: number; durationSeconds: number
     return { questions, durationSeconds: Math.round((questions * 791) / 35) };
   }),
 };
-const questionsPerUnit: Record<Section, number> = { VR: 4, DM: 5, QR: 4, SJT: 5 };
+const questionsPerUnit: Record<Section, number> = { VR: 4, DM: 1, QR: 4, SJT: 5 };
 function storedValue(key: string) {
   try { return sessionStorage.getItem(key); }
   catch { return null; }
@@ -105,20 +106,28 @@ export function Practice() {
     const available = data.fixtureCounts[value];
     return [value, available > 0 ? Math.min(100, Math.round((completed.size / available) * 100)) : 0];
   })) as Record<Section, number>, [completedPractice, data]);
+  const isDM = activeSection === 'DM';
+  const unitLabel = isDM ? 'Number of questions' : 'Number of units';
   const isQR = activeSection === 'QR';
+  const multiSelect = isDM || isQR;
   const bankCategories = data?.categories[activeSection] ?? [];
-  // Empty categories cannot contribute to the QR minimum or a persisted selection.
-  const activeCategories = isQR
-    ? [...new Set(bankCategories)].filter((category) => (data?.categoryCounts.QR[category] ?? 0) > 0)
+  // Use bank totals here. A temporary reservation affects Time, not the category list.
+  const activeCategories = multiSelect
+    ? [...new Set(bankCategories)].filter((category) => (data?.categoryCounts[activeSection][category] ?? 0) > 0)
     : bankCategories;
-  const canChooseQR = isQR && activeCategories.length >= qrMinimumCategories;
+  const minimumCategories = isQR ? qrMinimumCategories : 1;
+  const maximumCategories = isDM ? dmMaximumCategories : isQR ? Infinity : 1;
+  const showOptions = multiSelect && activeCategories.length >= minimumCategories;
   const specificCategories = categoryScope === 'specific'
     ? selectedCategories.filter((category) => activeCategories.includes(category))
     : [];
+  const validOptionCount = specificCategories.length >= minimumCategories && specificCategories.length <= maximumCategories;
   const categoriesAreValid = activeCategories.length > 0 && (categoryScope === 'all'
     ? selectedCategories.length === activeCategories.length && activeCategories.every((category) => selectedCategories.includes(category))
-    : specificCategories.length === selectedCategories.length
-      && (isQR ? specificCategories.length >= qrMinimumCategories : specificCategories.length === 1));
+    : specificCategories.length === selectedCategories.length && validOptionCount);
+  const categorySummary = categoryScope === 'all' && categoriesAreValid ? 'All Question Types'
+    : isDM && specificCategories.length > 1 ? 'Multiple Categories' : specificCategories.join(', ');
+  const showCategorySummary = step === 'time' || (step === 'category' && isDM && !!categorySummary);
   // Ordinary starts exclude quit attempts. Retries use only the distinct
   // missed questions in compatible history, even for a partial unit.
   const remaining = retryIncorrect ? data?.retryAvailability?.[activeSection] : data?.practiceAvailability?.[activeSection];
@@ -194,7 +203,7 @@ export function Practice() {
     setCategoryScope(scope);
     storeConfiguration(activeSection, values, scope);
   };
-  const toggleQRCategory = (category: string) => {
+  const toggleCategory = (category: string) => {
     const next = specificCategories.includes(category)
       ? specificCategories.filter((value) => value !== category)
       : [...specificCategories, category];
@@ -208,7 +217,7 @@ export function Practice() {
     if (startPendingRef.current || clearPendingRef.current || !data || !categoriesAreValid) return;
     if (mode === 'timed' && !timedCountIsValid) return;
     if (mode === 'untimed' && !unitsAreValid) {
-      setActionError(unitsValidation || 'Choose a valid number of units.');
+      setActionError(unitsValidation || `Choose a valid ${unitLabel.toLowerCase()}.`);
       return;
     }
     const operation = ++startOperationRef.current;
@@ -315,11 +324,11 @@ export function Practice() {
   const unitsValidation = !maxUnits
     ? unavailableMessage
     : unitsInput === ''
-      ? 'Enter the number of units.'
+      ? `Enter the ${unitLabel.toLowerCase()}.`
       : !unitsAreWhole
-        ? 'Number of units must be a whole number.'
+        ? `${unitLabel} must be a whole number.`
         : parsedUnits < 1
-          ? 'Number of units must be at least 1.'
+          ? `${unitLabel} must be at least 1.`
           : parsedUnits > maxUnits
             ? `Max questions limit is ${questionsForUnits(maxUnits)}.`
             : '';
@@ -386,7 +395,9 @@ export function Practice() {
         <div className="practice-layout">
           <aside className="setup-rail">
             <button type="button" aria-current={step === 'subtest' ? 'step' : undefined} className={`setup-step ${step === 'subtest' ? 'current' : ''} ${section ? 'done' : ''}`} onClick={() => navigate(`${practiceRoot}/subtest`)}><span>1</span><span><small>{step !== 'subtest' ? 'Subtest' : ''}</small>{step !== 'subtest' ? sectionNames[activeSection] : 'Subtest'}</span></button>
-            <button type="button" disabled={step !== 'time'} aria-current={step === 'category' ? 'step' : undefined} className={`setup-step ${step === 'category' ? 'current' : ''} ${categoriesAreValid ? 'done' : ''}`} onClick={() => navigate(`${practiceRoot}/category`)}><span>2</span><span><small>{step === 'time' ? 'Category' : ''}</small>{step === 'time' ? (categoryScope === 'all' && categoriesAreValid && selectedCategories.length === activeCategories.length ? 'All Question Types' : selectedCategories.join(', ')) : 'Category'}</span></button>
+            <button type="button" disabled={step !== 'time'} aria-current={step === 'category' ? 'step' : undefined} className={`setup-step ${step === 'category' ? 'current' : ''} ${categoriesAreValid ? 'done' : ''}`} onClick={() => navigate(`${practiceRoot}/category`)}>
+              <span>2</span><span>{showCategorySummary && <small>Category</small>}{showCategorySummary ? categorySummary : 'Category'}</span>
+            </button>
             <div aria-current={step === 'time' ? 'step' : undefined} className={`setup-step ${step === 'time' ? 'current' : ''}`}><span>3</span><div>Time</div></div>
             <label className="switch-row" title="Power Up with AI is unavailable in the isolated Phase 1 build">
               <input type="checkbox" disabled aria-label="Power Up with AI (unavailable in Phase 1)" />
@@ -422,20 +433,20 @@ export function Practice() {
             </>}
             {step === 'category' && data && <>
               <h2>Category</h2>
-              {canChooseQR && <p className="category-prompt">Please select at least {qrMinimumCategories} categories</p>}
+              {showOptions && <p className="category-prompt">Please select {isDM ? `1-${dmMaximumCategories}` : `at least ${qrMinimumCategories}`} categories</p>}
               <button className={`category-card all ${categoryScope === 'all' && categoriesAreValid ? 'selected' : ''}`} disabled={activeCategories.length === 0} onClick={() => chooseCategories(activeCategories, 'all')}>
                 <span>All {sectionNames[activeSection]} Question Types</span>
               </button>
-              {canChooseQR && <>
+              {showOptions && <>
                 {activeCategories.map((category) => <label key={category} className="category-card category-option">
-                  <input type="checkbox" checked={specificCategories.includes(category)} onChange={() => toggleQRCategory(category)} />
+                  <input type="checkbox" checked={specificCategories.includes(category)} onChange={() => toggleCategory(category)} />
                   <span>{category}</span><AlertTriangle size={16} aria-hidden="true" />
                 </label>)}
-                <button type="button" className="button category-continue" disabled={specificCategories.length < qrMinimumCategories} onClick={() => chooseCategories(specificCategories, 'specific')}>
+                <button type="button" className="button category-continue" disabled={!validOptionCount} onClick={() => chooseCategories(specificCategories, 'specific')}>
                   CONTINUE <ArrowRight size={12} aria-hidden="true" />
                 </button>
               </>}
-              {!isQR && activeCategories.map((category) => <button key={category} className={`category-card ${specificCategories.includes(category) ? 'selected' : ''}`} onClick={() => chooseCategories([category], 'specific')}>{category}<AlertTriangle size={15} /></button>)}
+              {!multiSelect && activeCategories.map((category) => <button key={category} className={`category-card ${specificCategories.includes(category) ? 'selected' : ''}`} onClick={() => chooseCategories([category], 'specific')}>{category}<AlertTriangle size={15} /></button>)}
               {activeCategories.length === 0 && <p role="status">No practice categories are available for this subtest.</p>}
             </>}
             {step === 'time' && data && <>
@@ -445,6 +456,8 @@ export function Practice() {
               {mode === 'timed' ? <div id="practice-panel-timed" className="mode-panel" role="tabpanel" aria-label="TIMED" aria-labelledby="practice-tab-timed" key="timed">
                 <p className="time-prompt">How much time would you like to spend (approximately)?</p>
                 {!availableQuestionCount && <p className="unit-validation" role="status">{unavailableMessage}</p>}
+                {isDM && !retryIncorrect && categoriesAreValid && availableQuestionCount > 0 && availableQuestionCount < timedChoices.DM[0].questions &&
+                  <p className="unit-validation" role="status">Timed practice needs at least 5 questions. Choose Untimed to practise {availableQuestionCount === 1 ? 'the available question' : `all ${availableQuestionCount} available questions`}.</p>}
                 {retryIncorrect && availableQuestionCount > 0 && availableQuestionCount < timedChoices[activeSection][0].questions &&
                   <p className="unit-validation" role="status">Choose Untimed to retry {availableQuestionCount} incorrect {availableQuestionCount === 1 ? 'question' : 'questions'}.</p>}
                 <div className="size-grid">{timedChoices[activeSection].map(({ questions, durationSeconds }) => {
@@ -453,15 +466,15 @@ export function Practice() {
                   return <button key={questions} className={count === questions && !unavailable ? 'selected' : ''} disabled={busy || unavailable} aria-pressed={count === questions && !unavailable} aria-label={`${duration} — ${questions} Questions${unavailable ? ' (unavailable)' : ''}`} title={unavailable ? 'This size is unavailable for the current selection.' : undefined} onClick={() => { editConfiguration(); setCount(questions); }}><strong>{duration}</strong><span>{questions}{'\u00a0'}Questions</span></button>;
                 })}</div>
                 <p className="practice-recommendation">If you would like to do longer timed practice, we recommend you do a <button onClick={() => navigate('/ucat/qbank/subtest-mocks')}>Subtest Mock</button> or a <button onClick={() => navigate('/ucat/qbank/full-exam-mocks')}>Full Mock</button>.</p>
-                <button className="button primary start-practice" disabled={busy || !timedCountIsValid} onClick={start}>START PRACTICE <Play size={18} /></button>
+                <button className="button primary start-practice" disabled={busy || !categoriesAreValid || !timedCountIsValid} onClick={start}>START PRACTICE <Play size={18} /></button>
               </div> : <div id="practice-panel-untimed" className="mode-panel untimed-panel" role="tabpanel" aria-label="UNTIMED" aria-labelledby="practice-tab-untimed" key="untimed">
                 <div className="untimed-advice"><Info size={15} /><p>We recommend that you select timed practice to simulate the live UCAT and so more accurate feedback can be provided.</p></div>
                 <h3>How many questions / units would you like to practice?</h3>
-                <label className="unit-input"><span>Number of units</span><input aria-label="Number of units" type="number" min={maxUnits ? 1 : 0} max={maxUnits} step={1} value={maxUnits ? unitsInput : ''} disabled={busy || !maxUnits} aria-invalid={!unitsAreValid} aria-describedby={unitsAreValid ? 'practice-unit-question-count' : 'practice-unit-validation'} onChange={(event) => updateUnits(event.currentTarget.value)} /></label>
+                <label className="unit-input"><span>{unitLabel}</span><input aria-label={unitLabel} type="number" min={maxUnits ? 1 : 0} max={maxUnits} step={1} value={maxUnits ? unitsInput : ''} disabled={busy || !maxUnits} aria-invalid={!unitsAreValid} aria-describedby={unitsAreValid ? 'practice-unit-question-count' : 'practice-unit-validation'} onChange={(event) => updateUnits(event.currentTarget.value)} /></label>
                 {unitsAreValid
                   ? <p id="practice-unit-question-count" className="untimed-question-count">{untimedCount} {untimedCount === 1 ? 'Question' : 'Questions'}</p>
                   : <p id="practice-unit-validation" className="unit-validation" role="status" aria-live="polite">{unitsValidation}</p>}
-                <button className="button primary start-practice" disabled={busy || !unitsAreValid} onClick={start}>START PRACTICE <Play size={18} /></button>
+                <button className="button primary start-practice" disabled={busy || !categoriesAreValid || !unitsAreValid} onClick={start}>START PRACTICE <Play size={18} /></button>
               </div>}
             </>}
           </section>

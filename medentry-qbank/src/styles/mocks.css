@@ -108,6 +108,14 @@
   width: clamp(min(240px, 100%), calc(200% / 3), 100%);
 }
 
+@media (min-width: 1024px) {
+  /* Keep the two-thirds box and the two-line subtest hint at 1280px
+     when the browser falls back to the slightly narrower Arial metrics. */
+  .mocks-page.subtest .mock-filter-hint {
+    padding-inline: .5em;
+  }
+}
+
 dialog.mock-instructions {
   width: min(560px, calc(100% - 40px));
   border: 0;

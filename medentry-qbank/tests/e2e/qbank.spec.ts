@@ -406,7 +406,8 @@ test('Practice category and Retry Incorrect controls constrain the fixture query
   const id = page.url().split('/').pop()!;
   const attempt = await (await request.get(`http://127.0.0.1:4173/api/attempts/${id}`)).json();
   expect(attempt.questionIds.VR).toEqual(['fx-vr-02', 'fx-vr-04', 'fx-vr-06', 'fx-vr-08']);
-  expect((await request.delete(`${endpoint}/${seed.id}`)).ok()).toBeTruthy();
+  // Completed history is immutable, including the seed for Retry Incorrect.
+  expect((await request.delete(`${endpoint}/${seed.id}`)).status()).toBe(409);
   expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${id}`)).ok()).toBeTruthy();
 });
 

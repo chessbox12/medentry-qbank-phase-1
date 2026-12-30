@@ -88,6 +88,11 @@ export function Exam() {
   const [prescoreOpen, setPrescoreOpen] = useState(false);
   const [quitOpen, setQuitOpen] = useState(false);
   const [calculatorOpen, setCalculatorOpen] = useState(false);
+  const calculatorRef = useRef<{ focus: () => void }>(null);
+  const openCalculator = () => {
+    if (calculatorRef.current) calculatorRef.current.focus();
+    else setCalculatorOpen(true);
+  };
   const [maiOpen, setMaiOpen] = useState(false);
   const [seenQuestionIds, setSeenQuestionIds] = useState<Set<string>>(() => new Set());
   const [transitionBusy, setTransitionBusy] = useState(false);
@@ -626,7 +631,7 @@ export function Exam() {
 
   return <div className="exam-screen">
     <header className="exam-header"><div className="exam-title">MedEntry QBank ({attempt.label}) - {ids.length} Questions - Evaluation User</div><div className="exam-status"><span className="exam-timer" role="timer" aria-live="off"><Clock3 className="exam-clock-icon" size={20} />{attempt.mode === 'timed' ? timeExpiredOpen ? `Overtime ${formatTime(overtime)}` : `Time remaining ${formatTime(remaining)}` : `Time elapsed ${formatTime(elapsed)}`}</span><span aria-label={`Question ${attempt.currentIndex + 1} of ${ids.length}`}><ExamPositionIcon className="exam-glyph exam-position-icon" />{attempt.currentIndex + 1} of {ids.length}</span></div></header>
-    <div className="exam-toolbar"><button onClick={() => setCalculatorOpen(true)} aria-label="Open calculator"><ExamCalculatorIcon className="exam-glyph exam-calculator-icon" />Calculator</button><button className={attempt.flags.includes(question.id) ? 'active' : ''} aria-pressed={attempt.flags.includes(question.id)} onClick={toggleFlag} aria-label="Flag for review"><ExamFlagIcon className="exam-glyph exam-flag-icon" />Flag for review</button></div>
+    <div className="exam-toolbar"><button onClick={openCalculator} aria-label="Open calculator"><ExamCalculatorIcon className="exam-glyph exam-calculator-icon" />Calculator</button><button className={attempt.flags.includes(question.id) ? 'active' : ''} aria-pressed={attempt.flags.includes(question.id)} onClick={toggleFlag} aria-label="Flag for review"><ExamFlagIcon className="exam-glyph exam-flag-icon" />Flag for review</button></div>
     {error && !confirmOpen && !quitOpen && !timeExpiredOpen && !navigatorOpen && !maiOpen && <div className="save-error">
       <span role="alert">{error}</span>
       {saveError && <button type="button" className="text-button" disabled={retryingSave || submissionBusy || quitBusy} onClick={retrySave}>{retryingSave ? 'SAVING…' : 'RETRY SAVE'}</button>}
@@ -640,7 +645,7 @@ export function Exam() {
     {quitDialog}
     {finishDialog}
     {isPractice ? timeExpiredDialog : expiredRehearsal}
-    {calculatorOpen && <CalculatorPanel onClose={() => setCalculatorOpen(false)} />}
+    {calculatorOpen && <CalculatorPanel ref={calculatorRef} onClose={() => setCalculatorOpen(false)} />}
     {maiOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="mai-dialog-title"><div className="modal"><h2 id="mai-dialog-title">Chat with Mai</h2><p>Mai is not connected to this isolated Phase 1 evaluation build. Your attempt is unchanged.</p><div className="modal-actions"><button className="button primary" onClick={() => setMaiOpen(false)}>CLOSE</button></div></div></div>}
   </div>;
 }

@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { activePracticeIds, completePassageGroups, passageUnitQuestionCounts, reachablePassageQuestionCounts, selectExactPassageQuestions } from '../../server/practice-selection.js';
+import { activePracticeIds, completePassageGroups, passageUnitQuestionCounts, reachablePassageQuestionCounts, selectExactPassageQuestions, validateDmCategories } from '../../server/practice-selection.js';
+
+it('accepts each legal DM subset and All, never a stale or repeated label', () => {
+  const bank = ['a', 'b', 'c', 'd', 'e', 'f'];
+  for (let mask = 0; mask < 64; mask++) {
+    const selected = bank.filter((_, index) => mask & (1 << index)).reverse();
+    const validate = () => validateDmCategories(selected, bank);
+    if (selected.length === 5) expect(validate).toThrow('1-4');
+    else expect(validate).not.toThrow();
+  }
+  expect(() => validateDmCategories(['a', 'a'], bank)).toThrow('distinct');
+  expect(() => validateDmCategories(['b', 'retired'], bank)).toThrow('available');
+});
 
 it('uses only active provider IDs for retries and never widens an empty selection', () => {
   const current = ['approved-one', 'approved-two'];

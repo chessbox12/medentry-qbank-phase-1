@@ -94,6 +94,37 @@ describe('static demo attempt integrity', () => {
     expect((await demoApi.bootstrap()).attempts).toHaveLength(1);
   });
 
+  it('retains a DM multi-selection through submission, retry and Keep Practicing', async () => {
+    const storage = new MemoryStorage();
+    vi.stubGlobal('sessionStorage', storage);
+    const bank = (await demoApi.bootstrap()).categories.DM;
+    const categories = [bank[0], bank[2], bank[4]];
+    const input = { activityType: 'practice', section: 'DM', mode: 'untimed', categories } as const;
+    for (const invalid of [[bank[0], 'retired'], [bank[2], bank[2]]]) {
+      await expect(demoApi.start({ ...input, categories: invalid })).rejects.toThrow('categories');
+    }
+    expect((await demoApi.bootstrap()).attempts).toHaveLength(0);
+    const initial = await demoApi.start(input);
+    expect(initial.questions.map(q => q.category)).toEqual(categories);
+    const saved = await demoApi.submit(initial.id);
+    const data = await demoApi.bootstrap();
+    expect(continuationPath(saved, data, true)).toBe('/ucat/qbank/practice/time');
+    expect(storage.getItem('practice-category-scope')).toBe('specific');
+    expect(JSON.parse(storage.getItem('practice-categories')!)).toEqual(categories);
+    expect(data.retryAvailability?.DM?.count).toBe(categories.length);
+    const retry = await demoApi.start({ ...input, retryQuestionIds: saved.questionIds.DM, categories: categories.slice(1) });
+    expect(retry.questionIds.DM).toEqual(initial.questionIds.DM.slice(1));
+    const reduced = { ...data, categoryCounts: { ...data.categoryCounts, DM: { ...data.categoryCounts.DM, [bank[2]]: 0 } } };
+    expect(continuationPath(saved, reduced, true)).toBeNull();
+    const all = await demoApi.start({ ...input, categories: bank });
+    const completed = await demoApi.submit(all.id);
+    expect(continuationPath(completed, await demoApi.bootstrap(), true)).toBe('/ucat/qbank/practice/time');
+    expect(storage.getItem('practice-category-scope')).toBe('all');
+    const larger = { ...data, categories: { ...data.categories, DM: [...bank, 'new'] },
+      categoryCounts: { ...data.categoryCounts, DM: { ...data.categoryCounts.DM, new: 1 } } };
+    expect(continuationPath(completed, larger, true)).toBeNull();
+  });
+
   it('preserves a specific selection and fails safely on storage denial', async () => {
     const storage = new MemoryStorage();
     vi.stubGlobal('sessionStorage', storage);

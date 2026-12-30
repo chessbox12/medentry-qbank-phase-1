@@ -634,6 +634,14 @@ export function selectEvidence(selected: number[], index: number, required: numb
   return required === 1 ? [index] : toggleSelection(selected, index, required);
 }
 
+export function evidenceSelection(data: Answers, key: string, size: number, required: number, version?: 2) {
+  const indices = selection(data, key, size);
+  // A damaged list such as "4,999" must not silently become a correct
+  // single choice. Keep the original decoder for historical rounds.
+  if (version === 2 && (indices.length > required || indices.join(',') !== (data[key] ?? ''))) return [];
+  return indices;
+}
+
 export function exactEvidence(selected: number[], answers: number[]) {
   return selected.length === answers.length && answers.every(index => selected.includes(index));
 }
@@ -664,7 +672,10 @@ export function scoreVerbal({ id, seed, level, data, inferenceVersion }: Scoring
   }
   if (id === 'inference') {
     const questions = inferenceItems(seed, level, inferenceVersion);
-    const correct = questions.filter(({ answers, sentences }, i) => exactEvidence(selection(data, `question-${i}`, sentences.length), answers)).length;
+    const correct = questions.filter(({ answers, sentences }, i) => {
+      const selected = evidenceSelection(data, `question-${i}`, sentences.length, answers.length, inferenceVersion);
+      return exactEvidence(selected, answers);
+    }).length;
     return { correct, total: questions.length, explanation: `You identified all the evidence for ${correct} of ${questions.length} questions. Each question earns one mark for a complete, correct selection.` };
   }
   const { questions } = readingRound(seed);

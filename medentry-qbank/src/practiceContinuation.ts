@@ -1,5 +1,5 @@
 import type { Attempt, Bootstrap, HistoryItem, Section } from './types.js';
-import { hasRetryReview } from '../server/practice-selection.js';
+import { dmMaximumCategories, hasRetryReview } from '../server/practice-selection.js';
 import { validResponses, validSection } from './scoreIntegrity.js';
 
 export function storeConfiguration(section: Section, categories: string[], scope: 'all' | 'specific') {
@@ -39,10 +39,14 @@ export function continuationPath(attempt: Attempt, data: Bootstrap | null, same:
   if (!section || !data || !canPracticeAgain(attempt, data) || !review?.length || review.some(q => !q.category)) return null;
   const categories = [...new Set(review.map(q => q.category))];
   const counts = data.categoryCounts[section];
-  const active = new Set(data.categories[section].filter(category => section !== 'QR' || counts[category] > 0));
+  const active = new Set(data.categories[section].filter(category => (section !== 'QR' && section !== 'DM') || counts[category] > 0));
   if (categories.some(category => !active.has(category))) return null;
   const all = categories.length === active.size;
-  if (!all && (section === 'QR' ? categories.length < 4 : categories.length !== 1)) return null;
+  if (!all) {
+    if (section === 'DM' && categories.length > dmMaximumCategories) return null;
+    if (section === 'QR' && categories.length < 4) return null;
+    if (section !== 'DM' && section !== 'QR' && categories.length !== 1) return null;
+  }
   const contract = data.practiceSelection?.[section];
   if (contract && !(all ? contract.all : contract.categories[categories[0]])?.counts.some(count => count > 0)) return null;
   if (!all && categories.some(category => !(counts[category] > 0))) return null;

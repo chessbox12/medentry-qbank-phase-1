@@ -2,6 +2,22 @@ import type { Attempt, PublicQuestion, ReviewQuestion, Section } from '../src/ty
 import { responseScore } from './fixtures.js';
 import { isValidQuestionResponse } from './response-validation.js';
 
+export const dmMaximumCategories = 4;
+
+// Validate against the whole current bank, before reservations or a retry
+// narrow the pool. An omitted/empty filter is the legacy All request.
+export function validateDmCategories(categories: string[] | undefined, bank: Iterable<string>) {
+  if (!categories?.length) return;
+  const current = new Set(bank);
+  const chosen = new Set(categories);
+  if (chosen.size !== categories.length || categories.some(category => !current.has(category))) {
+    throw new Error('Choose distinct, available Decision Making categories.');
+  }
+  if (chosen.size > dmMaximumCategories && chosen.size !== current.size) {
+    throw new Error('Choose 1-4 Decision Making categories or All Question Types.');
+  }
+}
+
 function strings(values: unknown): values is string[] {
   return Array.isArray(values) && values.every(s => typeof s === 'string');
 }

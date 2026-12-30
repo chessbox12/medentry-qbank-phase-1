@@ -3,7 +3,7 @@ import type { Attempt, Bootstrap, ResponseValue, Section } from './types';
 import { assertValidQuestionResponse, practiceVisits, updatedFlags } from '../server/response-validation';
 import { historySummary } from '../server/history';
 import { practiceClocks } from '../server/practice-clock';
-import { activePracticeIds, hasRetryReview, practiceAvailability, readableQuestion, readableReview, retryInventory } from '../server/practice-selection';
+import { activePracticeIds, hasRetryReview, practiceAvailability, readableQuestion, readableReview, retryInventory, validateDmCategories } from '../server/practice-selection';
 
 const clocks = practiceClocks();
 function practiceNow(attempt: Attempt) {
@@ -315,6 +315,7 @@ function createAttempt(input: StartInput) {
 
   if (input.activityType === 'practice') {
     if (!section || !sections.includes(section)) throw new Error('Choose a valid subtest');
+    if (section === 'DM') validateDmCategories(input.categories, Object.keys(categoryCounts(section)));
     const sectionQuestions = input.retryQuestionIds === undefined ? remainingPracticeIds(section, attempts)
       : activePracticeIds(questionIds(section), input.retryQuestionIds);
     const available = input.categories?.length

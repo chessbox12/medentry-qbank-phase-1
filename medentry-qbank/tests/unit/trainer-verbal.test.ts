@@ -131,6 +131,18 @@ describe('Inference Trainer', () => {
     expect(parseStore(raw, 'inference').draft).toBeUndefined();
   });
 
+  it('never awards a mark or highlights a valid subset of a corrupted selection', async () => {
+    const round = startRound('inference', emptyStore(), 9, 1000);
+    const [first, second] = inferenceItems(round.seed, round.level, round.inferenceVersion);
+    const one = String(first.answers[0]);
+    for (const invalid of [one + ',99', one + ',0', one + ',' + one, one + ',', '0' + one, 'x,' + one]) {
+      const data = { 'question-0': invalid, 'question-1': second.answers.join(',') + ',99' };
+      expect(scoreRound({ ...round, data }).correct).toBe(0);
+      const active = await render('inference', { ...round, data });
+      expect(active).not.toContain('is-selected');
+    }
+  });
+
   it('generates distinct, linked pairs of evidence and requires both sentences, in either order', () => {
     const prompts = new Set<string>();
     for (let seed = 0; seed < 120; seed++) {
