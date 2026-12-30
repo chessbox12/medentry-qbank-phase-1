@@ -1,6 +1,9 @@
 name: QBank integration checks
 
 on:
+  schedule:
+    - cron: '23 18 * * *'
+  workflow_dispatch:
   push:
     branches: [main, qbank-integration]
     paths:
