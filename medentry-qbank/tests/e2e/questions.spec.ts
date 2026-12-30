@@ -1065,6 +1065,19 @@ test('QR chart navigation resets both scroll axes and keeps keyboard answers and
   await page.setViewportSize({ width: 769, height: 320 });
   await page.goto('/attempt/' + id);
   await expectStart(1);
+  // Deliver Page Down after the breakpoint changes but before the first
+  // resize observation, then check the offset after that observation.
+  await page.evaluate(() => {
+    matchMedia('(max-width: 768px)').addEventListener('change', () => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true, cancelable: true }));
+    }, { once: true });
+  });
+  await page.setViewportSize({ width: 568, height: 320 });
+  const bodyOffset = await page.locator('.exam-body').evaluate(body => new Promise<number>(resolve => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(body.scrollTop)));
+  }));
+  expect(bodyOffset).toBeGreaterThan(0);
+  await page.setViewportSize({ width: 769, height: 320 });
   await scrollAway();
   await page.keyboard.press('d');
   await expectAnswerReachable(last);

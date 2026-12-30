@@ -73,6 +73,7 @@ for (const id of trainerIds) {
     await expect(cards).toHaveCount(8);
     const route = root + '/' + id + '-trainer';
     const card = page.locator('.skill-trainer-card[href="' + route + '"]');
+    await expect(card).toHaveAccessibleDescription(/Level:\s*N\/A/);
     const icon = await card.locator('.sidebar-catalogue-icon').boundingBox();
     const title = await card.locator('h2').boundingBox();
     expect(icon!.x + icon!.width).toBeLessThan(title!.x);
@@ -117,5 +118,15 @@ for (const id of trainerIds) {
     await page.getByRole('link', { name: 'Exit and save' }).click();
     await expect(page).toHaveURL(root);
     await expect(card).toContainText('Resume');
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.reload();
+    await expect(card).toHaveAccessibleDescription(/Level:.*Resume/);
+    await expect(cards.filter({ hasText: 'Resume' })).toHaveCount(1);
+    await card.focus();
+    await expect(card).toBeInViewport();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(route);
+    await expect(button('RESUME')).toBeVisible();
+    await expect(button('START')).toHaveCount(0);
   });
 }

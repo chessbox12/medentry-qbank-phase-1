@@ -973,8 +973,54 @@ test('Skill Trainers catalogue links to all eight trainers without starting a ro
   const inferenceTrainer = page.getByRole('link', { name: 'Inference Trainer', exact: true });
   await expect(inferenceTrainer).toBeVisible();
   await expect(inferenceTrainer).toHaveAttribute('href', '/ucat/skill-trainers/inference-trainer');
+  await expect(inferenceTrainer).toHaveAccessibleDescription('Level: N/A');
   await expect(page.locator('.skill-trainer-card strong')).toHaveText(Array(8).fill('N/A'));
   await expect(page.getByRole('link', { name: 'Skill Trainers', exact: true })).toHaveClass(/active/);
+});
+
+test('Skill Trainers shows the same emphasis on hover and keyboard focus, including reduced motion and dark theme', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/ucat/skill-trainers');
+  const card = page.getByRole('link', { name: 'Inference Trainer', exact: true });
+  const heading = card.getByRole('heading');
+  const accent = 'rgb(242, 71, 58)';
+  const shadow = 'rgba(0, 0, 0, 0.1) 0px 10px 15px -3px, rgba(0, 0, 0, 0.05) 0px 4px 6px -2px';
+  await expect(card).toHaveCSS('border-top-color', 'rgb(224, 224, 224)');
+  await expect(card.locator('.sidebar-catalogue-eyebrow')).toHaveCSS('color', 'rgb(160, 160, 160)');
+  await expect(heading).toHaveCSS('color', 'rgb(32, 32, 32)');
+  await expect(card.locator('p')).toHaveCSS('color', 'rgb(32, 32, 32)');
+  await expect(card.locator('.skill-level-boundary')).toHaveCSS('color', 'rgb(73, 73, 73)');
+  await expect(card.locator('strong')).toHaveCSS('color', 'rgb(138, 195, 74)');
+  await expect(card.locator('strong')).toHaveCSS('font-weight', '600');
+  await expect(card).toHaveCSS('transition-property', 'box-shadow, border-color');
+  await expect(heading).toHaveCSS('transition-property', 'color');
+  for (const element of [card, heading]) {
+    await expect(element).toHaveCSS('transition-duration', '0.3s');
+    await expect(element).toHaveCSS('transition-timing-function', 'cubic-bezier(0.4, 0, 0.2, 1)');
+  }
+  await card.hover();
+  await expect(card).toHaveCSS('border-top-color', accent);
+  await expect(heading).toHaveCSS('color', accent);
+  await expect(card).toHaveCSS('box-shadow', shadow);
+  await expect(card).toHaveCSS('transform', 'none');
+  await page.mouse.move(0, 0);
+  await expect(card).toHaveCSS('box-shadow', 'none');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const element of [card, heading]) await expect(element).toHaveCSS('transition-duration', '0s');
+  await page.getByRole('link', { name: 'Keyword Scanning Trainer', exact: true }).focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(card).toBeFocused();
+  await expect(card).toHaveCSS('outline-style', 'solid');
+  await expect(card).toHaveCSS('border-top-color', accent);
+  await expect(heading).toHaveCSS('color', accent);
+  await expect(card).toHaveCSS('box-shadow', shadow);
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+  await page.getByRole('menu', { name: 'Account menu', exact: true }).getByRole('button', { name: 'Dark', exact: true }).click();
+  await expect(card).toHaveCSS('background-color', 'rgb(32, 37, 46)');
+  await expect(heading).toHaveCSS('color', 'rgb(242, 244, 248)');
+  await card.hover();
+  await expect(heading).toHaveCSS('color', 'rgb(255, 147, 137)');
 });
 
 test('Live Teaching Classes preserves the observed catalogue without booking or enrolment actions', async ({ page }) => {

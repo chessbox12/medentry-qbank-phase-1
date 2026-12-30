@@ -76,7 +76,7 @@ async function loadExamAttempt(id: string, isCurrent: () => boolean) {
   throw new Error('Could not confirm the remaining Practice time. Please try again.');
 }
 
-function examShortcut(event: KeyboardEvent) {
+function examShortcut(event: KeyboardEvent, resetPendingScroll: () => void) {
   if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey
     || event.shiftKey || event.getModifierState('AltGraph')) return;
   const screen = document.querySelector<HTMLElement>('.exam-screen');
@@ -94,6 +94,7 @@ function examShortcut(event: KeyboardEvent) {
     if (page || arrow) {
       // Radios and the split divider use native/group-specific arrow keys.
       if (arrow && target?.closest('input, [role="separator"]')) return;
+      resetPendingScroll();
       const panes = Array.from(screen.querySelectorAll<HTMLElement>('.stimulus-pane, .answer-pane, .question-layout, .exam-body'))
         .filter(pane => pane.scrollHeight > pane.clientHeight && getComputedStyle(pane).overflowY === 'auto');
       const pane = panes.find(item => target && item.contains(target)) ?? panes[0];
@@ -239,11 +240,6 @@ export function Exam() {
   const attemptId = attempt?.id;
   const attemptMode = attempt?.mode;
   const attemptStatus = attempt?.status;
-  useEffect(() => {
-    if (attemptStatus !== 'active' || prescoreOpen) return;
-    window.addEventListener('keydown', examShortcut);
-    return () => window.removeEventListener('keydown', examShortcut);
-  }, [attemptStatus, prescoreOpen]);
   const attemptDeadline = attempt?.deadline;
   const timing = useQuestionTiming(attemptId, question?.id, attemptDeadline ?? null,
     attemptId === id && attemptStatus === 'active' && !prescoreOpen && !navigatorOpen && !maiOpen
@@ -845,12 +841,15 @@ function QuestionView({ attemptId, question, response, onChange }: { attemptId: 
     // or clip back to auto. Reset each scroller once per question, when it
     // actually owns scroll, before bringing any focused choice into view.
     const pendingReset = new Set([body, layout, answers]);
-    const fitAnswers = () => {
+    const resetPendingScroll = () => {
       for (const pane of pendingReset) {
         if (getComputedStyle(pane).overflowY !== 'auto') continue;
         pane.scrollTop = 0;
         pendingReset.delete(pane);
       }
+    };
+    const fitAnswers = () => {
+      resetPendingScroll();
       const bounds = body.getBoundingClientRect();
       const box = choices.getBoundingClientRect();
       // Measure the unscrolled content, not its instantaneous position.
@@ -867,9 +866,19 @@ function QuestionView({ attemptId, question, response, onChange }: { attemptId: 
       }
     };
     fitAnswers();
+    // At a breakpoint, input can reach the new scroller before ResizeObserver.
+    // Clear its old offset first so the observer keeps the user's first scroll.
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    window.addEventListener('keydown', event => examShortcut(event, resetPendingScroll), { signal });
+    body.addEventListener('wheel', resetPendingScroll, { passive: true, signal });
+    body.addEventListener('pointerdown', resetPendingScroll, { passive: true, signal });
     const observer = new ResizeObserver(fitAnswers);
     for (const item of [body, layout, ...layout.children, ...answers.children]) observer.observe(item);
-    return () => observer.disconnect();
+    return () => {
+      listeners.abort();
+      observer.disconnect();
+    };
   }, [attemptId, question.id]);
   const resizeCleanup = useRef<(() => void) | null>(null);
   useLayoutEffect(() => () => resizeCleanup.current?.(), [attemptId, question.id]);

@@ -597,13 +597,14 @@ function SkillTrainersPage() {
           const Icon = trainer.icon;
           const id = trainerIds[index];
           const progress = loadProgress(id);
-          return <Link aria-labelledby={`skill-trainer-${index}-title`} to={'/ucat/skill-trainers/' + id + '-trainer'} className="skill-trainer-card" key={trainer.title}>
+          return <Link aria-labelledby={`skill-trainer-${index}-title`} aria-describedby={`skill-trainer-${index}-level`}
+            to={'/ucat/skill-trainers/' + id + '-trainer'} className="skill-trainer-card" key={trainer.title}>
             <span className="sidebar-catalogue-icon" aria-hidden="true"><Icon size={25} /></span>
             <div className="sidebar-catalogue-copy">
               <span className="sidebar-catalogue-eyebrow">{trainer.section}</span>
               <h2 id={`skill-trainer-${index}-title`}>{trainer.title}</h2>
               <p>{trainer.detail}</p>
-              <span className="skill-level-boundary">Level: <strong>{progress.history.length || progress.draft || !progress.automatic || progress.level !== 1 ? displayLevel(progress.level) : 'N/A'}</strong>{progress.draft && ' · Resume'}</span>
+              <span className="skill-level-boundary" id={`skill-trainer-${index}-level`}>Level: <strong>{progress.history.length || progress.draft || !progress.automatic || progress.level !== 1 ? displayLevel(progress.level) : 'N/A'}</strong>{progress.draft && ' · Resume'}</span>
             </div>
           </Link>;
         })}
