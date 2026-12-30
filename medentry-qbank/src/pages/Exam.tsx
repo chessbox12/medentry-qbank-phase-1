@@ -564,6 +564,9 @@ export function Exam() {
     const mutation = beginMutation();
     if (!mutation || !question) return;
     const { current, mutationInitiatedAt } = mutation;
+    // A move can advance the optimistic cursor before React replaces the
+    // toolbar handler. Never toggle the question we just left.
+    if (ids[current.currentIndex] !== question.id) return;
     const flags = current.flags.includes(question.id) ? current.flags.filter((item) => item !== question.id) : [...current.flags, question.id];
     const optimistic = { ...current, flags };
     attemptRef.current = optimistic;

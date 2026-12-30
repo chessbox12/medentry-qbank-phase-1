@@ -31,20 +31,88 @@ async function expectCatalogueNavigation(page: Page, selector: string, articleCo
   }
 }
 
-const boundaryDestinations = [
-  ['/ucat/chatbot', 'Chat with Mai'],
-] as const;
+test('Home opens the study guide and fits the reference composer at both widths', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/');
+  await page.getByRole('link', { name: 'ASK MAI', exact: true }).click();
+  await expect(page).toHaveURL('/ucat/chatbot');
+  await expect(page.getByRole('link', { name: 'Chat with Mai', exact: true })).toHaveClass(/active/);
+  await expect(page.getByLabel('Collapse sidebar')).toBeVisible();
+  const guide = page.locator('.study-chat');
+  await expect(guide).toHaveAttribute('data-reference-status', 'functional-partial');
+  await expect(guide.getByRole('heading', { name: 'Chat with Mai' })).toHaveText('Chat');
+  await expect(guide).toContainText('Local UCAT study guide');
+  await expect(guide.getByRole('link', { name: 'Open Practice' })).toHaveAttribute('href', '/ucat/qbank/practice/subtest');
+  const official = guide.getByRole('link', { name: 'Open Mai on MedEntry' });
+  await expect(official).toHaveAttribute('href', 'https://masterucat.medentry.edu.au/ucat/chatbot');
+  await expect(official).toHaveAttribute('target', '_blank');
+  await expect(official).toHaveAttribute('rel', 'noopener noreferrer');
+  const input = guide.getByRole('textbox', { name: 'Message' });
+  const send = guide.getByRole('button', { name: 'Send' });
+  await expect.poll(() => guide.boundingBox()).toEqual({ x: 288, y: 88, width: 960, height: 600 });
+  await expect.poll(() => input.boundingBox()).toEqual({ x: 496, y: 600, width: 480, height: 54 });
+  await expect.poll(() => send.boundingBox()).toEqual({ x: 992, y: 603, width: 48, height: 48 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => guide.boundingBox()).toEqual({ x: 16, y: 72, width: 358, height: 724 });
+  await expect.poll(() => input.boundingBox()).toEqual({ x: 24, y: 717, width: 286, height: 42 });
+  await expect.poll(() => send.boundingBox()).toEqual({ x: 318, y: 714, width: 48, height: 48 });
+  await guide.getByRole('button', { name: 'Calculate 15% of 240' }).click();
+  await expect(guide.getByRole('log')).toContainText('36');
+  await expect(input).toBeFocused();
+  await page.setViewportSize({ width: 320, height: 480 });
+  await input.fill('x'.repeat(1100));
+  await expect(input).toHaveValue('x'.repeat(1000));
+  await send.click();
+  await expect(guide.locator('.study-question')).toHaveCount(2);
+  await expect.poll(() => guide.getByRole('log').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+});
 
-test('evidenced sidebar routes preserve the shell and expose an honest local boundary', async ({ page }) => {
-  for (const [route, title] of boundaryDestinations) {
-    await page.goto(route);
-    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
-    await expect(page.locator('.sidebar-destination-page')).toHaveAttribute('data-reference-status', 'unverified');
-    await expect(page.getByRole('status')).toContainText('not enabled in this local evaluation');
-    await expect(page.getByRole('link', { name: 'OPEN PRACTICE' })).toHaveAttribute('href', /\/ucat\/qbank\/practice\/subtest$/);
-    await expect(page.getByRole('link', { name: title, exact: true })).toHaveClass(/active/);
-    await expect(page.getByLabel('Collapse sidebar')).toBeVisible();
-  }
+test('Study guide handles composition, feedback and history without sending or persisting messages', async ({ page }) => {
+  await page.goto('/ucat/chatbot');
+  const guide = page.locator('.study-chat');
+  const input = guide.getByRole('textbox', { name: 'Message' });
+  const send = guide.getByRole('button', { name: 'Send' });
+  await input.fill('   ');
+  await expect(send).toBeDisabled();
+  const requests: string[] = [];
+  page.on('request', req => requests.push(req.resourceType()));
+  const prompt = 'How do I review a mock?';
+  await input.fill(prompt);
+  await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  await expect(input).toHaveValue(prompt);
+  await input.press('Shift+Enter');
+  await expect(input).toHaveValue(prompt + '\n');
+  await input.press('Enter');
+  await expect(input).toHaveValue('');
+  await expect(guide.locator('.study-question')).toHaveText(prompt);
+  const full = guide.getByRole('link', { name: 'Full Mock history' });
+  await expect(full).toHaveAttribute('href', '/ucat/qbank/history/full-exam');
+  const yes = guide.getByRole('button', { name: 'Helpful', exact: true });
+  const no = guide.getByRole('button', { name: 'Not helpful', exact: true });
+  await yes.click();
+  await expect(yes).toHaveAttribute('aria-pressed', 'true');
+  await no.click();
+  await expect(yes).toHaveAttribute('aria-pressed', 'false');
+  await expect(no).toHaveAttribute('aria-pressed', 'true');
+  await input.fill('Draft stays here');
+  await guide.getByRole('button', { name: 'Clear chat' }).click();
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+  await expect(guide.locator('.study-question')).toHaveCount(0);
+  await guide.getByRole('button', { name: prompt }).click();
+  await expect(full).toBeVisible();
+  expect(requests).toEqual([]);
+  expect(await page.evaluate(q => [localStorage, sessionStorage].some(store =>
+    Object.values(store).some(value => String(value).includes(q))), prompt)).toBe(false);
+  await full.click();
+  await expect(page).toHaveURL('/ucat/qbank/history/full-exam');
+  await page.goBack();
+  await expect(input).toHaveValue('');
+  await expect(guide.locator('.study-question')).toHaveCount(0);
+  await input.fill('Unsent');
+  await page.reload();
+  await expect(input).toHaveValue('');
 });
 
 test('Home opens working local routes without contacting the linked account', async ({ page }) => {
@@ -62,7 +130,7 @@ test('Home opens working local routes without contacting the linked account', as
   await expect(page.getByLabel('Collapse sidebar')).toBeVisible();
   const dashboard = page.locator('.home-dashboard');
   await expect(dashboard).toHaveAttribute('data-reference-status', 'functional-partial');
-  await expect(dashboard).toContainText('Chat with Mai is unavailable');
+  await expect(dashboard).toContainText('Try the local study guide or open Mai on MedEntry.');
   for (const [name, path] of [
     ['ASK MAI', '/ucat/chatbot'],
     ['Open performance analytics', '/ucat/analytics/performance'],

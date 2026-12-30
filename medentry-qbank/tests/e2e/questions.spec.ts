@@ -1563,6 +1563,71 @@ test('active save and section-transition failures are announced as alerts', asyn
   }
 });
 
+test('a same-turn flag after Next cannot unflag the previous answer while its save is queued', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const started = await request.post(root, {
+    data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'timed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const { id, questionIds, questions } = await started.json() as Attempt;
+  const [first, second] = questionIds.VR;
+  const choice = questions.find(q => q.id === first)!.options![0].id;
+  const url = root + '/' + id;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const flag = page.getByRole('button', { name: 'Flag for review' });
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  const status = page.locator('.exam-status');
+  const answer = page.getByRole('radio').first();
+  const writes: { questionId: string; flagged: boolean }[] = [];
+  try {
+    await page.route('**/api/attempts/' + id, async route => {
+      if (route.request().method() === 'PATCH') {
+        const body = route.request().postDataJSON();
+        if (body.response) await gate;
+        if (body.flag) writes.push(body.flag);
+      }
+      return route.continue();
+    });
+    await page.goto('/attempt/' + id);
+    await answer.check();
+    await flag.click();
+    await expect(flag).toHaveAttribute('aria-pressed', 'true');
+    // Both activations occur before the browser can deliver another task.
+    await next.evaluate((button: HTMLButtonElement) => {
+      const toolbarFlag = document.querySelector<HTMLButtonElement>('[aria-keyshortcuts="Alt+F"]')!;
+      button.click();
+      toolbarFlag.click();
+    });
+    await expect(status).toContainText('2 of 4');
+    // If the second question had already rendered it legitimately received
+    // the flag. Otherwise activate its newly mounted handler now.
+    if (await flag.getAttribute('aria-pressed') === 'false') await flag.click();
+    await expect(flag).toHaveAttribute('aria-pressed', 'true');
+    await next.click();
+    await expect(status).toContainText('3 of 4');
+    release();
+    await expect.poll(async () => (await (await request.get(url)).json()).currentIndex).toBe(2);
+    expect(writes).toEqual([{ questionId: first, flagged: true }, { questionId: second, flagged: true }]);
+    expect(await (await request.get(url)).json()).toMatchObject({
+      flags: [first, second], responses: { [first]: choice }, currentIndex: 2,
+    });
+    await page.reload();
+    await expect(status).toContainText('3 of 4');
+    await expect(flag).toHaveAttribute('aria-pressed', 'false');
+    for (const index of [2, 1]) {
+      await page.getByRole('button', { name: 'Previous', exact: true }).click();
+      await expect(status).toContainText(index + ' of 4');
+      await expect(flag).toHaveAttribute('aria-pressed', 'true');
+    }
+    await expect(answer).toBeChecked();
+    await expect.poll(async () => (await (await request.get(url)).json()).currentIndex).toBe(0);
+  } finally {
+    release();
+    await request.delete(url);
+  }
+});
+
 test('an acknowledged correction supersedes a failed answer and a lost flag acknowledgement can be replayed safely', async ({ page, request }) => {
   const root = 'http://127.0.0.1:4173/api/attempts';
   const created = await request.post(root, { data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' } });

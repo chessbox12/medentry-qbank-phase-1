@@ -1,0 +1,30 @@
+import { expect, test } from '@playwright/test';
+
+test('Pages opens a local study guide from Home and keeps follow-ups private', async ({ page }) => {
+  const base = '/medentry-qbank-phase-1';
+  await page.goto(base + '/');
+  await page.getByRole('link', { name: 'ASK MAI', exact: true }).click();
+  await expect(page).toHaveURL(base + '/ucat/chatbot');
+  const input = page.getByRole('textbox', { name: 'Message' });
+  const log = page.getByRole('log');
+  await expect(input).toBeVisible();
+  const requests: string[] = [];
+  page.on('request', r => requests.push(r.resourceType()));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => input.boundingBox()).toEqual({ x: 24, y: 717, width: 286, height: 42 });
+  await page.getByRole('button', { name: 'Help me practise inference' }).click();
+  await expect(log).toContainText('smallest set of sentences');
+  await input.fill('Show me an example');
+  await input.press('Enter');
+  await expect(log).toContainText('Asha works until eight');
+  await input.fill('Calculate 18% of 250');
+  await input.press('Enter');
+  await expect(log).toContainText('= 45');
+  expect(requests).toEqual([]);
+  await expect(page.getByRole('link', { name: 'Open Mai on MedEntry' })).toHaveAttribute('href', 'https://masterucat.medentry.edu.au/ucat/chatbot');
+  await log.getByRole('link', { name: 'Arithmetic', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Arithmetic Trainer' })).toBeVisible();
+  await page.goBack();
+  await expect(log).not.toContainText('Asha');
+  await expect(input).toHaveValue('');
+});

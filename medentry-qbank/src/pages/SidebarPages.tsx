@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -24,8 +24,12 @@ import {
   Search,
   Scale,
   ScanSearch,
+  Send,
   SlidersHorizontal,
+  ThumbsDown,
+  ThumbsUp,
   Timer,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -37,6 +41,7 @@ import { historySearch } from '../../server/history';
 import { trainerIds } from '../trainers/model';
 import { displayLevel } from '../trainers/levels';
 import { loadProgress } from '../trainers/progress';
+import { studyPrompts, studyReply } from '../studyGuide';
 
 export type SidebarPageId = 'home' | 'calendar' | 'chatbot' | 'live-classes' | 'live-class-recordings' | 'live-workshop' | 'live-workshop-resources' | 'learn' | 'analytics' | 'analytics-errors' | 'skill-trainers' | 'community';
 
@@ -140,6 +145,7 @@ export function SidebarPage({ page }: { page: SidebarPageId }) {
   const Icon = destination.icon;
 
   if (page === 'home') return <HomePage />;
+  if (page === 'chatbot') return <StudyChat />;
   if (page === 'calendar') return <CalendarPage />;
   if (page === 'live-classes') return <LiveTeachingPage kind="classes" tab="bookings" />;
   if (page === 'live-class-recordings') return <LiveTeachingPage kind="classes" tab="resources" />;
@@ -173,6 +179,93 @@ export function SidebarPage({ page }: { page: SidebarPageId }) {
         </div>
         <Link className="button primary" to="/ucat/qbank/practice/subtest">OPEN PRACTICE</Link>
       </section>
+    </section>
+  </Shell>;
+}
+
+type StudyTurn = {
+  question: string;
+  reply: ReturnType<typeof studyReply>;
+  helpful?: boolean;
+};
+
+function StudyChat() {
+  const [turns, setTurns] = useState<StudyTurn[]>([]);
+  const [draft, setDraft] = useState('');
+  const input = useRef<HTMLTextAreaElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const list = log.current;
+    if (list) list.scrollTop = turns.length ? list.scrollHeight : 0;
+  }, [turns.length]);
+
+  const send = (value: string) => {
+    const question = value.trim();
+    if (!question) return;
+    setTurns(previous => [...previous, { question, reply: studyReply(question, previous.at(-1)?.question) }]);
+    setDraft('');
+    input.current?.focus({ preventScroll: true });
+  };
+  const rate = (index: number, helpful: boolean) => {
+    setTurns(previous => previous.map((turn, i) => i === index
+      ? { ...turn, helpful: turn.helpful === helpful ? undefined : helpful } : turn));
+  };
+
+  return <Shell>
+    <section className="sidebar-destination-page study-chat" data-reference-status="functional-partial">
+      <header>
+        <h1 aria-label="Chat with Mai">Chat</h1>
+        <a href="https://masterucat.medentry.edu.au/ucat/chatbot" target="_blank" rel="noopener noreferrer"
+          aria-label="Open Mai on MedEntry" title="Open Mai on MedEntry in a new tab">Open Mai <ExternalLink size={15} /></a>
+        <button type="button" aria-label="Clear chat" title="Clear chat" disabled={!turns.length && !draft}
+          onClick={() => { setTurns([]); setDraft(''); input.current?.focus(); }}><Trash2 size={17} /></button>
+      </header>
+      <div ref={log} className="study-log" role="log" aria-label="Study guide conversation" tabIndex={0}>
+        {!turns.length && <div className="study-reply">
+          <span className="study-avatar"><BookOpen size={20} aria-hidden="true" /></span>
+          <div className="study-bubble">
+            <strong>Local UCAT study guide</strong>
+            <p>Ask about practice, trainers or calculations. Messages stay in this tab and clear when you leave.</p>
+            <div className="study-suggestions">
+              {studyPrompts.map(prompt => <button key={prompt} type="button" onClick={() => send(prompt)}>{prompt}</button>)}
+            </div>
+            <Link to="/ucat/qbank/practice/subtest">Open Practice</Link>
+          </div>
+        </div>}
+        {turns.map(({ question, reply, helpful }, index) => <div key={index} className="study-turn">
+          <p className="study-question" dir="auto">{question}</p>
+          <div className="study-reply">
+            <span className="study-avatar"><BookOpen size={20} aria-hidden="true" /></span>
+            <div>
+              <div className="study-bubble">
+                <p>{reply.text}</p>
+                {reply.links.map(link => <Link key={link.to} to={link.to}>{link.label}</Link>)}
+              </div>
+              <div className="study-feedback" role="group" aria-label={'Rate reply ' + (index + 1)}>
+                <span>{helpful === undefined ? 'Was this helpful?' : helpful ? 'Helpful' : 'Not helpful'}</span>
+                <button type="button" aria-label="Helpful" aria-pressed={helpful === true}
+                  onClick={() => rate(index, true)}><ThumbsUp size={16} /></button>
+                <button type="button" aria-label="Not helpful" aria-pressed={helpful === false}
+                  onClick={() => rate(index, false)}><ThumbsDown size={16} /></button>
+              </div>
+            </div>
+          </div>
+        </div>)}
+      </div>
+      <form autoComplete="off" onSubmit={event => { event.preventDefault(); send(draft); }}>
+        <div>
+          <textarea ref={input} rows={1} maxLength={1000} autoComplete="off" spellCheck={false}
+            value={draft} aria-label="Message" placeholder="How can I help?" aria-describedby="study-disclaimer"
+            onChange={event => setDraft(event.target.value)}
+            onKeyDown={event => {
+              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+              event.preventDefault();
+              if (!event.repeat) send(draft);
+            }} />
+          <button type="submit" aria-label="Send" disabled={!draft.trim()}><Send size={14} /></button>
+        </div>
+        <p id="study-disclaimer">Local guide · Check important details.</p>
+      </form>
     </section>
   </Shell>;
 }
@@ -271,7 +364,7 @@ function HomePage() {
     <div className="sidebar-destination-page home-dashboard" data-reference-status="functional-partial">
       <div className="home-ask">
         <MessageCircle size={36} aria-hidden="true" />
-        <div><h1>Home</h1><p>Chat with Mai is unavailable in this local workspace.</p></div>
+        <div><h1>Home</h1><p>Try the local study guide or open Mai on MedEntry.</p></div>
         <Link to="/ucat/chatbot">ASK MAI</Link>
       </div>
       <div className="home-columns">
