@@ -439,21 +439,23 @@ export function Review() {
     if (!attempt || !question) return false;
     const attemptId = attempt.id;
     const questionId = question.id;
+    const intents = bookmarkIntents.current;
+    const isCurrent = () => activeAttemptId.current === attemptId && bookmarkIntents.current === intents;
     const request = saveQueue.current.catch(() => undefined).then(async () => {
       const updated = await api.save(attemptId, { reviewMeta: { questionId, ...values } });
       if (values.bookmarked !== undefined || values.note !== undefined) {
         window.dispatchEvent(new Event('ucat:library-change'));
       }
-      if (activeAttemptId.current === attemptId) setAttempt((current) => mergeAttemptUpdate(current, updated, bookmarkIntents.current));
+      if (isCurrent()) setAttempt((current) => mergeAttemptUpdate(current, updated, intents));
     });
     saveQueue.current = request.catch(() => undefined);
     try {
-      if (activeAttemptId.current === attemptId) setError('');
+      if (isCurrent()) setError('');
       await request;
-      if (activeAttemptId.current === attemptId) setError('');
+      if (isCurrent()) setError('');
       return true;
     } catch (cause) {
-      if (activeAttemptId.current === attemptId) setError(cause instanceof Error ? cause.message : 'Review changes could not be saved.');
+      if (isCurrent()) setError(cause instanceof Error ? cause.message : 'Review changes could not be saved.');
       return false;
     }
   };
@@ -462,13 +464,16 @@ export function Review() {
     const attemptId = attempt.id;
     const questionId = question.id;
     const persisted = meta.bookmarked === true;
-    const previous = bookmarkIntents.current.get(questionId) ?? { desired: persisted, confirmed: persisted, revision: 0 };
+    const intents = bookmarkIntents.current;
+    const previous = intents.get(questionId) ?? { desired: persisted, confirmed: persisted, revision: 0 };
     const operation = { ...previous, desired: !previous.desired, revision: previous.revision + 1 };
-    bookmarkIntents.current.set(questionId, operation);
+    intents.set(questionId, operation);
     applyBookmarkState(attemptId, questionId, operation.desired);
 
     const saved = await saveMeta({ bookmarked: operation.desired });
-    const latest = bookmarkIntents.current.get(questionId);
+    // A different attempt can contain this question and reuse its revision.
+    if (bookmarkIntents.current !== intents) return;
+    const latest = intents.get(questionId);
     if (!latest) return;
     if (saved) latest.confirmed = operation.desired;
     if (latest.revision !== operation.revision || saved) return;
@@ -497,14 +502,16 @@ export function Review() {
     // not-yet-reviewed queue stable while the request is in flight without
     // falsely retaining the reviewed state when persistence fails.
     startedReviewMarks.current.add(reviewMarkKey);
+    const intents = bookmarkIntents.current;
+    const isCurrent = () => activeAttemptId.current === reviewAttemptId && bookmarkIntents.current === intents;
     setLocallyReviewedIds((current) => new Set(current).add(reviewQuestionId));
     const request = saveQueue.current.catch(() => undefined).then(() => api.save(reviewAttemptId, {
       reviewMeta: { questionId: reviewQuestionId, reviewed: true },
     }));
     saveQueue.current = request.then(() => undefined).catch(() => undefined);
     void request.then((updated) => {
-      if (activeAttemptId.current === reviewAttemptId) {
-        setAttempt((current) => mergeAttemptUpdate(current, updated, bookmarkIntents.current));
+      if (isCurrent()) {
+        setAttempt((current) => mergeAttemptUpdate(current, updated, intents));
         setError((current) => current === 'Review status could not be saved.' ? '' : current);
         setLocallyReviewedIds((current) => {
           const next = new Set(current);
@@ -513,9 +520,9 @@ export function Review() {
         });
       }
     }).catch(() => {
-      failedReviewMarks.current.add(reviewMarkKey);
-      startedReviewMarks.current.delete(reviewMarkKey);
-      if (activeAttemptId.current === reviewAttemptId) {
+      if (isCurrent()) {
+        failedReviewMarks.current.add(reviewMarkKey);
+        startedReviewMarks.current.delete(reviewMarkKey);
         setLocallyReviewedIds((current) => {
           const next = new Set(current);
           next.delete(reviewQuestionId);

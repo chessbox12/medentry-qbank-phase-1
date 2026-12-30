@@ -2541,6 +2541,66 @@ test('rapid bookmark toggles stay deterministic while the first write is delayed
   await expect(page.getByRole('button', { name: 'Bookmark question' })).toHaveAttribute('aria-pressed', 'false');
 });
 
+test('a delayed bookmark cannot change the rollback value for a shared question in a different attempt', async ({ page, request }) => {
+  const first = await submittedPractice(request);
+  const second = first + '-other';
+  const response = await request.get('http://127.0.0.1:4173/api/attempts/' + first);
+  const fixture = await response.json() as Attempt;
+  const questionId = fixture.review![0].id;
+  let releaseFirst!: () => void;
+  let failSecond!: () => void;
+  const firstGate = new Promise<void>(resolve => { releaseFirst = resolve; });
+  const secondGate = new Promise<void>(resolve => { failSecond = resolve; });
+  const writes: string[] = [];
+  for (const id of [first, second]) {
+    const reviewMeta = { [questionId]: { reviewed: true, bookmarked: false } };
+    await page.route('**/api/attempts/' + id, async route => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: { ...fixture, id, reviewMeta } });
+      const body = route.request().postDataJSON();
+      expect(body.reviewMeta).toEqual({ questionId, bookmarked: true });
+      writes.push(id);
+      if (id === first) {
+        await firstGate;
+        reviewMeta[questionId].bookmarked = true;
+        return route.fulfill({ json: { ...fixture, id, reviewMeta } });
+      }
+      await secondGate;
+      return route.fulfill({ status: 503, json: { error: 'Second bookmark failed' } });
+    });
+  }
+  const bookmark = page.getByRole('button', { name: 'Bookmark question' });
+  await page.goto('/review/' + first + '/1');
+  await expect(bookmark).toHaveAttribute('aria-pressed', 'false');
+  try {
+    await bookmark.click();
+    await expect.poll(() => writes.slice()).toEqual([first]);
+    // Keep the router mounted, as when navigating through session history.
+    await page.evaluate(id => {
+      history.pushState(history.state, '', '/review/' + id + '/1');
+      window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+      window.addEventListener('ucat:library-change', () => {
+        document.body.dataset.bookmarkCommitted = 'true';
+      }, { once: true });
+    }, second);
+    await expect(bookmark).toHaveAttribute('aria-pressed', 'false');
+    await bookmark.click();
+    await expect.poll(() => writes.slice()).toEqual([first, second]);
+    await expect(bookmark).toHaveAttribute('aria-pressed', 'true');
+    releaseFirst();
+    await expect(page.locator('body')).toHaveAttribute('data-bookmark-committed', 'true');
+    failSecond();
+    await expect(page.getByRole('alert')).toHaveText('Second bookmark failed');
+    await expect(bookmark).toHaveAttribute('aria-pressed', 'false');
+    await page.reload();
+    await expect(bookmark).toHaveAttribute('aria-pressed', 'false');
+    await page.goto('/review/' + first + '/1');
+    await expect(bookmark).toHaveAttribute('aria-pressed', 'true');
+  } finally {
+    releaseFirst();
+    failSecond();
+  }
+});
+
 test('Completed VR Review measures passage, drag handle and prompt through the 768px switch', async ({ page, request }) => {
   const id = await longReview(page, request);
   await page.goto(`/review/${id}/1`);
