@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { CircleHelp, List, Search, Trash2 } from 'lucide-react';
+import { CircleHelp, List, Search, Trash2, X } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { ClearAttemptDialog } from '../components/ClearAttemptDialog';
@@ -10,7 +10,9 @@ import { useAppState } from '../context';
 import { canPracticeAgain } from '../practiceContinuation';
 import { hasValidScore } from '../scoreIntegrity';
 import { historyCategoryId, historySearch, sectionForHistory } from '../../server/history';
-import type { ActivityType, Attempt, Bootstrap, HistoryItem, Section } from '../types';
+import type { ActivityType, Bootstrap, HistoryItem, Section } from '../types';
+import { historyQuestions, type HistoryQuestion } from '../historyQuestions';
+import { historySelection, rememberHistory } from '../historyReturn';
 
 function practiceCategoryLabels(data: Bootstrap | null, section: Section | '') {
   const labels = new Map<string, string>();
@@ -29,26 +31,6 @@ function practiceCategoryLabels(data: Bootstrap | null, section: Section | '') {
     }
   }
   return labels;
-}
-
-function matchesQuestionHistory(summary: HistoryItem, attempt: Attempt) {
-  if (!attempt || attempt.id !== summary.id || attempt.activityType !== summary.activityType
-    || attempt.status !== 'submitted' || !Array.isArray(attempt.review) || !attempt.review.length) return false;
-  // Review links use a position across all sections. Never renumber a partial
-  // snapshot or show a row that would open a different question.
-  let position = 0;
-  const seen = new Set<string>();
-  for (const section of ['VR', 'DM', 'QR', 'SJT'] as const) {
-    const ids = summary.questionIds?.[section] ?? [];
-    if (!Array.isArray(ids)) return false;
-    for (const id of ids) {
-      const question = attempt.review[position++];
-      if (typeof id !== 'string' || !id || seen.has(id) || question?.id !== id
-        || question.section !== section || typeof question.category !== 'string') return false;
-      seen.add(id);
-    }
-  }
-  return position === attempt.review.length;
 }
 
 function historyStartTime(attempt: HistoryItem) {
@@ -145,21 +127,22 @@ export function History() {
     return { section, categories, category, categoryId: category ? requestedCategory : '', attemptState: params.get('attemptState') };
   }, [data, location.search, tab]);
   const status = attemptState === 'inprogress' ? 'active' : attemptState === 'complete' ? 'submitted' : 'all';
-  const [tools, setTools] = useState(false);
+  const [origin] = useState(() => historySelection(location));
+  const [tools, setTools] = useState(origin?.tools ?? false);
   const updateFilters = (nextSection: Section | '', nextCategory: string, nextStatus: string, keepTools = true) => {
     if (tab !== 'practice') setTools(keepTools);
     navigate({ pathname: location.pathname, search: historySearch(nextSection, nextCategory, nextStatus) }, { replace: true });
     setActionError('');
   };
-  const [reviewStatus, setReviewStatus] = useState<'all' | 'reviewed' | 'not-reviewed'>('all');
-  const [view, setView] = useState<'attempts' | 'questions'>('attempts');
+  const [reviewStatus, setReviewStatus] = useState<'all' | 'reviewed' | 'not-reviewed'>(origin?.reviewStatus ?? 'all');
+  const [view, setView] = useState<'attempts' | 'questions'>(origin?.view ?? 'attempts');
   const overview = tab !== 'practice' && !tools && status === 'all' && !(tab === 'full' && section);
   const selectedSection = section || 'VR';
   const [removeId, setRemoveId] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [questionAttempts, setQuestionAttempts] = useState<Attempt[]>([]);
-  const [questionsLoading, setQuestionsLoading] = useState(false);
+  const [from, setFrom] = useState(origin?.from ?? '');
+  const [to, setTo] = useState(origin?.to ?? '');
+  const [questionRows, setQuestionRows] = useState<HistoryQuestion[]>([]);
+  const [questionsLoading, setQuestionsLoading] = useState(view === 'questions');
   const [failedAttempts, setFailedAttempts] = useState(0);
   const [questionReload, setQuestionReload] = useState(0);
   const [actionError, setActionError] = useState('');
@@ -169,6 +152,28 @@ export function History() {
   const actionRef = useRef('');
   const operationRef = useRef(0);
   const removeTriggerRef = useRef<HTMLElement | null>(null);
+  const filterTrigger = useRef<HTMLButtonElement>(null);
+  const filterDialog = useRef<HTMLDialogElement>(null);
+  const filterPanel = useRef<HTMLElement>(null);
+  const focusAfterResize = useRef(false);
+  const [compactFilters, setCompactFilters] = useState(() => window.matchMedia('(max-width: 1023px)').matches);
+  useLayoutEffect(() => {
+    if (!focusAfterResize.current) return;
+    focusAfterResize.current = false;
+    const target = compactFilters ? filterTrigger.current : filterPanel.current?.querySelector('select');
+    target?.focus({ preventScroll: true });
+  }, [compactFilters]);
+  useEffect(() => {
+    const compact = window.matchMedia('(max-width: 1023px)');
+    const resized = () => {
+      focusAfterResize.current = filterDialog.current?.open || filterPanel.current?.contains(document.activeElement)
+        || document.activeElement === filterTrigger.current;
+      filterDialog.current?.close();
+      setCompactFilters(compact.matches);
+    };
+    compact.addEventListener('change', resized);
+    return () => compact.removeEventListener('change', resized);
+  }, []);
   // Include attempts hidden by the Complete filter. A quit mock can expire
   // while that list is empty. Only the adapter decides what happens next.
   const nextDeadline = data?.attempts.reduce((earliest, attempt) => {
@@ -200,7 +205,10 @@ export function History() {
     setActionError('');
     setRemoveId('');
   }, [location.key, tools, view, from, to]);
+  const previousTab = useRef(tab);
   useLayoutEffect(() => {
+    if (previousTab.current === tab) return;
+    previousTab.current = tab;
     setTools(false);
     setView('attempts');
     setFrom('');
@@ -234,21 +242,23 @@ export function History() {
   }), [data, tab, section, categoryId, status, view, from, to, removedAttemptIds]);
   useLayoutEffect(() => {
     if (view !== 'questions') return;
-    let cancelled = false;
-    const completed = attempts.filter((attempt) => attempt.status === 'submitted');
-    setQuestionAttempts([]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    setQuestionRows([]);
     setFailedAttempts(0);
     setQuestionsLoading(true);
     setActionError('');
-    void Promise.allSettled(completed.map((attempt) => api.attempt(attempt.id))).then((results) => {
-      if (cancelled) return;
-      const loaded = results.flatMap((result, index) =>
-        result.status === 'fulfilled' && matchesQuestionHistory(completed[index], result.value) ? [result.value] : []);
-      setQuestionAttempts(loaded);
-      setFailedAttempts(results.length - loaded.length);
+    void historyQuestions(attempts, api, signal).then(({ rows, failed }) => {
+      if (signal.aborted) return;
+      setQuestionRows(rows);
+      setFailedAttempts(failed);
+      setQuestionsLoading(false);
+    }).catch(() => {
+      if (signal.aborted) return;
+      setFailedAttempts(attempts.length);
       setQuestionsLoading(false);
     });
-    return () => { cancelled = true; };
+    return () => controller.abort();
   }, [attempts, view, questionReload]);
   const attemptNumbers = useMemo(() => {
     const counts = new Map<string, number>();
@@ -265,13 +275,38 @@ export function History() {
     return numbers;
   }, [data, tab]);
   const questionHistory = useMemo(() => {
-    return questionAttempts.flatMap((attempt) => (attempt.review ?? []).map((question, index) => {
-      const reviewed = attempt.reviewMeta?.[question.id]?.reviewed === true;
-      return { attempt, question, index, reviewed, attemptNumber: attemptNumbers.get(attempt.id) ?? 1 };
-    })).filter(({ question, reviewed }) => (!section || question.section === section)
+    return questionRows.filter(({ question, reviewed }) => (!section || question.section === section)
       && (!categoryId || historyCategoryId(question.section, question.category) === categoryId)
-      && (reviewStatus === 'all' || (reviewStatus === 'reviewed' ? reviewed : !reviewed)));
-  }, [attemptNumbers, questionAttempts, reviewStatus, section, categoryId]);
+      && (reviewStatus === 'all' || (reviewStatus === 'reviewed' ? reviewed : !reviewed)))
+      .map(row => ({ ...row, attemptNumber: attemptNumbers.get(row.attempt.id) ?? 1 }));
+  }, [attemptNumbers, questionRows, reviewStatus, section, categoryId]);
+  const remember = (element: HTMLElement, attemptId: string, index?: number) => {
+    rememberHistory(location, { tab, tools, view, reviewStatus, from, to, attemptId, index,
+      top: element.getBoundingClientRect().top });
+  };
+  const restore = useRef(origin);
+  useLayoutEffect(() => {
+    const target = restore.current;
+    if (!target) return;
+    if (!data || (view === 'questions' && questionsLoading)) {
+      const cancel = () => { restore.current = undefined; };
+      const listeners = new AbortController();
+      for (const type of ['keydown', 'pointerdown', 'wheel', 'touchstart']) {
+        window.addEventListener(type, cancel, { capture: true, passive: true, signal: listeners.signal });
+      }
+      return () => listeners.abort();
+    }
+    restore.current = undefined;
+    if (tab !== target.tab || view !== target.view) return;
+    const row = Array.from(document.querySelectorAll<HTMLElement>('.history-page [data-history-entry]'))
+      .find(item => item.dataset.historyEntry === target.attemptId
+        && item.dataset.questionIndex === target.index?.toString());
+    if (!row) return; // It may have just left the Not Reviewed set.
+    row.focus({ preventScroll: true });
+    const rect = row.getBoundingClientRect();
+    const top = Math.max(64, Math.min(target.top, window.innerHeight - rect.height - 12));
+    window.scrollBy({ top: rect.top - top, behavior: 'instant' });
+  }, [data, questionsLoading, tab, view]);
   const remove = async () => {
     const attemptId = removeId;
     if (!attemptId || actionRef.current) return;
@@ -380,6 +415,13 @@ export function History() {
 
   if (!data) return <Shell><div className="page-card history-page"><h1>History</h1><HistoryBootstrapBoundary loading={loading} error={error} onRetry={() => { void refresh().catch(() => undefined); }} /></div></Shell>;
 
+  const filters = <aside className="history-filter" ref={filterPanel}><h3>Filter</h3><label>Subtest<select value={section} onChange={(event) => { updateFilters(event.target.value as Section | '', '', status); }}><option value="">Select</option>{(['VR', 'DM', 'QR', 'SJT'] as Section[]).map((value) => <option key={value} value={value}>{sectionNames[value]}</option>)}</select></label>
+      {categories.size > 0 && <label>Category<select value={category} onChange={(event) => updateFilters(section, event.target.value, status)}>
+        <option value="">Select</option>
+        {Array.from(categories, ([id, label]) => <option key={id} value={label}>{label}</option>)}
+      </select></label>}
+      <hr />{view === 'questions' ? <fieldset><legend>Review Status</legend>{[['all','All'],['reviewed','Reviewed'],['not-reviewed','Not Reviewed']].map(([value,label]) => <label className="radio-row" key={value}><input type="radio" name="review-status" checked={reviewStatus === value} onChange={() => { setReviewStatus(value as typeof reviewStatus); setActionError(''); }} />{label}</label>)}</fieldset> : <fieldset><legend>Attempt State</legend>{[['all','All'],['active','In Progress'],['submitted','Complete']].map(([value,label]) => <label className="radio-row" key={value}><input type="radio" name="status" checked={status === value} onChange={() => { updateFilters(section, category, value); }} />{label}</label>)}</fieldset>}<hr /><div className="history-date-range"><span>Date Range</span><label>From<input aria-label="From date" type="date" value={from} onChange={(event) => { const value = event.target.value; setFrom(value); if (!value || (to && to < value)) setTo(''); setActionError(''); }} /></label><label>To<input aria-label="To date" type="date" value={to} min={from || undefined} disabled={!from} onChange={(event) => { setTo(event.target.value); setActionError(''); }} /></label></div><button className="text-button" onClick={() => { updateFilters('', '', 'all'); setReviewStatus('all'); setFrom(''); setTo(''); setActionError(''); }}>CLEAR</button></aside>;
+
   const visibleAttempts = overview && tab === 'subtest' ? attempts.filter(a => a.section === selectedSection) : attempts;
   const rows = view === 'attempts' && visibleAttempts.length ? <div className="history-list">{
     visibleAttempts.map((attempt) => {
@@ -418,7 +460,10 @@ export function History() {
             <span className="history-score" title={validScore ? 'Raw score' : undefined}>{validScore ? `${score.earned}/${score.possible}` : 'Score unavailable'}</span>
             {mock && available && <HistoryRetry attempt={attempt} busy={busy}
               onRetry={attempt.activityType === 'subtest' ? () => retry(attempt) : undefined} />}
-            <button className="text-button green" disabled={busy} onClick={() => navigate(`/results/${attempt.id}`)}>REVIEW</button>
+            <button className="text-button green" data-history-entry={attempt.id} disabled={busy} onClick={event => {
+              remember(event.currentTarget, attempt.id);
+              navigate(`/results/${attempt.id}`, { state: { historyKey: location.key } });
+            }}>REVIEW</button>
             {canRetry && <button className="text-button" disabled={busy} onClick={() => retry(attempt)}>RETRY</button>}
           </> : available && <>
             {restartRequired
@@ -461,13 +506,41 @@ export function History() {
         {rows ?? <MockHistoryEmpty section={tab === 'subtest' ? selectedSection : undefined} />}
       </section>
     </div> : <div className="history-layout"><section className="history-main"><div className="history-title"><h2>QBank History</h2><div className="segmented" role="group" aria-label="History view"><button aria-pressed={view === 'attempts'} className={view === 'attempts' ? 'selected' : ''} onClick={() => changeView('attempts')}>ATTEMPTS</button><button aria-pressed={view === 'questions'} className={view === 'questions' ? 'selected' : ''} onClick={() => changeView('questions')}>QUESTIONS</button></div></div>
-      {view === 'questions' ? questionsLoading ? <div className="history-loading">Loading question history…</div> : questionHistory.length ? <div className="question-history-list">{questionHistory.map(({ attempt, question, index, attemptNumber }) => <Link className="question-history-row" to={`/review/${attempt.id}/${index + 1}`} aria-label={`Review ${sectionNames[question.section]} question from attempt ${attemptNumber}`} key={`${attempt.id}-${question.id}`}><span className="question-history-icon" aria-hidden="true"><CircleHelp size={22} /></span><span className="question-history-copy"><span className="question-history-heading"><strong>{sectionNames[question.section]}</strong><span className="attempt-pill">Attempt: {attemptNumber}</span></span><span className="question-history-meta">{sectionNames[question.section]} / {question.category} / {formatHistoryDate(attempt.submittedAt)}</span></span></Link>)}</div> : failedAttempts ? null : <EmptyState title="No question history" detail="No completed questions match the selected filters." /> : rows ?? ( <EmptyState title="No matching attempts" detail="No attempts match the selected filters." />)}
-    </section><aside className="history-filter"><h3>Filter</h3><label>Subtest<select value={section} onChange={(event) => { updateFilters(event.target.value as Section | '', '', status); }}><option value="">Select</option>{(['VR', 'DM', 'QR', 'SJT'] as Section[]).map((value) => <option key={value} value={value}>{sectionNames[value]}</option>)}</select></label>
-      {categories.size > 0 && <label>Category<select value={category} onChange={(event) => updateFilters(section, event.target.value, status)}>
-        <option value="">Select</option>
-        {Array.from(categories, ([id, label]) => <option key={id} value={label}>{label}</option>)}
-      </select></label>}
-      <hr />{view === 'questions' ? <fieldset><legend>Review Status</legend>{[['all','All'],['reviewed','Reviewed'],['not-reviewed','Not Reviewed']].map(([value,label]) => <label className="radio-row" key={value}><input type="radio" name="review-status" checked={reviewStatus === value} onChange={() => { setReviewStatus(value as typeof reviewStatus); setActionError(''); }} />{label}</label>)}</fieldset> : <fieldset><legend>Attempt State</legend>{[['all','All'],['active','In Progress'],['submitted','Complete']].map(([value,label]) => <label className="radio-row" key={value}><input type="radio" name="status" checked={status === value} onChange={() => { updateFilters(section, category, value); }} />{label}</label>)}</fieldset>}<hr /><div className="history-date-range"><span>Date Range</span><label>From<input aria-label="From date" type="date" value={from} onChange={(event) => { const value = event.target.value; setFrom(value); if (!value || (to && to < value)) setTo(''); setActionError(''); }} /></label><label>To<input aria-label="To date" type="date" value={to} min={from || undefined} disabled={!from} onChange={(event) => { setTo(event.target.value); setActionError(''); }} /></label></div><button className="text-button" onClick={() => { updateFilters('', '', 'all'); setReviewStatus('all'); setFrom(''); setTo(''); setActionError(''); }}>CLEAR</button></aside></div>}
+      {compactFilters && <button type="button" className="button outline history-filter-trigger"
+        aria-haspopup="dialog" ref={filterTrigger} onClick={() => {
+          filterDialog.current?.showModal();
+          filterPanel.current?.querySelector('select')?.focus({ preventScroll: true });
+        }}>FILTER</button>}
+      {view === 'questions' ? questionsLoading ? <div className="history-loading">Loading question history…</div>
+        : questionHistory.length ? <div className="question-history-list">
+          {questionHistory.map(({ attempt, question, index, attemptNumber }) =>
+            <Link className="question-history-row" to={`/review/${attempt.id}/${index + 1}`}
+              data-history-entry={attempt.id} data-question-index={index} state={{ historyKey: location.key }}
+              onClick={event => {
+                if (!event.button && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+                  remember(event.currentTarget, attempt.id, index);
+                }
+              }}
+              aria-label={`Review ${sectionNames[question.section]} question ${index + 1} from attempt ${attemptNumber}`}
+              key={`${attempt.id}-${question.id}`}>
+              <span className="question-history-icon" aria-hidden="true"><CircleHelp size={16} /></span>
+              <span className="question-history-copy">
+                <span className="question-history-heading"><strong>{sectionNames[question.section]}</strong><span className="attempt-pill">Attempt: {attemptNumber}</span></span>
+                <span className="question-history-meta">{sectionNames[question.section]} / {question.category} / {formatHistoryDate(attempt.submittedAt)}</span>
+              </span>
+            </Link>)}
+        </div> : failedAttempts ? null : <EmptyState title="No question history" detail="No completed questions match the selected filters." />
+        : rows ?? <EmptyState title="No matching attempts" detail="No attempts match the selected filters." />}
+    </section>
+    {compactFilters ? <dialog aria-label="Filter" className="history-filter-sheet" ref={filterDialog}
+      onClose={() => filterTrigger.current?.focus({ preventScroll: true })}
+      onClick={event => { if (event.target === event.currentTarget) filterDialog.current?.close(); }}>
+      <button type="button" className="icon-button" aria-label="Close filters" onClick={() => filterDialog.current?.close()}>
+        <X size={18} />
+      </button>
+      {filters}
+    </dialog> : filters}
+    </div>}
     {tab !== 'practice' && <button type="button" className="history-mock-tools" onClick={() => {
       cancelPendingAction();
       changeView('attempts');

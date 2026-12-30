@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Bookmark, Calculator, ChevronDown, ChevronLeft, Eye, EyeOff, Flag, List, Maximize2, Minimize2, Sparkles } from 'lucide-react';
-import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { historyDestination } from '../historyReturn';
 import { api } from '../api';
 import { CalculatorPanel } from '../components/CalculatorPanel';
 import { ReviewHeader } from '../components/Shell';
@@ -104,6 +105,7 @@ export function createReviewPositions() {
 
 export function Review() {
   const { id, questionNumber } = useParams();
+  const { state } = useLocation();
   const { positions } = useOutletContext<{ positions: ReturnType<typeof createReviewPositions> }>();
   const navigate = useNavigate();
   const [attempt, setAttempt] = useState<Attempt | null>(null);
@@ -271,9 +273,9 @@ export function Review() {
   const isReviewed = (item: ReviewQuestion) => attempt?.reviewMeta?.[item.id]?.reviewed === true || locallyReviewedIds.has(item.id);
   useEffect(() => {
     if (id && attempt?.id === id && review.length && questionNumber !== String(index + 1)) {
-      navigate(`/review/${id}/${index + 1}`, { replace: true });
+      navigate(`/review/${id}/${index + 1}`, { replace: true, state });
     }
-  }, [attempt?.id, id, index, navigate, questionNumber, review.length]);
+  }, [attempt?.id, id, index, navigate, questionNumber, review.length, state]);
   useLayoutEffect(() => {
     if (!id || attempt?.id !== id || !question) return;
     positions.write(id, index + 1);
@@ -347,7 +349,7 @@ export function Review() {
   const go = (next: number) => {
     // Re-selecting the current number must not add a second Back step.
     if (next === index || next < 0 || next >= review.length) return;
-    navigate(`/review/${id}/${next + 1}`);
+    navigate(`/review/${id}/${next + 1}`, { state });
   };
   const shortcut = useEffectEvent((event: KeyboardEvent) => {
     if (!question || attempt?.id !== id || filteredPosition < 0 || filterOpen || drawerOpen
@@ -556,7 +558,7 @@ export function Review() {
   if (!attempt) return <div className="center-message">{error ? <><p className="error-text" role="alert">{error}</p><button className="button primary" onClick={() => setLoadRevision((value) => value + 1)}>TRY AGAIN</button></> : 'Loading answer review…'}</div>;
   if (!question) return <div className="center-message"><div>
     <p>{error || 'Answer review is unavailable for this attempt.'}</p>
-    <Link to={`/results/${attempt.id}`}>Back to results</Link>
+    <Link state={state} to={`/results/${attempt.id}`}>Back to results</Link>
   </div></div>;
   const reviewName = attempt.activityType === 'practice' ? `MedEntry QBank (${attempt.label})` : attempt.label;
   const reviewTitle = `${reviewName} - ${review.length} Questions`;
@@ -599,8 +601,8 @@ export function Review() {
         if (event.key === 'Escape' && filterOpen) { event.preventDefault(); closeFilter(); }
       }}>
         <div>
-          <div className="breadcrumb"><Link to={historyForReview(attempt)}>History</Link> / <Link aria-label="Back to results" to={`/results/${attempt.id}`}>{attempt.activityType === 'practice' ? 'Practice Review' : 'Mock Review'}</Link> / <span>{reviewTitle}</span></div>
-          <Link className="review-mobile-back" aria-label="Back to results" to={`/results/${attempt.id}`}><ChevronLeft size={14} />{reviewTitle}</Link>
+          <div className="breadcrumb"><Link state={state} to={historyDestination(state, attempt) ?? historyForReview(attempt)}>History</Link> / <Link state={state} aria-label="Back to results" to={`/results/${attempt.id}`}>{attempt.activityType === 'practice' ? 'Practice Review' : 'Mock Review'}</Link> / <span>{reviewTitle}</span></div>
+          <Link className="review-mobile-back" state={state} aria-label="Back to results" to={`/results/${attempt.id}`}><ChevronLeft size={14} />{reviewTitle}</Link>
           <h1>{reviewTitle}</h1>
         </div>
         {!drawerOpen && <>

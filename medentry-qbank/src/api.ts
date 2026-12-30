@@ -19,7 +19,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 const serverApi = {
   submittedReviews: undefined,
   bootstrap: () => request<Bootstrap>('/api/bootstrap'),
-  attempt: (id: string) => request<Attempt>(`/api/attempts/${id}`),
+  attempt: (id: string, signal?: AbortSignal) => request<Attempt>(`/api/attempts/${id}`, { signal }),
   start: (data: { activityType: 'practice' | 'subtest' | 'full'; section?: Section; categories?: string[]; questionCount?: number; mode?: 'timed' | 'untimed'; definitionId?: string; retryQuestionIds?: string[]; expectedBankVersion?: string }) =>
     request<Attempt>('/api/attempts', { method: 'POST', body: JSON.stringify(data) }),
   save: (id: string, data: SaveInput) => request<Attempt>(`/api/attempts/${id}`, {

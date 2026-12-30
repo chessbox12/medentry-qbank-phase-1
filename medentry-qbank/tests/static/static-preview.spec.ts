@@ -200,10 +200,51 @@ test('GitHub Pages build completes and persists the Phase 1 Practice workflow', 
   await expect(page).toHaveURL(/qbank\/history/);
   await expect(page.locator('.history-copy').getByText('Verbal Reasoning #1')).toBeVisible();
   await page.getByRole('button', { name: 'QUESTIONS' }).click();
-  await page.getByRole('link', { name: 'Review Verbal Reasoning question from attempt 1' }).first().click();
+  await page.getByRole('link', { name: 'Review Verbal Reasoning question 1 from attempt 1', exact: true }).click();
   await expect(page.getByText('Which statement is supported by the passage?')).toBeVisible();
   await page.reload();
   await expect(page.getByText('Which statement is supported by the passage?')).toBeVisible();
+});
+
+test('Back and the History breadcrumb recover the filtered question and its position', async ({ page }) => {
+  await startTimedVrPractice(page);
+  await page.getByRole('button', { name: /Navigator/i }).click();
+  await page.getByRole('dialog', { name: 'Navigator' }).getByRole('button', { name: 'Question 4', exact: true }).click();
+  await page.getByRole('button', { name: /Next/i }).click();
+  await page.getByRole('button', { name: 'End Review' }).click();
+  await page.getByRole('dialog', { name: 'End Review' }).getByRole('button', { name: 'Yes', exact: true }).click();
+  await expect(page.locator('.timing-chart a')).toHaveCount(4);
+  const url = basePath + '/ucat/qbank/history?subtest=1&attemptState=complete';
+  await page.goto(url);
+  await page.getByRole('button', { name: 'QUESTIONS' }).click();
+  await page.getByLabel('From date').fill('2020-01-01');
+  await page.getByLabel('To date').fill('2099-01-01');
+  const rows = page.locator('.question-history-row');
+  await expect(rows).toHaveCount(4);
+  await page.setViewportSize({ width: 390, height: 480 });
+  await rows.last().click();
+  await expect(page).toHaveURL(/\/review\/[^/]+\/4$/);
+  await expect(page.locator('.review-mobile-back')).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(url);
+  await expect(rows.last()).toBeFocused();
+  await expect(rows.last()).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(page.getByLabel('From date')).toHaveValue('2020-01-01');
+  await page.getByLabel('Reviewed', { exact: true }).check();
+  await expect(rows).toHaveCount(1);
+  await rows.first().click();
+  await page.locator('.breadcrumb').getByRole('link', { name: 'Back to results' }).click();
+  await expect(page.locator('.timing-chart a')).toHaveCount(4);
+  await page.locator('.breadcrumb').getByRole('link', { name: 'History' }).click();
+  await expect(page).toHaveURL(url);
+  await expect(rows.first()).toBeFocused();
+  await expect(page.getByLabel('To date')).toHaveValue('2099-01-01');
+  await expect(page.getByLabel('Reviewed', { exact: true })).toBeChecked();
+  await expect(rows).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'ATTEMPTS' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('Complete', { exact: true })).toBeChecked();
 });
 
 test('Home progress leads to each saved question from History and grouped Results', async ({ page }) => {

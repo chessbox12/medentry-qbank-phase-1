@@ -10,6 +10,7 @@ import { displayDuration, readDurations } from "../questionTiming";
 import { hasValidScore, responseOutcome, validResponseMap, validSection } from "../scoreIntegrity";
 import type { Attempt } from "../types";
 import { createReviewPositions, historyForReview } from "./Review";
+import { historyDestination } from "../historyReturn";
 
 // Both browser Back and the Review breadcrumb return to the selected view.
 // Keep it only for this visit, separate from the saved review position.
@@ -59,7 +60,7 @@ function revealReturnLink(link: HTMLAnchorElement) {
 
 export function Results() {
   const { id } = useParams();
-  const { key } = useLocation();
+  const { key, state } = useLocation();
   const navigation = useNavigationType();
   const navigate = useNavigate();
   const { refresh, data, error: availabilityError } = useAppState();
@@ -259,7 +260,7 @@ export function Results() {
         if (link) rememberOrigin(key, { attemptId: attempt.id, link, grouped: view === 'unit' });
       }}>
         {error && <p className="error-text" role="alert">{error}</p>}
-        <div className="breadcrumb"><Link to={historyForReview(attempt)}>History</Link> / {attempt.label}</div>
+        <div className="breadcrumb"><Link state={state} to={historyDestination(state, attempt) ?? historyForReview(attempt)}>History</Link> / {attempt.label}</div>
         <h1>{attempt.label}</h1>
         <div className="results-layout">
           <aside className="attempt-summary">
@@ -362,7 +363,7 @@ export function Results() {
                   const duration = ms === undefined ? undefined : displayDuration(ms);
                   const label = unit ? `${unit} · ${outcome.summary}` : outcome.summary;
                   return (
-                    <Link key={outcome.question.id} to={outcome.path} data-review-link={`mark-${outcome.number}`}
+                    <Link key={outcome.question.id} state={state} to={outcome.path} data-review-link={`mark-${outcome.number}`}
                       title={duration ? label + ' · ' + duration : label} aria-label={`Review ${label}`} data-duration={duration}
                       aria-description={duration ? 'Time on question ' + duration : undefined}>
                       <span className={outcome.state} aria-hidden="true" style={peak ? { height: ms ? 'max(4px, ' + ms * 85 / peak + '%)' : '2px' } : undefined} />
@@ -422,13 +423,13 @@ export function Results() {
                     : 'Unit grouping is unavailable for this attempt. Each question is listed separately.'}
                 </p>}
                 {score && units.length ? units.map(([key, unit]) => <div key={key}>
-                  <Link className="unit-summary" to={unit.questions[0].path} data-review-link={`unit-${unit.questions[0].number}`}>
+                  <Link className="unit-summary" state={state} to={unit.questions[0].path} data-review-link={`unit-${unit.questions[0].number}`}>
                     <span>{unit.title}<small>{unit.section} · {Array.from(unit.categories).join(' / ')}</small></span>
                     <strong>{Number(unit.earned.toFixed(2))} / {unit.questions.length}</strong>
                   </Link>
                   {unit.questions.length > 1 && <div className="unit-questions" role="group" aria-label={unit.title}>
                     {unit.questions.map((outcome) => (
-                      <Link key={outcome.question.id} to={outcome.path} data-review-link={`entry-${outcome.number}`}
+                      <Link key={outcome.question.id} state={state} to={outcome.path} data-review-link={`entry-${outcome.number}`}
                         title={outcome.summary} aria-label={`Review ${outcome.summary}`}>{outcome.number}</Link>
                     ))}
                   </div>}
@@ -440,6 +441,7 @@ export function Results() {
             {outcomes.length > 0 && <Link
               className="button primary wide"
               data-review-link="resume"
+              state={state}
               to={`/review/${attempt.id}/${positions.read(attempt)}`}
             >
               REVIEW QUESTIONS

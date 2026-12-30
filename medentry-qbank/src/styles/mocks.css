@@ -578,7 +578,7 @@ dialog.mock-review-choice::backdrop { background: rgba(73, 73, 73, .8); }
   color: #333;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: .7px;
+  letter-spacing: 1.2px;
   transition: background-color .18s ease, border-color .18s ease, color .18s ease;
 }
 
@@ -603,6 +603,45 @@ dialog.mock-review-choice::backdrop { background: rgba(73, 73, 73, .8); }
 
 .history-filter h3 {
   margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.history-filter .text-button {
+  margin: 24px 0 0 -8px;
+  padding: 0 8px;
+  height: 24px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 1.2px;
+}
+
+.history-filter-trigger {
+  width: 100%;
+  height: 50px;
+  margin-bottom: 24px;
+  letter-spacing: 1.2px;
+}
+
+.history-filter-sheet {
+  inset: 64px 0 auto;
+  margin: 0 auto;
+  border: 0;
+  padding: 0;
+  border-radius: 8px;
+  width: min(480px, 100% - 32px);
+  max-width: none;
+  max-height: calc(100dvh - 80px);
+  color: inherit;
+  overscroll-behavior: contain;
+}
+
+.history-filter-sheet::backdrop { background: rgb(0 0 0 / 45%); }
+.history-filter-sheet .icon-button { position: absolute; right: 12px; top: 8px; }
+.history-filter-sheet .history-filter {
+  padding: 48px 24px 24px;
+  border: 0;
 }
 
 .history-filter select {
@@ -620,17 +659,17 @@ dialog.mock-review-choice::backdrop { background: rgba(73, 73, 73, .8); }
 
 .question-history-list {
   gap: 0;
-  border-top: 1px solid #e6e6e6;
 }
 
 .question-history-row {
-  min-height: 88px;
-  padding: 18px 8px;
+  min-height: 79px;
+  padding: 12px 0;
   border: 0;
   border-bottom: 1px solid #e6e6e6;
   border-radius: 0;
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr);
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
   gap: 16px;
   color: inherit;
   text-decoration: none;
@@ -642,57 +681,50 @@ dialog.mock-review-choice::backdrop { background: rgba(73, 73, 73, .8); }
 }
 
 .question-history-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: #fee9e7;
-  color: #232323;
+  margin-top: 4px;
+  display: flex;
+  color: #000;
 }
 
 .question-history-copy {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 8px;
 }
 
 .question-history-heading {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 4px 12px;
 }
 
 .question-history-heading strong {
-  overflow: hidden;
+  color: #202020;
   font-size: 16px;
   font-weight: 600;
   line-height: 24px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .attempt-pill {
-  min-height: 24px;
-  padding: 2px 9px;
+  min-height: 26px;
+  padding: 3px 12px;
   border: 1px solid #cfcfcf;
   border-radius: 4px;
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
-  color: #4e4e4e;
+  color: #000;
   font-size: 12px;
   line-height: 18px;
 }
 
 .question-history-meta {
-  overflow: hidden;
-  color: #6f6f6f;
-  font-size: 13px;
+  color: #494949;
+  font-size: 14px;
   line-height: 20px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* The desktop shell still reserves its full sidebar above 768px. Collapse the
@@ -771,27 +803,8 @@ dialog.mock-review-choice::backdrop { background: rgba(73, 73, 73, .8); }
 }
 
 @media (max-width: 560px) {
-  .history-title .segmented button:first-child,
-  .history-title .segmented button:last-child {
-    width: auto;
-    flex: 1;
-  }
-
-  .question-history-row {
-    grid-template-columns: 40px minmax(0, 1fr);
-    padding-left: 0;
-    padding-right: 0;
-  }
-
-  .question-history-heading {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .question-history-meta {
-    white-space: normal;
-  }
+  .history-title { gap: 24px; }
+  .history-title .segmented button { flex: 0 1 auto; }
 
   .mock-row {
     flex-direction: column;

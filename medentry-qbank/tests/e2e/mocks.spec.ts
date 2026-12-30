@@ -1790,6 +1790,55 @@ test('Questions History retries incomplete or reordered reviews and numbers atte
   await expect(rows.locator('.attempt-pill')).toHaveText(['Attempt: 2', 'Attempt: 1', 'Attempt: 1']);
 });
 
+test('History opens filters above phone results and preserves selections across dismissal and rotation', async ({ page, request }) => {
+  await submitAttempt(request, { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/ucat/qbank/history');
+  const trigger = page.getByRole('button', { name: 'FILTER', exact: true });
+  const sheet = page.getByRole('dialog', { name: 'Filter', exact: true });
+  const rows = page.locator('.question-history-row');
+  await expect(trigger).toBeVisible();
+  await expectBox(trigger, { x: 40, y: 339, width: 310, height: 50 });
+  await trigger.click();
+  await expect(sheet.getByLabel('Subtest')).toBeFocused();
+  await expectBox(sheet, { x: 16, y: 64, width: 358 });
+  await expectBox(sheet.getByRole('heading', { name: 'Filter' }), { x: 40, y: 112 });
+  await sheet.getByLabel('Complete').check();
+  await sheet.getByRole('button', { name: 'Close filters' }).click();
+  await expect(trigger).toBeFocused();
+  await expect(page.locator('.history-row')).toHaveCount(1);
+  const questions = page.getByRole('button', { name: 'QUESTIONS', exact: true });
+  await expectBox(questions, { x: 160, y: 265, width: 130, height: 50 });
+  await questions.click();
+  await expect(rows).toHaveCount(4);
+  await expectBox(rows.first(), { x: 40, y: 413, width: 310 });
+  await trigger.click();
+  await sheet.getByLabel('Reviewed', { exact: true }).check();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'No question history' })).toBeVisible();
+  await trigger.click();
+  await expect(sheet.getByLabel('Reviewed', { exact: true })).toBeChecked();
+  await sheet.getByRole('button', { name: 'CLEAR' }).click();
+  await expect(sheet.getByLabel('All', { exact: true })).toBeChecked();
+  await page.mouse.click(5, 75);
+  await expect(trigger).toBeFocused();
+  await expect(rows).toHaveCount(4);
+  await trigger.click();
+  await sheet.getByLabel('Subtest').selectOption('VR');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByLabel('Subtest')).toBeFocused();
+  await expect(page.getByLabel('Subtest')).toHaveValue('VR');
+  await expect(rows).toHaveCount(4);
+  await expect.poll(async () => Math.round((await rows.first().boundingBox())?.x ?? -1)).toBe(312);
+  await expectBox(rows.first(), { x: 312, y: 299, width: 665, height: 79 });
+  await expectBox(rows.first().locator('.question-history-icon'), { x: 312, y: 315, width: 16, height: 16 });
+  await expectBox(rows.first().locator('.question-history-meta'), { x: 344, y: 345, height: 20 });
+  await expect(rows.first().locator('.question-history-meta')).toHaveCSS('font-size', '14px');
+  await expect(questions).toHaveCSS('letter-spacing', '1.2px');
+});
+
 test('Practice History filters, clears and routes attempts and questions across live resizes', async ({ page, request }) => {
   test.setTimeout(60_000);
   const submittedVr = await submitAttempt(request, { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'timed' });
@@ -1992,7 +2041,12 @@ test('Practice History filters, clears and routes attempts and questions across 
     await expectNoHorizontalOverflow(page);
     await expectInsideViewport(page, page.locator('.history-main'));
     await expectInsideViewport(page, page.locator('.question-history-row').first());
-    await expectInsideViewport(page, page.locator('.history-filter'));
+    if (viewport.columns === 1) {
+      await expectInsideViewport(page, page.getByRole('button', { name: 'FILTER', exact: true }));
+      await expect(page.locator('.history-filter')).toBeHidden();
+    } else {
+      await expectInsideViewport(page, page.locator('.history-filter'));
+    }
   }
 
   await page.locator('.question-history-row').first().click();

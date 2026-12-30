@@ -163,22 +163,28 @@ function hasNestedMedia(value: SourceRecord): boolean {
 }
 
 function flattenSource(root: unknown): SourceRecord[] {
-  if (Array.isArray(root)) return root.filter(object) as SourceRecord[];
+  // Keep each source position in the audit, even if there is no usable row.
+  if (Array.isArray(root)) return Array.from(root, row => object(row) ? row : { __malformedSourceRecord: true });
   if (!object(root)) return [];
   if (Array.isArray(root.passages)) {
-    return root.passages.flatMap((passage) => {
-      if (!object(passage) || !Array.isArray(passage.questions)) return [];
+    return root.passages.flatMap((entry): SourceRecord[] => {
+      const passage = object(entry) ? entry : {};
       const passageText = text(passage.passage);
       const explicitPassageId = text(passage.id) || text(passage.passage_id) || text(passage.source_id);
       const groupSeed = explicitPassageId ? `id:${explicitPassageId}` : passageText ? `text:${passageText}` : '';
       const groupId = groupSeed ? `vrg-${createHash('sha256').update(groupSeed).digest('hex').slice(0, 24)}` : '';
-      const questions = passage.questions;
+      const questions = Array.isArray(passage.questions) ? passage.questions : [];
       const decisions = [...sourceDecisionKeys, 'explanation_read', 'check',
         ...(hasNestedMedia(passage) ? mediaKeys : [])].filter(key => Object.hasOwn(passage, key));
       const review = Object.fromEntries(decisions.map(key => [key, passage[key]]));
-      return questions.map((value) => {
+      // An empty revision can withdraw a previously approved passage. Keep
+      // one exclusion with its group and decisions so the audit sees both.
+      if (!questions.length) return [{
+        section: 'VR', group_id: groupId, stimulus: passageText, __passageReview: review, __partialVrPassage: true,
+      }];
+      return Array.from(questions, (value) => {
         // A malformed member must invalidate its group, not silently disappear.
-        const question = object(value) ? (questions.length === 4 ? normalizeVrCapture(value) : value) : {};
+        const question = object(value) ? (questions.length === 4 ? normalizeVrCapture(value) : value) : { __malformedSourceRecord: true };
         // Two partial source passages must never combine into one complete group.
         const conflict = (Object.hasOwn(question, 'stimulus') && text(question.stimulus) !== passageText)
           || (Object.hasOwn(question, 'group_id') && (!text(question.group_id)
@@ -196,7 +202,9 @@ function flattenSource(root: unknown): SourceRecord[] {
       });
     });
   }
-  return Object.entries(root).filter(([, value]) => object(value)).map(([key, value]) => ({ ...(value as SourceRecord), __sourceKey: key }));
+  return Object.entries(root).map(([key, value]) => ({
+    ...(object(value) ? value : { __malformedSourceRecord: true }), __sourceKey: key,
+  }));
 }
 
 export function recordsFromRoot(root: unknown): SourceRecord[] {
@@ -416,6 +424,7 @@ function sourceReviewIssues(record: SourceRecord, choice?: [string, string], sco
 
 export function auditRecord(record: SourceRecord, section: ImportSection, index: number, assetsRoot?: string): AuditRecord {
   const reasons: string[] = [];
+  if (record.__malformedSourceRecord) reasons.push('malformed-source-record');
   const format = text(record.format);
   const prompt = text(record.prompt_or_combined_text);
   const explanation = text(record.explanation);

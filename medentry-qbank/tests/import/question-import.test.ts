@@ -322,6 +322,52 @@ describe('private question import boundary', () => {
     expect(existsSync(assets)).toBe(false);
   });
 
+  it.each([syntheticVrRoot, syntheticVrCapture])('preserves an empty or malformed withdrawal of a reviewed VR passage', build => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-vr-withdrawal-'));
+    const output = join(directory, 'synthetic', 'private');
+    const assets = join(output, 'assets', 'vr');
+    const passage = build().passages[0];
+    const manifest = candidateManifest(auditSource({ passages: [passage] }, 'VR'), 'VR');
+    for (const entry of Object.values(manifest.entries)) entry.validated = true;
+    const run = (passages: unknown[]) => importSource({ passages }, 'VR', manifest, directory, assets, output);
+    expect(run([passage]).questions).toHaveLength(4);
+    for (const questions of [[], null, undefined, {}]) {
+      const withdrawn = { id: passage.id, validated: false, questions };
+      for (const input of [[withdrawn, passage], [passage, withdrawn]]) {
+        const before = structuredClone(input);
+        const bundle = run(input);
+        expect(bundle.questions).toHaveLength(0);
+        expect(bundle.summary.exclusionReasons['passage-not-validated']).toBe(1);
+        expect(bundle.summary.exclusionReasons['invalid-vr-passage-size']).toBe(5);
+        expect(input).toEqual(before);
+      }
+      const unaffected = run([passage, { ...withdrawn, id: 'another-passage' }]);
+      expect(unaffected.summary).toMatchObject({ imported: 4, excluded: 1 });
+    }
+    expect(existsSync(assets)).toBe(false);
+  });
+
+  it.each(['DM', 'QR'] as const)('accounts for malformed %s array entries while importing valid rows', section => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-wrong-type-'));
+    const output = join(directory, 'synthetic', 'private');
+    const input = [null, { ...cleanRecord(), section, images: [] }, 'broken row', 0, [], false];
+    const before = structuredClone(input);
+    const audits = auditSource(input, section);
+    expect(audits).toHaveLength(input.length);
+    const manifest = candidateManifest(audits, section);
+    expect(Object.keys(manifest.entries)).toEqual([audits[1].sourceRef]);
+    for (const entry of Object.values(manifest.entries)) entry.validated = true;
+    const result = importSource(input, section, manifest, directory, join(output, 'assets', section.toLowerCase()), output);
+    expect(result.summary).toMatchObject({ total: 6, imported: 1, excluded: 5, exclusionReasons: { 'malformed-source-record': 5 } });
+    expect(new Set(result.exclusions.map(item => item.sourceRef)).size).toBe(5);
+    const keyed = Object.fromEntries(input.map((entry, index) => ['item-' + index, entry]));
+    const keyedAudit = auditSource(keyed, section);
+    expect(keyedAudit).toHaveLength(6);
+    expect(keyedAudit.filter(entry => entry.reasons.includes('malformed-source-record'))).toHaveLength(5);
+    expect(new Set(keyedAudit.map(entry => entry.sourceRef)).size).toBe(6);
+    expect(input).toEqual(before);
+  });
+
   it('rechecks passage-level review decisions even when every VR question has an approval', () => {
     const directory = mkdtempSync(join(tmpdir(), 'medentry-vr-decisions-'));
     const output = join(directory, 'synthetic', 'private');
