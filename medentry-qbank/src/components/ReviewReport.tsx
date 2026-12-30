@@ -49,16 +49,17 @@ export function ReviewReport({ onClose }: { onClose: () => void }) {
     onCancel={event => { event.preventDefault(); onClose(); }}
     onKeyDown={event => {
       if (event.key !== 'Tab') return;
+      const first = copying ? message.current : subject.current;
       if (event.target === close.current && !event.shiftKey) {
         event.preventDefault();
-        subject.current?.focus();
-      } else if (event.target === subject.current && event.shiftKey) {
+        first?.focus();
+      } else if (event.target === first && event.shiftKey) {
         event.preventDefault();
         close.current?.focus();
       }
     }}>
     <h3>Report Error</h3>
-    <p id={notice}>No report has been sent. You can copy a draft to share yourself.</p>
+    <p id={notice}>Copy only. No report has been sent.</p>
     <form onChange={() => setFeedback('')} onSubmit={event => { event.preventDefault(); void copy(); }}>
       <label>Subject
         <select ref={subject} required defaultValue="" disabled={copying}>
@@ -72,6 +73,7 @@ export function ReviewReport({ onClose }: { onClose: () => void }) {
       </label>
       <div className="report-actions">
         <button className="button primary" type="submit" disabled={copying}>COPY</button>
+        <button className="report-dismiss" type="button" aria-label="Dismiss report" onClick={onClose}>×</button>
         <button className="button outline" ref={close} type="button" onClick={onClose}>CLOSE</button>
       </div>
       {feedback && <p role="status">{feedback}</p>}

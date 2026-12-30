@@ -58,7 +58,41 @@ test('Report lets a learner copy a draft without transmitting or retaining it', 
   await trigger.click();
   await expect(message).toHaveValue('');
   await expect(issue).toHaveValue('');
+  // A browser permission prompt can keep the clipboard request pending.
+  // Reproduce it without accessing a real clipboard or opening a prompt.
+  let rejectCopy!: () => void;
+  const pending = new Promise<void>(resolve => { rejectCopy = resolve; });
+  await page.exposeFunction('pendingDraft', async () => {
+    await pending;
+    throw new Error('Clipboard denied');
+  });
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: (window as Window & { pendingDraft?: () => Promise<void> }).pendingDraft },
+    });
+  });
+  await issue.selectOption({ label: 'Question or solution error' });
+  await message.fill('Recheck the second option.');
+  await modal.getByRole('button', { name: 'COPY' }).click();
+  try {
+    await expect(issue).toBeDisabled();
+    await close.focus();
+    await page.keyboard.press('Tab');
+    await expect(message).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(close).toBeFocused();
+  } finally {
+    rejectCopy();
+  }
+  await expect(modal.getByRole('status')).toContainText('copy the message manually');
+  await expect(message).toBeFocused();
+  await expect(message).toHaveValue('Recheck the second option.');
   await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await modal.getByRole('button', { name: 'Dismiss report' }).click();
   await expect(modal).toBeHidden();
   await expect(trigger).toBeFocused();
   expect(sent).toEqual([]);
