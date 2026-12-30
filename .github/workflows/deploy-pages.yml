@@ -12,7 +12,9 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  # Keep a deployment running while GitHub queues the newest push.
+  # Cancelling on every push can leave Pages stale during active development.
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -34,7 +36,8 @@ jobs:
       # The native macOS supervisor and SQLite-backed Chrome suite run in
       # qbank-checks.yml on this same commit. Pages serves the static client.
       - run: npm test -- --exclude='**/orchestrator-security.test.ts'
-      - run: npm run test:e2e:static
+      - name: Verify Pages routes and trainer sessions in Chrome
+        run: npm run test:e2e:static -- --reporter=github,list
       - run: cp dist/index.html dist/404.html
       - name: Record the deployed revision
         run: printf '%s\n' "$GITHUB_SHA" > dist/revision.txt
