@@ -67,7 +67,9 @@ export function SavedCandidate({ row, review, endpoint }: { row: NonNullable<Rev
       </article>}
       <article>
         {!row.statements.length && <p className="saved-prompt">{row.prompt}</p>}
-        {row.choices.map(([id, label]) => <div key={id} className="saved-choice"><strong>{id}</strong><span>{label}</span></div>)}
+        {row.choices.map(([id, label], i) => <div key={id} className="saved-choice">
+          <strong>{id === label ? String.fromCharCode(65 + i) : id}</strong><span>{label}</span>
+        </div>)}
         {row.statements.map((card, i) => <div className="saved-card" key={i}>
           <span><strong>{i + 1}. </strong>{card.text}</span>
           {revealed && <div className="saved-key"><strong>{card.answer}</strong>
@@ -154,6 +156,18 @@ export default function SavedReview() {
               onClick={() => select(section, filter, page.position + 1)}><ChevronRight size={18}/></button>
           </form>}
         </div>
+        {page.passage && <div className="saved-tools" role="group" aria-label="Passage navigation">
+          <strong>Passage {page.passage.number} of {page.passages} · {page.passage.category}</strong>
+          <div className="passage-steps">
+            <button aria-label="Previous passage" disabled={page.passage.number === 1}
+              onClick={() => select(section, filter, page.position - page.passage!.question - 3)}><ChevronLeft size={18}/></button>
+            {[1, 2, 3, 4].map(n => <button key={n} aria-label={'Question ' + n + ' of this passage'}
+              aria-current={page.passage!.question === n ? 'step' : undefined}
+              onClick={() => select(section, filter, page.position - page.passage!.question + n)}>{n}</button>)}
+            <button aria-label="Next passage" disabled={page.passage.number === page.passages}
+              onClick={() => select(section, filter, page.position - page.passage!.question + 5)}><ChevronRight size={18}/></button>
+          </div>
+        </div>}
         {page.row ? <SavedCandidate key={section + filter + page.position} row={page.row} review={page.review}
           endpoint={'/__saved-review/' + section + '/' + filter + '/' + page.position}/> : <p>No matching saved questions.</p>}
       </>}

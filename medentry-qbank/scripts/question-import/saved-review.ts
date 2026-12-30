@@ -68,7 +68,10 @@ function loadCheckpoint(section: ImportSection, files: string[]) {
       stimulus: text(row.stimulus), prompt: text(row.prompt_or_combined_text), options: choiceEntries(row),
       type: row.format === 'true_false_cant_tell' ? 'tfct' : 'single',
     }))).length)) throw Error('Incomplete checkpoint');
-  const filters = { all: rows, cards: rows.filter(cards), visuals: rows.filter(visuals) };
+  // Older exports can interleave passages. Group for display only, retaining
+  // source indices for the digest and per-record human decision.
+  const ordered = section === 'VR' ? [...groups.values()].flat() : rows;
+  const filters = { all: ordered, cards: ordered.filter(cards), visuals: ordered.filter(visuals) };
   return {
     filters, indexes, manifest, checkpoint: audit.bankSHA256 as string,
     summary: {
@@ -109,7 +112,11 @@ export function savedReviewReader(root: string, validation = false) {
     if (decision !== undefined && (!decision || !row?.explanation || index !== position)) throw Error('Unavailable decision');
     const review = validation && row?.explanation ? inspectCandidate(root, section, source,
       checkpoint.data.indexes.get(source)!, checkpoint.data.checkpoint, checkpoint.data.manifest, decision) : undefined;
-    return { ...summary, total: selection.length, position: index, row, review };
+    const passage = section === 'VR' && source && filter === 'all' ? {
+      number: Math.ceil(index / 4), question: (index - 1) % 4 + 1,
+      category: source.format === 'true_false_cant_tell' ? 'T/F/CT' : 'Reading Comprehension',
+    } : undefined;
+    return { ...summary, total: selection.length, position: index, row, review, passage };
   };
 }
 

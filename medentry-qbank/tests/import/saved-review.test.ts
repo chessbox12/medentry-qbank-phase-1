@@ -100,6 +100,22 @@ describe('private saved question review', () => {
     expect(partial.read('VR', 'all', 1)).toMatchObject({ candidates: 0, row: null });
   });
 
+  it('displays interleaved records in homogeneous passage order without changing their approval identity', () => {
+    const rows = Array.from({ length: 8 }, (_, i) => ({
+      ...sample('VR', 'item-' + i), group_id: 'vrg-' + (i % 2 ? 'a' : 'b').repeat(24),
+      stimulus: 'Passage ' + i % 2, prompt_or_combined_text: 'Question number ' + i,
+      choices: { A: 'First', B: 'Second', C: 'Third', D: 'Fourth' },
+    }));
+    const { root } = fixture('VR', rows);
+    const inspect = savedReviewReader(root, true);
+    for (const [i, original] of [0, 2, 4, 6, 1, 3, 5, 7].entries()) {
+      const page = inspect('VR', 'all', i + 1);
+      expect(page.row?.prompt).toBe(rows[original].prompt_or_combined_text);
+      expect(page.passage).toEqual({ number: Math.floor(i / 4) + 1, question: i % 4 + 1, category: 'Reading Comprehension' });
+      expect(page.review?.ticket).toBeTruthy();
+    }
+  });
+
   it('restricts human approval to an explicitly enabled reader and a current, complete decision', () => {
     const { read, root, dir } = fixture('DM', [sample('DM'), { ...sample('DM', 'second'), prompt_or_combined_text: 'Another prompt' }]);
     const validate = savedReviewReader(root, true);
