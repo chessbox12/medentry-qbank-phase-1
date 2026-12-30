@@ -1021,6 +1021,77 @@ test('VR split divider is centred on the retained 60 percent boundary and tracks
   }
 });
 
+test('QR chart navigation resets both scroll axes and keeps keyboard answers and flags', async ({ page }) => {
+  // Keep both tables equally wide so moving between them cannot accidentally
+  // reset the offset by shrinking the data. Only exercise active exam state.
+  const id = 'qr-chart-scroll';
+  const columns = ['Route', 'Share', ...Array.from({ length: 12 }, (_, i) => 'Week' + (i + 1))];
+  const questions: Attempt['questions'] = ['Pie', 'Bar or Line'].map((type, i) => ({
+    id: 'topic-v1-scroll-' + i, section: 'QR', renderer: 'table',
+    category: 'Stimulus - Graph (' + type + ')',
+    table: {
+      caption: 'Route shares ' + (i + 1), columns,
+      rows: [10, 20, 30, 40].map((n, j) => ['ABCD'[j], String(n), ...columns.slice(2).map(() => String(100000 + n))]),
+    },
+    prompt: 'Which route has the highest share?',
+    options: Array.from('ABCD', option => ({ id: option, text: 'Route ' + option })),
+  }));
+  const attempt: Attempt = {
+    id, activityType: 'practice', label: 'QR', definitionId: null, section: 'QR', mode: 'untimed',
+    status: 'active', bankVersion: 'scroll', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    submittedAt: null, deadline: null, activeStartedAt: null, timingVersion: null, elapsedSeconds: 0,
+    currentIndex: 0, currentSection: 0, transitionPending: false, flags: [], responses: {}, lockedSections: [],
+    questionIds: { QR: questions.map(q => q.id), DM: [], VR: [], SJT: [] }, questions,
+  };
+  await page.route('**/api/attempts/' + id, route => route.fulfill({ json: attempt }));
+  const table = page.locator('.question-table-wrap');
+  const flag = page.getByRole('button', { name: 'Flag for review' });
+  const last = page.getByRole('radio').last();
+  const expectStart = async (position: number) => {
+    await expect(page.locator('.question-table caption')).toHaveText('Route shares ' + position);
+    await expect(page.locator('.practice-chart')).toBeInViewport();
+    await expect.poll(() => table.evaluate(wrapper => [
+      wrapper.scrollLeft, wrapper.closest('.answer-pane')!.scrollTop, wrapper.closest('.exam-body')!.scrollTop,
+    ])).toEqual([0, 0, 0]);
+  };
+  const scrollAway = async () => {
+    await table.evaluate(wrapper => { wrapper.scrollLeft = wrapper.scrollWidth; });
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => table.evaluate(wrapper => wrapper.scrollLeft)).toBeGreaterThan(0);
+    await expect.poll(() => table.evaluate(wrapper =>
+      wrapper.closest('.answer-pane')!.scrollTop + wrapper.closest('.exam-body')!.scrollTop)).toBeGreaterThan(0);
+  };
+
+  await page.setViewportSize({ width: 769, height: 320 });
+  await page.goto('/attempt/' + id);
+  await expectStart(1);
+  await scrollAway();
+  await page.keyboard.press('d');
+  await expectAnswerReachable(last);
+  await page.keyboard.press('Alt+f');
+  await expect(flag).toHaveAttribute('aria-pressed', 'true');
+  expect(await table.evaluate(wrapper => wrapper.scrollLeft)).toBeGreaterThan(0);
+  await page.keyboard.press('Alt+n');
+  await expectStart(2);
+  await expect(flag).toHaveAttribute('aria-pressed', 'false');
+  await expect(last).not.toBeChecked();
+  await scrollAway();
+  await page.keyboard.press('Alt+p');
+  await expectStart(1);
+  await expect(last).toBeChecked();
+  await expect(flag).toHaveAttribute('aria-pressed', 'true');
+
+  await page.setViewportSize({ width: 390, height: 568 });
+  await page.keyboard.press('Alt+n');
+  await expectStart(2);
+  await scrollAway();
+  await page.keyboard.press('Alt+v');
+  await page.getByRole('dialog', { name: 'Navigator' }).getByRole('button', { name: 'Question 1', exact: true }).click();
+  await expectStart(1);
+  await expect(last).toBeChecked();
+  await expect(flag).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('QR retained canvas keeps the observed single-pane table and control geometry', async ({ page, request }) => {
   const started = await request.post('http://127.0.0.1:4173/api/attempts', {
     data: { activityType: 'practice', section: 'QR', categories: [], questionCount: 4, mode: 'timed' },

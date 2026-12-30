@@ -919,9 +919,11 @@ function QuestionView({ attemptId, question, response, onChange }: { attemptId: 
   return <div ref={layoutRef} className={`question-layout question-${question.section.toLowerCase()} renderer-${question.renderer} ${split ? 'split' : ''}`} style={split ? { gridTemplateColumns: `calc(${leftWidth}% - 4px) 8px minmax(0, 1fr)` } : undefined}>
     {split && <section className="stimulus-pane" key={question.stimulus}>{question.stimulus?.split('\n').map((paragraph, index) => <p key={index}>{paragraph}</p>)}</section>}
     {split && <button className="question-divider" role="separator" aria-label="Resize question panels" aria-orientation="vertical" aria-valuemin={35} aria-valuemax={75} aria-valuenow={Math.round(leftWidth)} aria-valuetext={`${Math.round(leftWidth)}% stimulus panel`} onKeyDown={resizeWithKeyboard} onPointerDown={startResize}>Ⅱ</button>}
-    <section className="answer-pane">
+    {/* Keep the stimulus in place across a set, but give each question a
+        fresh answer pane, including the table's horizontal scroll position. */}
+    <section className="answer-pane" key={question.id}>
       {!split && question.stimulus && <div className="question-stem">{question.stimulus.split('\n').map((paragraph, index) => <p key={index}>{paragraph}</p>)}</div>}
-      <QuestionAssets key={question.id} attemptId={attemptId} question={question} />
+      <QuestionAssets attemptId={attemptId} question={question} />
       <PracticeChart question={question} />
       {question.table && <QuestionTable table={question.table} />}<h2>{question.prompt}</h2>
       {damaged && <p role="alert" className="error-text">Part of this saved answer is invalid. Check your choices and correct the answer.</p>}
@@ -940,7 +942,7 @@ function QuestionView({ attemptId, question, response, onChange }: { attemptId: 
             })}
           </div>
         </div>;
-      })}</div></div> : <div key={question.id} className="option-list">{question.options?.map((option, index) => {
+      })}</div></div> : <div className="option-list">{question.options?.map((option, index) => {
         // TFCT records store the full answer text as the response ID.
         // The displayed letter is only a shortcut, never the saved answer.
         const letter = question.renderer === 'tfct' ? 'ABC'[index] : option.id;

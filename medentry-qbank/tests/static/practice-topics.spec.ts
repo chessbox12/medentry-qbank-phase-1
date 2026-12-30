@@ -83,3 +83,44 @@ test('Mixed QR draws both charts with matching data through submission and reloa
   await expect(chart).toHaveAccessibleName(/pie chart/);
   await expect(table).toHaveText(data[1], { useInnerText: true });
 });
+
+test('QR chart navigation resets scrolling and keeps separate flags and answers across orientation changes', async ({ page }) => {
+  await startSet(page, 'Quantitative Reasoning', ['Stimulus - Graph (Bar or Line)', 'Stimulus - Graph (Pie)', 'Fractions', 'Mental Maths']);
+  const chart = page.locator('.practice-chart');
+  const flag = page.getByRole('button', { name: 'Flag for review' });
+  const options = page.locator('.option-row');
+  const scrollOffset = () => chart.evaluate(el => {
+    let top = 0;
+    for (let node = el.parentElement; node; node = node.parentElement) top += node.scrollTop;
+    return top;
+  });
+  await page.setViewportSize({ width: 568, height: 320 });
+  await expect(chart).toHaveAccessibleName(/bar graph/);
+  await page.keyboard.press('PageDown');
+  await expect.poll(scrollOffset).toBeGreaterThan(0);
+  await page.keyboard.press('d');
+  await expect(options.last().getByRole('radio')).toBeChecked();
+  await page.keyboard.press('Alt+f');
+  await expect(flag).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Alt+n');
+  await expect(chart).toHaveAccessibleName(/pie chart/);
+  await expect.poll(scrollOffset).toBe(0);
+  await expect(flag).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('b');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(options.nth(1).getByRole('radio')).toBeChecked();
+  await page.keyboard.press('Alt+v');
+  const nav = page.getByRole('dialog', { name: 'Navigator' });
+  await nav.getByRole('button', { name: 'Question 1', exact: true }).click();
+  await expect(chart).toHaveAccessibleName(/bar graph/);
+  await expect(options.last().getByRole('radio')).toBeChecked();
+  await expect(flag).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Alt+n');
+  await expect(chart).toHaveAccessibleName(/pie chart/);
+  await page.reload();
+  await expect(options.nth(1).getByRole('radio')).toBeChecked();
+  await expect(flag).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Alt+p');
+  await expect(chart).toHaveAccessibleName(/bar graph/);
+  await expect(flag).toHaveAttribute('aria-pressed', 'true');
+});

@@ -1470,6 +1470,55 @@ test('sidebar boundary pages remain usable after mobile resize without a refresh
   await expect(previousMonth).toBeFocused();
 });
 
+test('Learn keeps Module 1 aligned with its icon and its links inside each card on resize', async ({ page }) => {
+  await page.goto('/ucat/learn');
+  const moduleOne = page.locator('.learn-card').nth(1);
+  for (const [width, x, y, cardWidth] of [
+    [1280, 624, 164, 288], [1100, 564, 164, 228], [1024, 539, 164, 203],
+    [769, 521, 160, 197], [640, 328, 144, 276], [390, 36, 294, 318],
+  ]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(moduleOne).toHaveCSS('padding', '24px');
+    await expect.poll(() => moduleOne.evaluate(card => {
+      const box = card.getBoundingClientRect();
+      const label = card.querySelector('.sidebar-catalogue-eyebrow')!.getBoundingClientRect();
+      return [box.x, box.y, box.width, box.height, label.x, label.y].map(Math.round);
+    })).toEqual([x, y, cardWidth, 186, x + 105, y + 29]);
+    expect(await page.locator('.learn-card').evaluateAll(cards => cards.every(card => {
+      const bounds = card.getBoundingClientRect();
+      return Array.from(card.querySelectorAll('a, .sidebar-catalogue-duration, .module-source')).every(item => {
+        const rect = item.getBoundingClientRect();
+        return rect.left >= bounds.left && rect.right <= bounds.right && rect.bottom <= bounds.bottom;
+      });
+    }))).toBe(true);
+  }
+});
+
+test('Skill Trainers preserves mobile title wrapping, description heights and keyboard navigation', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/ucat/skill-trainers');
+  const titles = page.locator('.skill-trainer-card h2');
+  await expect(titles.first()).toHaveCSS('font-weight', '600');
+  await expect.poll(() => titles.evaluateAll(nodes => nodes.map(node => {
+    const box = node.getBoundingClientRect();
+    return [box.x, box.y, box.width, box.height].map(Math.round);
+  }))).toEqual([201, 483, 761, 1019, 1277, 1511, 1769, 2027].map((y, i) =>
+    [153, y, 172, i === 1 || i === 7 ? 40 : 20]));
+  const details = page.locator('.skill-trainer-card p');
+  for (const width of [393, 389, 375, 360, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(titles.nth(2)).toHaveCSS('height', width === 320 ? '60px' : width < 389 ? '40px' : '20px');
+    if (width === 389) await expect(details.first()).toHaveCSS('height', '120px');
+    if (width === 320) {
+      await expect(details.nth(4)).toHaveCSS('height', '120px');
+      await expect(details.nth(6)).toHaveCSS('height', '144px');
+    }
+  }
+  await page.locator('.skill-trainer-card').first().focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.skill-trainer-card').nth(1)).toBeFocused();
+});
+
 test('observed Learn and Skill Trainer catalogues reflow without refresh at required widths', async ({ page }) => {
   for (const catalogue of [
     { route: '/ucat/learn', title: 'Learn', grid: '.learn-grid', desktopColumns: 3, tabletColumns: 2 },

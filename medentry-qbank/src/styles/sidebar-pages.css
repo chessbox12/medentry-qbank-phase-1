@@ -911,13 +911,17 @@
 .learn-card {
   grid-template-columns: 64px minmax(0, 1fr);
   grid-template-rows: 1fr auto;
-  gap: 8px 16px;
+  gap: 4px 16px;
   padding: 24px;
   overflow-wrap: anywhere;
 }
 
 .learn-card .sidebar-catalogue-icon { width: 64px; height: 64px; }
-.learn-card .sidebar-catalogue-copy { padding-top: 4px; }
+.learn-card .sidebar-catalogue-copy {
+  padding-top: 4px;
+  /* On narrow desktops, let long words use part of the inner gutter. */
+  min-width: min(96px, calc(100% + 20px));
+}
 .learn-card .sidebar-catalogue-eyebrow { color: #454545; font-size: 14px; white-space: nowrap; }
 .learn-card .sidebar-catalogue-copy h2 {
   display: -webkit-box;
@@ -926,24 +930,17 @@
   overflow: hidden;
   font-size: 16px;
   font-weight: 700;
+  line-height: 20px;
 }
 .learn-card:focus-within { outline: 3px solid var(--blue); outline-offset: 1px; }
 .learn-card .learn-module-link { outline: none; }
-.learn-card .sidebar-catalogue-duration { margin-top: 4px; }
+.learn-card .sidebar-catalogue-duration { margin-top: 4px; line-height: 20px; }
 .learn-card .module-source { grid-column: 1 / -1; display: flex; align-items: center;
-  gap: 6px; color: #636363; min-height: 20px; font-size: 13px; }
+  gap: 6px; color: #636363; min-height: 20px; font-size: 13px; line-height: 20px; }
 .learn-card .module-source::before { content: ""; height: 2px; background: #dedede; flex: 1; }
 .learn-card:has(.module-source) { min-height: 186px; }
 .learn-intro-icon { position: absolute; top: 8px; right: 8px; color: #636363; pointer-events: none; }
 .learn-card:has(.learn-intro-icon) { grid-template-rows: 1fr; }
-
-@media (max-width: 1023px) {
-  .learn-card { padding: 16px; }
-}
-
-@media (min-width: 1024px) and (max-width: 1099px) {
-  .learn-card { padding-right: 12px; row-gap: 0; }
-}
 
 .page-card.skill-trainers-page { padding-top: 24px; }
 .skill-trainers-page > h1 { margin: 0 0 24px; font-size: 24px; line-height: 32px; font-weight: 700; }
@@ -957,9 +954,15 @@
 .skill-trainer-card:hover { border-color: var(--red); }
 .skill-trainer-card .sidebar-catalogue-icon { width: 64px; height: 64px; }
 .skill-trainer-card .sidebar-catalogue-eyebrow { font-size: 14px; color: #888; }
-.skill-trainer-card .sidebar-catalogue-copy h2 { font-size: 16px; font-weight: 700; line-height: 20px; }
+.skill-trainer-card .sidebar-catalogue-copy h2 { font-size: 16px; font-weight: 600; line-height: 20px; }
 .skill-trainer-card .skill-level-boundary { margin-top: 0; font-size: 14px; line-height: 20px; }
 .skill-trainer-card .sidebar-catalogue-copy { overflow-wrap: anywhere; }
+@media (max-width: 350px) {
+  .skill-trainer-card .sidebar-catalogue-copy p { letter-spacing: -.1px; }
+}
+@media (min-width: 380px) and (max-width: 400px) {
+  .skill-trainer-card[href$="/inference-trainer"] p { letter-spacing: -.1px; }
+}
 /* Let the longest words use the inside edge of narrow cards before wrapping. */
 @media (min-width: 769px) and (max-width: 865px) {
   .skill-trainer-card .sidebar-catalogue-copy { min-width: min(96px, calc(100% + 20px)); }
