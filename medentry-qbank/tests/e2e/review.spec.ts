@@ -1608,10 +1608,12 @@ test('Back does not refocus a deep Results row after user input during the reloa
   await expect(page.locator('.review-questionbar strong')).toHaveText('Question 44');
   let release!: () => void;
   const paused = new Promise<void>(resolve => { release = resolve; });
+  // StrictMode can mount Results twice. Hold every request during the
+  // simulated stall so the duplicate response cannot race the Home key.
   await page.route(`**/api/attempts/${id}`, async route => {
     await paused;
     await route.fallback();
-  }, { times: 1 });
+  });
   try {
     await page.goBack();
     await expect(page.getByText('Loading result…')).toBeVisible();

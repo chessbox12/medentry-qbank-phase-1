@@ -1185,6 +1185,30 @@
   }
 }
 
+/* At 390px the desktop minimum left 150px of a four-column QR table
+ * outside the answer pane. Fit ordinary tables and allow wider datasets
+ * to scroll within their wrapper without splitting numeric values. */
+@media (max-width: 560px) {
+  .exam-screen .exam-body .question-table-wrap { width: 100%; min-width: 0; }
+  .exam-screen .exam-body .question-table {
+    margin-inline: 0;
+    width: 100%;
+    min-width: 0;
+    font-size: clamp(14px, 4vw, 17px);
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+  }
+  .exam-screen .question-table :is(th,td),
+  .review-screen .review-content .question-table :is(th,td) {
+    padding: 6px clamp(3px, 1.2vw, 6px);
+  }
+  .review-screen .review-content .question-table {
+    font-size: clamp(14px, 4vw, 17px);
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
 /* The shared mobile footer hides Quit. Keep all four labels and their
  * keyboard targets in the same 35px band, removing only redundant icons
  * when the labels need the space. */

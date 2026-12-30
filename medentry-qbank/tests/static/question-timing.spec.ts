@@ -84,6 +84,15 @@ for (const section of ['Decision Making', 'Quantitative Reasoning']) {
     await page.getByRole('spinbutton').fill('2');
     await page.getByRole('button', { name: 'START PRACTICE' }).click();
     await page.setViewportSize({ width: 390, height: 720 });
+    if (section === 'Quantitative Reasoning') {
+      const table = page.locator('.question-table-wrap');
+      await expect(table.getByRole('columnheader')).toHaveCount(4);
+      for (const width of [390, 320, 560, 390]) {
+        await page.setViewportSize({ width, height: 720 });
+        await expect.poll(() => table.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        await expect(table.getByRole('columnheader').last()).toBeInViewport({ ratio: 1 });
+      }
+    }
     await page.getByRole('button', { name: 'Question timing' }).click();
     const panel = page.getByRole('dialog', { name: 'Question timing' });
     await expect(panel.locator('li').first()).toHaveAttribute('aria-current', 'step');

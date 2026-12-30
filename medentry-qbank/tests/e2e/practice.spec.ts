@@ -1598,6 +1598,10 @@ test('a delayed stale Practice clear cannot replace a newer client route', async
 
   try {
     await page.goto('/ucat/qbank/practice/subtest');
+    // Install the delay after initial hydration. Otherwise this can hold
+    // the request that renders the restart button itself.
+    const restart = page.locator('.incomplete-banner').getByRole('button', { name: 'CLEAR & RESTART' });
+    await expect(restart).toBeVisible();
     let delayedRefresh = false;
     await page.route('**/api/bootstrap', async (route) => {
       if (delayedRefresh) return route.continue();
@@ -1608,8 +1612,7 @@ test('a delayed stale Practice clear cannot replace a newer client route', async
       try { await route.fulfill({ response }).catch(() => undefined); }
       finally { markRefreshCompleted(); }
     });
-    const banner = page.locator('.incomplete-banner');
-    await banner.getByRole('button', { name: 'CLEAR & RESTART' }).click();
+    await restart.click();
     await page.getByRole('dialog', { name: 'Restart with the updated question bank?' }).getByRole('button', { name: 'CLEAR & RESTART' }).click();
     await deleteStarted;
     releaseDelete();

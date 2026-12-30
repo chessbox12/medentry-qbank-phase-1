@@ -85,6 +85,9 @@ function examShortcut(event: KeyboardEvent) {
 
   if (!event.altKey) {
     if (target?.closest('.calculator')) return;
+    // C clears the calculator. Moving focus to its own launcher must
+    // never turn a clear keystroke into an answer on the question behind it.
+    if (target?.closest('[aria-keyshortcuts="Alt+C"]') && screen.querySelector('.calculator')) return;
     const page = event.key === 'PageUp' || event.key === 'PageDown';
     const arrow = event.key === 'ArrowUp' || event.key === 'ArrowDown';
     if (page || arrow) {

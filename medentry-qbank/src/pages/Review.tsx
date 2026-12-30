@@ -233,6 +233,25 @@ export function Review() {
   const flagged = submittedFlags(attempt?.flags);
   const index = review.length ? Math.min(review.length - 1, requestedIndex) : 0;
   const question = review[index];
+  useLayoutEffect(() => {
+    const content = screenRef.current?.querySelector<HTMLElement>('.review-content');
+    const passage = content?.querySelector<HTMLElement>('.review-stimulus');
+    if (!content || !passage) return;
+    // Overlay scrollbars consume no layout width. Keep the same 12px
+    // reading gutter as a native scrollbar on overflowing passage panes.
+    const reserve = () => {
+      const stacked = window.matchMedia(mobileReview).matches;
+      for (const pane of [content, passage]) {
+        const scrolls = (pane === content) === stacked && pane.scrollHeight > pane.clientHeight;
+        pane.toggleAttribute('data-overlay-gutter', scrolls && pane.offsetWidth === pane.clientWidth);
+      }
+    };
+    reserve();
+    const observer = new ResizeObserver(reserve);
+    observer.observe(passage);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [question?.id]);
   const responses = validResponseMap(attempt?.responses) ? attempt.responses : null;
   // Share one interpretation across answer feedback, navigation and filters.
   // A bad answer must not turn its neighbours into unanswered questions.
