@@ -1004,6 +1004,24 @@ test('Completed History opens responsive Results and UCAT View recolours Review 
   const fullscreen = bar.getByRole('button', { name: 'Enter fullscreen' });
   await expect(toggle).not.toBeChecked();
   await expect(bar).toHaveCSS('background-color', 'rgb(249, 249, 249)');
+  const number = bar.locator('strong');
+  await expect(number).toHaveCSS('font-weight', '600');
+  await expect(number).toHaveCSS('font-size', '16px');
+  await expect(number).toHaveCSS('line-height', '24px');
+  await expect(number).toHaveCSS('color', 'rgb(32, 32, 32)');
+  const numberBox = (await number.boundingBox())!;
+  let edge = numberBox.x + numberBox.width;
+  for (const [name, size] of [['Bookmark question', 20], ['Open calculator', 24]] as const) {
+    const button = bar.getByRole('button', { name });
+    await expect(button).toHaveCSS('cursor', 'pointer');
+    const box = (await button.boundingBox())!;
+    expect(box).toMatchObject({ x: edge + 16, width: size, height: size });
+    expect(box.y + size / 2).toBe(numberBox.y + 12);
+    expect(await button.locator('svg').boundingBox()).toMatchObject({
+      x: box.x + 2, y: box.y + 2, width: size - 4, height: size - 4,
+    });
+    edge = box.x + box.width;
+  }
   await expect(report).toHaveCSS('color', 'rgb(255, 145, 2)');
   await expect(group).toHaveCSS('border-color', 'rgb(160, 160, 160)');
   expect(await group.boundingBox()).toMatchObject({ x: 751, width: 289, height: 43 });
@@ -1025,6 +1043,7 @@ test('Completed History opens responsive Results and UCAT View recolours Review 
   await expect(toggle).toBeChecked();
   await expect(group.locator('.toggle-control i')).toHaveCSS('background-color', 'rgb(242, 71, 58)');
   await expect(bar).toHaveCSS('background-color', 'rgb(43, 108, 165)');
+  await expect(number).toHaveCSS('color', 'rgb(255, 255, 255)');
   await expect(bar.getByRole('button', { name: 'Open calculator' }).locator('svg')).toHaveCSS('color', 'rgb(255, 255, 255)');
   await expect(report).toHaveCSS('color', 'rgb(255, 145, 2)');
   await expect(fullscreen).toHaveAttribute('aria-pressed', 'false');
