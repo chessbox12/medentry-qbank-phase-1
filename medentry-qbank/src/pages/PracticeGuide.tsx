@@ -3,7 +3,6 @@ import { BookOpen, ChevronLeft, ExternalLink, List, Video } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Shell } from '../components/Shell';
 import { admissionsBooks } from '../admissions';
-import '../styles/guide.css';
 
 const modulePath = '/ucat/learn/module/57';
 const moduleTitle = 'Module 1: Introduction & How to Prepare';

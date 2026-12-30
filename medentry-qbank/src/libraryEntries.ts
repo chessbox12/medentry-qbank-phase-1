@@ -1,0 +1,67 @@
+import { submittedQuestions } from './reviewSnapshot';
+import type { Attempt, Section } from './types';
+
+export type LibraryEntry = {
+  attemptId: string;
+  number: number;
+  section: Section;
+  category: string;
+  title: string;
+  note: string;
+  bookmarked: boolean;
+  date: string;
+  label: string;
+  questionId: string;
+};
+
+const sectionNames: Record<Section, string> = {
+  VR: 'Verbal Reasoning', DM: 'Decision Making', QR: 'Quantitative Reasoning', SJT: 'Situational Judgement',
+};
+
+function text(value: unknown) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function savedDate(value: unknown) {
+  const stamp = text(value);
+  const day = stamp.match(/^\d{4}-\d\d-\d\d(?=$|[T ])/i)?.[0];
+  if (!day || !Number.isFinite(Date.parse(stamp))) return '';
+  // Date.parse silently rolls some impossible calendar dates into next month.
+  return new Date(day).toISOString().startsWith(day) ? stamp : '';
+}
+
+export function libraryEntries(attempt: Attempt): LibraryEntry[] {
+  const meta = attempt?.reviewMeta;
+  if (attempt?.status !== 'submitted' || !text(attempt.id) || !meta || typeof meta !== 'object' || Array.isArray(meta)) return [];
+  const date = savedDate(attempt.submittedAt) || savedDate(attempt.createdAt);
+  const label = text(attempt.label) || 'Saved attempt';
+  const entries: LibraryEntry[] = [];
+  // Use the complete snapshot position before filtering by annotations.
+  submittedQuestions(attempt).forEach((question, index) => {
+    const { id, section } = question;
+    if (typeof section !== 'string' || !Object.hasOwn(sectionNames, section)
+      || !attempt.questionIds[section]?.includes(id) || !Object.hasOwn(meta, id)) return;
+    const record = meta[id];
+    if (!record || typeof record !== 'object' || Array.isArray(record)) return;
+    const note = text(record.note);
+    const bookmarked = record.bookmarked === true;
+    if (!bookmarked && !note) return;
+    const number = index + 1;
+    entries.push({
+      attemptId: attempt.id, number, section, category: text(question.category),
+      title: text(question.prompt).replace(/\s+/g, ' ') || `Question ${number}`,
+      note, bookmarked, date, label, questionId: id,
+    });
+  });
+  return entries;
+}
+
+export function libraryMatches(
+  entry: LibraryEntry, tab: 'bookmarks' | 'notes', type: 'all' | 'guide' | 'question', section: string, search: string,
+): boolean {
+  if (type === 'guide' || (section && entry.section !== section)) return false;
+  if (tab === 'bookmarks' ? !entry.bookmarked : !entry.note) return false;
+  const query = search.trim().toLowerCase();
+  return !query || [entry.title, entry.note, entry.category, entry.label, entry.section,
+    sectionNames[entry.section], `Question ${entry.number}`].some(value => value.toLowerCase().includes(query));
+}

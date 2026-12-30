@@ -285,7 +285,9 @@ export function Shell({ children, review = false }: { children: React.ReactNode;
         <button ref={mobileMenuButtonRef} className="mobile-menu-button" aria-controls="mobile-qbank-navigation" aria-expanded={mobileMenuOpen} aria-label={mobileMenuOpen ? 'Close QBank navigation' : 'Open QBank navigation'} onClick={() => setMobileMenuOpen((value) => !value)}>{mobileMenuOpen ? <X size={16} strokeWidth={1.5} /> : <Menu size={16} strokeWidth={1.5} />}</button>
         <div className="topbar-actions">
           <HelpMenu key={location.pathname} dismissNavigation={() => setMobileMenuOpen(false)} />
-          <TopbarUnavailableControl label={`Saved items unavailable ${unavailable}`}><Bookmark size={16} /></TopbarUnavailableControl>
+          <NavLink to="/library/bookmarks" aria-label="My Library" title="My Library"
+            className={'library-shortcut' + (location.pathname.startsWith('/library/') ? ' selected' : '')}
+            onClick={() => setMobileMenuOpen(false)}><Bookmark size={16} /></NavLink>
           <TopbarUnavailableControl label={`Notifications unavailable ${unavailable}`}><Bell size={16} className="red-icon" /></TopbarUnavailableControl>
           <button
             type="button"

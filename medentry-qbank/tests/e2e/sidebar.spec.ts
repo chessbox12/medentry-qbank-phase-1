@@ -332,8 +332,8 @@ test('signed-in shell uses retained-reference sidebar glyphs without changing na
   await expect(help).toHaveAttribute('aria-expanded', 'false');
   await expect(help).toBeFocused();
   await expect(page.getByRole('link', { name: 'Platform Tutorials', exact: true })).toBeHidden();
+  await expect(page.getByRole('link', { name: 'My Library' })).toHaveAttribute('href', '/library/bookmarks');
   for (const name of [
-    'Saved items unavailable in this local evaluation',
     'Notifications unavailable in this local evaluation',
     'Account menu unavailable in this local evaluation',
   ]) {

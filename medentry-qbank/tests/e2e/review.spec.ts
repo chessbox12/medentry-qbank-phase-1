@@ -2520,7 +2520,8 @@ test('Review matches retained shell and preserves filters, notes, bookmarks, ans
   await expect(choices).toBeHidden();
   await expect(help).toHaveAttribute('aria-expanded', 'false');
   await expect(help).toBeFocused();
-  for (const name of ['Saved items unavailable in review', 'Notifications unavailable in review', 'Account menu unavailable in review']) {
+  await expect(page.getByRole('link', { name: 'My Library' })).toHaveAttribute('href', '/library/bookmarks');
+  for (const name of ['Notifications unavailable in review', 'Account menu unavailable in review']) {
     await expect(page.getByRole('button', { name })).toBeDisabled();
   }
 

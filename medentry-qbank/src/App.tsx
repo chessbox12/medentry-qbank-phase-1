@@ -6,9 +6,12 @@ import { Exam } from './pages/Exam';
 import { Results, ResultsAndReview } from './pages/Results';
 import { Review } from './pages/Review';
 import { SidebarPage } from './pages/SidebarPages';
-import { PracticeGuide, PreparationModule } from './pages/PracticeGuide';
+import './styles/guide.css';
 import { introductionPath, writtenPath } from './admissions';
+const PracticeGuide = lazy(() => import('./pages/PracticeGuide').then(page => ({ default: page.PracticeGuide })));
+const PreparationModule = lazy(() => import('./pages/PracticeGuide').then(page => ({ default: page.PreparationModule })));
 const Trainer = lazy(() => import('./pages/Trainer'));
+const Library = lazy(() => import('./pages/Library'));
 const Mocks = lazy(() => import('./pages/Mocks').then(page => ({ default: page.Mocks })));
 const History = lazy(() => import('./pages/History').then(page => ({ default: page.History })));
 
@@ -45,6 +48,8 @@ export default function App() {
     <AppStateProvider>
       <Routes>
         <Route path="/" element={<SidebarPage page="home" />} />
+        <Route path="/library" element={<Navigate to="/library/bookmarks" replace />} />
+        <Route path="/library/:tab" element={<DeferredPage key="library" name="My Library"><Library /></DeferredPage>} />
         <Route path="/ucat/qbank/practice/*" element={<Practice />} />
         {SavedReview && <Route path="/ucat/qbank/saved" element={<DeferredPage key="saved" name="saved questions"><SavedReview /></DeferredPage>} />}
         <Route path="/ucat/qbank/subtest-mocks/:sectionId?" element={<DeferredPage key="subtest" name="Subtest Mocks"><Mocks kind="subtest" /></DeferredPage>} />
@@ -62,10 +67,10 @@ export default function App() {
         <Route path="/teaching/workshop/bookings" element={<SidebarPage page="live-workshop" />} />
         <Route path="/teaching/workshop/resources" element={<SidebarPage page="live-workshop-resources" />} />
         <Route path="/ucat/learn" element={<SidebarPage page="learn" />} />
-        <Route path="/ucat/learn/module/57" element={<PreparationModule />} />
-        <Route path="/ucat/learn/using-the-practice-section/:lesson" element={<PracticeGuide />} />
-        <Route path={introductionPath + ':lesson'} element={<PracticeGuide book="introduction" />} />
-        <Route path={writtenPath + ':lesson'} element={<PracticeGuide book="written" />} />
+        <Route path="/ucat/learn/module/57" element={<DeferredPage key="module" name="module"><PreparationModule /></DeferredPage>} />
+        <Route path="/ucat/learn/using-the-practice-section/:lesson" element={<DeferredPage key="guide" name="practice guide"><PracticeGuide /></DeferredPage>} />
+        <Route path={introductionPath + ':lesson'} element={<DeferredPage key="introduction" name="introduction"><PracticeGuide book="introduction" /></DeferredPage>} />
+        <Route path={writtenPath + ':lesson'} element={<DeferredPage key="written" name="written guide"><PracticeGuide book="written" /></DeferredPage>} />
         <Route path="/ucat/analytics/performance" element={<SidebarPage page="analytics" />} />
         <Route path="/ucat/analytics/error-log" element={<SidebarPage page="analytics-errors" />} />
         <Route path="/ucat/skill-trainers" element={<SidebarPage page="skill-trainers" />} />

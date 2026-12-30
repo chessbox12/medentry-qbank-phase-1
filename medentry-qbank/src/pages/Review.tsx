@@ -388,6 +388,9 @@ export function Review() {
     const questionId = question.id;
     const request = saveQueue.current.catch(() => undefined).then(async () => {
       const updated = await api.save(attemptId, { reviewMeta: { questionId, ...values } });
+      if (values.bookmarked !== undefined || values.note !== undefined) {
+        window.dispatchEvent(new Event('ucat:library-change'));
+      }
       if (activeAttemptId.current === attemptId) setAttempt((current) => mergeAttemptUpdate(current, updated, bookmarkIntents.current));
     });
     saveQueue.current = request.catch(() => undefined);

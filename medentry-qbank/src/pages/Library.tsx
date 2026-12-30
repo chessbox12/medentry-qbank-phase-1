@@ -1,0 +1,182 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Bookmark, ChevronRight, ExternalLink, Search, X } from 'lucide-react';
+import { Shell, sectionNames } from '../components/Shell';
+import { api } from '../api';
+import { libraryEntries, libraryMatches, type LibraryEntry } from '../libraryEntries';
+import { submittedQuestions } from '../reviewSnapshot';
+import '../styles/library.css';
+
+const tabs = [
+  ['bookmarks', 'Bookmarks'], ['notes', 'Notes'], ['online-queries', 'Online Queries'], ['discussions', 'Discussions'],
+] as const;
+const sections = { ...sectionNames, AR: 'Abstract Reasoning' };
+type Filters = { type: 'all' | 'guide' | 'question'; section: string };
+const all: Filters = { type: 'all', section: '' };
+const dateFormat = new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium' });
+
+function useLibrary() {
+  const [items, setItems] = useState<LibraryEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failure, setFailure] = useState('');
+  const [revision, setRevision] = useState(0);
+  const retry = () => setRevision(value => value + 1);
+  useEffect(() => {
+    let cancelled = false;
+    const refresh = async () => {
+      setLoading(true);
+      setFailure('');
+      try {
+        // The app shell can predate the most recent Review save. Read fresh
+        // summaries and load only attempts that actually have library items.
+        const { attempts } = await api.bootstrap();
+        if (cancelled) return;
+        const saved = attempts.filter(a => a.status === 'submitted' && Object.values(a.reviewMeta ?? {}).some(
+          meta => meta?.bookmarked === true || (typeof meta?.note === 'string' && meta.note.trim())));
+        const entries: LibraryEntry[] = [];
+        let failed = false;
+        for (let i = 0; i < saved.length && !cancelled; i += 4) {
+          const batch = await Promise.allSettled(saved.slice(i, i + 4).map(async summary => {
+            const attempt = await api.attempt(summary.id);
+            if (attempt.id !== summary.id || attempt.status !== 'submitted' || !submittedQuestions(attempt).length) {
+              throw new Error('Missing review');
+            }
+            return libraryEntries(attempt);
+          }));
+          for (const result of batch) {
+            if (result.status === 'fulfilled') entries.push(...result.value);
+            else failed = true;
+          }
+        }
+        if (cancelled) return;
+        entries.sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
+        setItems(entries);
+        if (failed) setFailure('Some saved questions could not be opened.');
+      } catch {
+        if (!cancelled) setFailure('Your saved items could not be loaded.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    void refresh();
+    window.addEventListener('ucat:library-change', retry);
+    window.addEventListener('storage', retry);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('ucat:library-change', retry);
+      window.removeEventListener('storage', retry);
+    };
+  }, [revision]);
+  return { items, loading, failure, retry };
+}
+
+function Controls({ filters, change }: { filters: Filters; change: (next: Filters) => void }) {
+  return <>
+    <label>Type<select value={filters.type} onChange={e => change({ type: e.target.value as Filters['type'], section: '' })}>
+      <option value="all">All Types</option><option value="guide">Guide</option><option value="question">Question</option>
+    </select></label>
+    {filters.type === 'question' && <label>Subtest<select value={filters.section}
+      onChange={e => change({ ...filters, section: e.target.value })}>
+      <option value="">All Subtests</option>
+      {Object.entries(sections).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+    </select></label>}
+  </>;
+}
+
+function FilterDialog({ filters, change }: Parameters<typeof Controls>[0]) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [draft, setDraft] = useState(filters);
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 769px)');
+    const close = () => dialog.current?.close();
+    desktop.addEventListener('change', close);
+    return () => desktop.removeEventListener('change', close);
+  }, []);
+  return <>
+    <button className="library-filter-trigger button" onClick={() => {
+      setDraft(filters);
+      dialog.current?.showModal();
+    }}>Filter</button>
+    <dialog className="library-dialog" ref={dialog} aria-labelledby="library-filter-heading">
+      <header><h3 id="library-filter-heading">Filter</h3>
+        <button aria-label="Close filter" onClick={() => dialog.current?.close()}><X size={16} /></button>
+      </header>
+      <Controls filters={draft} change={setDraft} />
+      <button className="button primary" onClick={() => { change(draft); dialog.current?.close(); }}>Apply</button>
+    </dialog>
+  </>;
+}
+
+export default function Library() {
+  const { tab } = useParams();
+  const { items, loading, failure, retry } = useLibrary();
+  const [params, setParams] = useSearchParams();
+  const [search, setSearch] = useState('');
+  const navigate = useNavigate();
+  const index = tabs.findIndex(([key]) => key === tab);
+  if (index === -1) return <Navigate to="/library/bookmarks" replace />;
+  const queries = tab === 'online-queries';
+  const external = queries || tab === 'discussions';
+  const notes = tab === 'notes';
+  const type = params.get('type');
+  const section = params.get('section') ?? '';
+  const filters: Filters = {
+    type: type === 'question' || type === 'guide' ? type : 'all',
+    section: type === 'question' && Object.hasOwn(sections, section) ? section : '',
+  };
+  const change = (next: Filters) => {
+    const query = new URLSearchParams();
+    if (next.type !== 'all') query.set('type', next.type);
+    if (next.section) query.set('section', next.section);
+    setParams(query, { replace: true });
+  };
+  const match = items.filter(entry => libraryMatches(entry, notes ? 'notes' : 'bookmarks',
+    filters.type, filters.section, notes ? search : ''));
+  const path = (key: string) => ({ pathname: '/library/' + key, search: params.toString() });
+  const onTabKey = (event: KeyboardEvent<HTMLAnchorElement>) => {
+    const next = event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length :
+      event.key === 'ArrowRight' ? (index + 1) % tabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
+    if (next < 0 || event.metaKey || event.ctrlKey || event.altKey) return;
+    event.preventDefault();
+    document.getElementById('library-' + tabs[next][0])?.focus();
+    navigate(path(tabs[next][0]));
+  };
+  return <Shell><section className="page-card library-page">
+    <h1>My Library</h1>
+    <div role="tablist" aria-label="My Library" className="library-tabs">
+      {tabs.map(([key, title]) => <Link key={key} id={'library-' + key} to={path(key)} onKeyDown={onTabKey}
+        role="tab" aria-controls="library-panel" aria-selected={tab === key} tabIndex={key === tab ? 0 : -1}>{title}</Link>)}
+    </div>
+    <div role="tabpanel" id="library-panel" aria-labelledby={'library-' + tab} className={'library-panel' + (external ? ' single' : '')}>
+      <div>
+        {notes && <label className="library-search"><Search size={22} />
+          <input type="search" aria-label="Search notes" placeholder="Search" value={search} onChange={e => setSearch(e.target.value)} />
+        </label>}
+        {!external && <FilterDialog filters={filters} change={change} />}
+        {external ? <div className="library-empty"><span><Search size={24} /></span>
+          <strong>{queries ? 'Online Queries' : 'Discussions'}</strong>
+          <a href={'https://masterucat.medentry.edu.au/library/' + tab} target="_blank" rel="noopener noreferrer">Open on MedEntry <ExternalLink size={15} /></a>
+        </div> : <>
+          {failure && <p role="alert">{failure} <button className="text-button" onClick={retry}>Retry</button></p>}
+          {loading ? <p role="status">Loading…</p> : !match.length && !failure ?
+            <div className="library-empty" role="status"><span><Search size={24} /></span><strong>0 {notes ? 'Notes' : 'Bookmarks'}</strong></div> :
+            match.map(item => <Link key={item.attemptId + '/' + item.number} className="library-entry"
+              to={'/review/' + encodeURIComponent(item.attemptId) + '/' + item.number} aria-label={'Review question ' + item.number}>
+              <div>
+                <small>{[sectionNames[item.section], item.category, item.date && dateFormat.format(new Date(item.date))].filter(Boolean).join(' / ')}</small>
+                <strong>{item.title}</strong>
+                {notes && <p>{item.note}</p>}
+                <small>{item.label} · Question {item.number}</small>
+              </div>
+              {item.bookmarked && <Bookmark size={16} fill="currentColor" />}<ChevronRight size={18} />
+            </Link>)}
+        </>}
+      </div>
+      {!external && <aside className="library-filter"><h3>Filter</h3>
+        <Controls filters={filters} change={change} />
+        <button disabled={filters.type === 'all' && !filters.section}
+          onClick={() => change(all)}>Clear</button>
+      </aside>}
+    </div>
+  </section></Shell>;
+}
