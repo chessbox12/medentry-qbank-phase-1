@@ -52,6 +52,17 @@ it.each([['VR', 52, 44], ['DM', 70, 35], ['QR', 72, 36]] as const)(
     expect(rehearsal.questionIds[section]).toEqual(rehearsalIds(section));
   });
 
+it.each([['VR', 44], ['DM', 35], ['QR', 36]] as const)(
+  'rejects oversized %s requests before writing a new attempt even when the pool is larger', async (section, limit) => {
+    for (const mode of ['timed', 'untimed'] as const) {
+      const config = { activityType: 'practice' as const, section, mode };
+      await expect(demoApi.start({ ...config, questionCount: limit + 1 })).rejects.toThrow(`Max questions limit is ${limit}.`);
+    }
+    expect((await demoApi.bootstrap()).attempts).toHaveLength(0);
+    const attempt = await demoApi.start({ activityType: 'practice', section, mode: 'untimed', questionCount: limit });
+    expect(attempt.questionIds[section]).toHaveLength(limit);
+  });
+
 it('keeps every current passage together with exactly four questions of the same type', () => {
   const fixtures = createQuestionSource();
   for (const ids of [practiceIds('VR'), fixtures.questionIds('VR')]) {

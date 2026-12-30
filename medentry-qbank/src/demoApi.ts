@@ -5,7 +5,7 @@ import { assertMockSection } from '../server/mock-section.js';
 import { assertValidQuestionResponse, practiceVisits, updatedFlags } from '../server/response-validation.js';
 import { historySummary } from '../server/history.js';
 import { practiceClocks } from '../server/practice-clock.js';
-import { activePracticeIds, completePassageGroups, hasRetryReview, leastSeenFirst, practiceAvailability, readableQuestion, readableReview, retryInventory, validateDmCategories } from '../server/practice-selection.js';
+import { activePracticeIds, completePassageGroups, hasRetryReview, leastSeenFirst, practiceAvailability, readableQuestion, readableReview, retryInventory, validateDmCategories, validatePracticeCount } from '../server/practice-selection.js';
 
 const clocks = practiceClocks();
 function practiceNow(attempt: Attempt) {
@@ -346,11 +346,7 @@ function createAttempt(input: StartInput) {
       ? sectionQuestions.filter((id) => input.categories?.includes(questionById(id)?.category ?? ''))
       : sectionQuestions;
     if (!available.length) throw new Error('No eligible practice questions are available');
-    if (input.questionCount !== undefined && (!Number.isInteger(input.questionCount) || input.questionCount < 1)) throw new Error('Choose a valid question count');
-    if (input.questionCount !== undefined && input.questionCount > available.length) {
-      throw new Error(`Only ${available.length} eligible ${available.length === 1 ? 'question is' : 'questions are'} available for this selection.`);
-    }
-    const count = input.questionCount ?? available.length;
+    const count = validatePracticeCount(input.questionCount, available.length, practiceTiming[section].questions);
     ids[section] = available.slice(0, count);
     const nextNumber = attempts.filter(a => a.activityType === 'practice' && a.section === section).length + 1;
     label = `${sectionNames[section]} #${nextNumber}`;

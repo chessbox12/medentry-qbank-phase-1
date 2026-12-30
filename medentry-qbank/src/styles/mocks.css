@@ -126,6 +126,58 @@ dialog.mock-instructions {
 
 dialog.mock-instructions::backdrop { background: rgb(0 0 0 / 45%); }
 
+dialog.mock-review-choice {
+  position: fixed;
+  inset: 0;
+  width: min(700px, calc(100% - 32px));
+  max-width: none;
+  margin: min(48px, 8dvh) auto auto;
+  max-height: calc(100dvh - min(48px, 8dvh) - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-radius: 6px;
+  /* Reserve 16px to the right of the text like the measured scroll pane. */
+  padding: 60px 76px 60px 60px;
+  background: white;
+  color: #202020;
+  font-size: 16px;
+  line-height: 20px;
+  font-weight: 500;
+}
+dialog.mock-review-choice::backdrop { background: rgba(73, 73, 73, .8); }
+.mock-review-choice h2 { margin: 0 0 24px; font-weight: 600; font-size: 24px; line-height: 24px; }
+.mock-review-choice p { margin: 0; }
+.mock-review-choice .mock-review-advice { font-weight: 400; line-height: 26px; min-height: 104px; margin-bottom: 20px; }
+.mock-review-advice a { color: var(--blue); text-decoration: underline; }
+.mock-review-choice :is([role="status"], [role="alert"]) { margin-top: 12px; overflow-wrap: anywhere; }
+.mock-review-choice [role="alert"] { color: #a7372f; }
+.mock-review-actions { margin-top: 40px; display: flex; align-items: center; gap: 12px; }
+.mock-review-actions button {
+  width: 93px;
+  height: 50px;
+  background: var(--red);
+  color: white;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 1.2px;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.mock-review-actions button:last-child { width: 102px; background: #8ac34a; }
+.mock-review-actions button:disabled { opacity: .55; cursor: default; }
+@media (max-width: 639px) {
+  dialog.mock-review-choice {
+    margin-top: min(64px, 8dvh);
+    max-height: calc(100dvh - min(64px, 8dvh) - 16px);
+    padding: 64px 40px 64px 24px;
+  }
+  .mock-review-choice .mock-review-advice { min-height: 208px; }
+  .mock-review-actions { flex-direction: column; }
+  .mock-review-actions button:first-child { width: 100%; }
+}
+
 .mock-instructions > .rehearsal-badge {
   display: inline-flex;
   margin-bottom: 14px;

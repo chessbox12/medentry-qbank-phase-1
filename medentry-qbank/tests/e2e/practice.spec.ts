@@ -1759,6 +1759,52 @@ test('batch clear reconciles successful deletions before retrying a partial fail
   }
 });
 
+test('untimed VR caps both whole passages and cumulative questions without limiting the timed combinations', async ({ page }) => {
+  await page.route('**/api/bootstrap', async route => {
+    const response = await route.fetch();
+    const data = await response.json() as Bootstrap;
+    const totals = Array.from({ length: 13 }, (_, index) => (index + 1) * 4);
+    data.practiceSelection = { VR: {
+      all: { counts: totals, unitQuestionCounts: totals },
+      categories: { 'Reading Comprehension': {
+        counts: [4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48],
+        unitQuestionCounts: [4, 12, 20, 28, 36, 40, 48],
+      } },
+    } };
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: /^Verbal Reasoning/ }).click();
+  await page.getByRole('button', { name: 'All Verbal Reasoning Question Types' }).click();
+  await page.getByRole('tab', { name: 'UNTIMED', exact: true }).click();
+  const units = page.getByLabel('Number of units');
+  const start = page.getByRole('button', { name: 'START PRACTICE' });
+  await expect(units).toHaveAttribute('max', '11');
+  await units.fill('12');
+  await expect(units).toHaveValue('12');
+  await expect(page.locator('.untimed-question-count')).toHaveText('48 Questions');
+  await expect(page.getByRole('status')).toHaveText('Max questions limit is 44.');
+  await expect(start).toBeDisabled();
+  await units.fill('11');
+  await expect(page.locator('.untimed-question-count')).toHaveText('44 Questions');
+  await expect(start).toBeEnabled();
+
+  await page.locator('.setup-step').nth(1).click();
+  await page.getByRole('button', { name: 'Reading Comprehension', exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(units).toHaveAttribute('max', '6');
+  await units.fill('7');
+  await expect(page.locator('.untimed-question-count')).toHaveText('48 Questions');
+  await expect(page.getByRole('status')).toHaveText('Max questions limit is 40.');
+  await expect(start).toBeDisabled();
+  await expectNoHorizontalOverflow(page);
+  await units.fill('6');
+  await expect(page.locator('.untimed-question-count')).toHaveText('40 Questions');
+  await expect(start).toBeEnabled();
+  await page.getByRole('tab', { name: 'TIMED', exact: true }).click();
+  await expect(page.getByRole('button', { name: /— 44 Questions/ })).toBeEnabled();
+});
+
 test('private VR passage metadata disables impossible exact counts before Start', async ({ page }) => {
   await page.route('**/api/bootstrap', async (route) => {
     const response = await route.fetch();

@@ -11,7 +11,7 @@ import { historySummary } from './history.js';
 import { databaseIdentity, db, resetForTests } from './db.js';
 import { authorizeAttemptAsset, BANK_VERSION, definitions, isImportedSection, publicQuestion, QUESTION_SOURCE, questionById, questionIds, rehearsalQuestionIds, readImportedAsset, responseScore, scopeImportedAssets } from './question-source.js';
 import { scoreAttempt } from './scoring.js';
-import { activePracticeIds, completePassageGroups, hasRetryReview, leastSeenFirst, readableReview, passageUnitQuestionCounts, practiceAvailability, reachablePassageQuestionCounts, retryInventory, selectExactPassageQuestions, validateDmCategories } from './practice-selection.js';
+import { activePracticeIds, completePassageGroups, hasRetryReview, leastSeenFirst, readableReview, passageUnitQuestionCounts, practiceAvailability, reachablePassageQuestionCounts, retryInventory, selectExactPassageQuestions, validateDmCategories, validatePracticeCount } from './practice-selection.js';
 
 type Row = Record<string, any>;
 const sections: Section[] = ['VR', 'DM', 'QR', 'SJT'];
@@ -347,11 +347,7 @@ function createAttempt(input: StartInput) {
     const passageGroups = preserveVrPassages ? completePassageGroups(sectionQuestions, filtered, selectionMetadata) : [];
     const available = preserveVrPassages ? passageGroups.flat() : filtered;
     if (!available.length) throw new Error('No eligible questions are available');
-    if (input.questionCount !== undefined && (!Number.isInteger(input.questionCount) || input.questionCount < 1)) throw new Error('Choose a valid question count');
-    if (input.questionCount !== undefined && input.questionCount > available.length) {
-      throw new Error(`Only ${available.length} eligible ${available.length === 1 ? 'question is' : 'questions are'} available for this selection.`);
-    }
-    const count = input.questionCount ?? available.length;
+    const count = validatePracticeCount(input.questionCount, available.length, practiceTiming[section].questions);
     const selected = preserveVrPassages ? selectExactPassageQuestions(passageGroups, count) : available.slice(0, count);
     if (!selected) throw new Error(`No complete Verbal Reasoning passage set contains exactly ${count} eligible questions.`);
     ids[section] = selected;

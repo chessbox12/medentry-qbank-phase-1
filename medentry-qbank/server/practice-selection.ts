@@ -4,6 +4,18 @@ import { isValidQuestionResponse } from './response-validation.js';
 
 export const dmMaximumCategories = 4;
 
+// Explicit selections must fit one subtest. A caller omitting a count is
+// requesting the entire eligible set, including saved incorrect-only retries.
+export function validatePracticeCount(requested: number | undefined, available: number, maximum: number) {
+  if (requested === undefined) return available;
+  if (!Number.isInteger(requested) || requested < 1) throw new Error('Choose a valid question count');
+  if (requested > available) {
+    throw new Error(`Only ${available} eligible ${available === 1 ? 'question is' : 'questions are'} available for this selection.`);
+  }
+  if (requested > maximum) throw new Error(`Max questions limit is ${maximum}.`);
+  return requested;
+}
+
 // Keep passages together even if an individual item was previously retried.
 // Stable ties retain the original bank order. Retrying saved IDs bypasses this.
 export function leastSeenFirst(ids: string[], history: Iterable<string[]>, group: (id: string) => string | undefined) {

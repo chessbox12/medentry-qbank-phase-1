@@ -68,7 +68,16 @@ test('a full store leaves rehearsal results readable and retries at the original
   await page.goto(mocks);
   await expect(page.getByRole('alert')).toContainText('could not save a mock');
   await row.getByRole('button', { name: 'REVIEW', exact: true }).click();
+  const choice = page.getByRole('dialog', { name: 'Review Attempt' });
+  await expect(choice).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(choice).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await row.getByRole('button', { name: 'REVIEW', exact: true }).click();
+  await expect(choice.getByRole('button', { name: 'RETRY', exact: true })).toBeInViewport();
+  await choice.getByRole('button', { name: 'REVIEW', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Attempt Details' })).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(basePath + '/ucat/qbank/history/subtest');
   const retry = page.getByRole('button', { name: 'try saving again' });
   await expect(retry).toBeVisible();

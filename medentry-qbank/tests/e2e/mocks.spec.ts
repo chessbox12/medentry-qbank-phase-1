@@ -1338,6 +1338,50 @@ test.describe('History across midnight', () => {
   });
 });
 
+test('Completed subtest review offers a responsive choice without creating an attempt until Retry', async ({ page, request }) => {
+  const prior = await startAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
+  const [first, ...missed] = prior.questionIds.VR;
+  expect((await request.patch(`${apiRoot}/attempts/${prior.id}`, { data: { response: { questionId: first, value: 'C' } } })).ok()).toBeTruthy();
+  expect((await request.post(`${apiRoot}/attempts/${prior.id}/submit`)).ok()).toBeTruthy();
+  const writes: string[] = [];
+  page.on('request', req => { if (req.method() === 'POST') writes.push(new URL(req.url()).pathname); });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/subtest-mocks');
+  const open = page.locator('.mock-row.rehearsal').getByRole('button', { name: 'REVIEW' });
+  const dialog = page.getByRole('dialog', { name: 'Review Attempt' });
+  const retry = dialog.getByRole('button', { name: 'RETRY' });
+  const review = dialog.getByRole('button', { name: 'REVIEW' });
+  await open.click();
+  await expect(review).toBeFocused();
+  expect(await dialog.boundingBox()).toEqual({ x: 290, y: 48, width: 700, height: 402 });
+  await expect(dialog.getByRole('link', { name: 'guide' })).toHaveAttribute('target', '_blank');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(open).toBeFocused();
+  await open.press('Enter');
+  await expect(retry).toBeEnabled();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await dialog.boundingBox()).toEqual({ x: 16, y: 64, width: 358, height: 576 });
+  expect(await retry.boundingBox()).toEqual({ x: 40, y: 464, width: 294, height: 50 });
+  expect(await review.boundingBox()).toEqual({ x: 136, y: 526, width: 102, height: 50 });
+  await page.setViewportSize({ width: 320, height: 480 });
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  expect(writes).toEqual([]);
+
+  const path = '/api/attempts/' + prior.id + '/retry';
+  await page.route('**' + path, route => route.fulfill({ status: 503, json: { error: 'Retry interrupted' } }), { times: 1 });
+  await retry.click();
+  await expect(dialog.getByRole('alert')).toHaveText('Retry interrupted');
+  await expect(review).toBeEnabled();
+  await retry.evaluate(el => { (el as HTMLButtonElement).click(); (el as HTMLButtonElement).click(); });
+  await expect(page).toHaveURL(/\/attempt\//);
+  expect(writes).toEqual([path, path]);
+  const id = page.url().split('/').at(-1);
+  const practice = await (await request.get(`${apiRoot}/attempts/${id}`)).json();
+  expect(practice).toMatchObject({ activityType: 'practice', mode: 'untimed', questionIds: { VR: missed } });
+  expect((await (await request.get(`${apiRoot}/attempts/${prior.id}`)).json()).status).toBe('submitted');
+});
+
 test('Mock review opens the latest actual submission across offsets and malformed timestamps', async ({ page, request }) => {
   const completed = await submitAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
   await page.route('**/api/bootstrap', async route => {
@@ -1355,6 +1399,7 @@ test('Mock review opens the latest actual submission across offsets and malforme
   await page.getByRole('button', { name: 'Raw Score', exact: true }).click();
   await expect(page.locator('.mock-bar')).toHaveCount(2);
   await page.locator('.mock-row.rehearsal').getByRole('button', { name: 'REVIEW' }).click();
+  await page.getByRole('dialog', { name: 'Review Attempt' }).getByRole('button', { name: 'REVIEW' }).click();
   await expect(page).toHaveURL(new RegExp(`/results/${completed.id}$`));
 });
 
@@ -1854,6 +1899,9 @@ test('stale rehearsal attempts restart safely while completed results remain rev
     await expect(historical).not.toContainText('restart required');
 
     await historical.getByRole('button', { name: 'REVIEW' }).click();
+    const decision = page.getByRole('dialog', { name: 'Review Attempt' });
+    await expect(decision.getByRole('button', { name: 'RETRY' })).toBeDisabled();
+    await decision.getByRole('button', { name: 'REVIEW' }).click();
     await expect(page).toHaveURL(new RegExp(`/results/${submitted.id}$`));
     await page.goto('/ucat/qbank/subtest-mocks');
     await page.locator('.mock-row.rehearsal').getByRole('button', { name: 'RETRY' }).click();
@@ -1910,6 +1958,7 @@ test('mock catalogue keeps the latest submitted result when older review metadat
   await expect(page.locator('.mock-section-rail button').first()).toContainText('0/10');
   await expect(rehearsal.locator('.score-label')).toHaveText(`Raw score: 1/${newer.questionIds.VR.length}`);
   await rehearsal.getByRole('button', { name: 'REVIEW' }).click();
+  await page.getByRole('dialog', { name: 'Review Attempt' }).getByRole('button', { name: 'REVIEW' }).click();
   await expect(page).toHaveURL(new RegExp(`/results/${newer.id}$`));
 });
 
