@@ -235,6 +235,26 @@ test('Home progress leads to each saved question from History and grouped Result
       await expect(page.getByRole('button', { name: 'GROUP BY UNIT' })).toHaveAttribute('aria-pressed', String(grouped));
     }
   }
+
+  // Visit a second copy of Results via the breadcrumb. It must keep its
+  // own view even if the user edits the first copy with the Back button.
+  const unit = page.getByRole('button', { name: 'GROUP BY UNIT' });
+  const item = page.locator('.unit-questions a').last();
+  await item.press('Enter');
+  await expect(page.locator('.review-questionbar strong')).toHaveText('Question 4');
+  await page.getByRole('link', { name: 'Back to results' }).click();
+  await expect(unit).toHaveAttribute('aria-pressed', 'true');
+  await page.goBack();
+  await expect(page.locator('.review-questionbar strong')).toHaveText('Question 4');
+  await page.goBack();
+  await expect(item).toBeFocused();
+  await page.getByRole('button', { name: 'QUESTION', exact: true }).click();
+  await page.goForward();
+  await expect(page.locator('.review-questionbar strong')).toHaveText('Question 4');
+  await page.goForward();
+  await expect(unit).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await expect(unit).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('static preview rejects stale-bank attempt updates and direct deep links', async ({ page }) => {

@@ -1,6 +1,6 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { BookOpen, CalendarDays, Clock3, RotateCcw } from "lucide-react";
-import { Link, Outlet, useNavigate, useNavigationType, useOutletContext, useParams } from "react-router-dom";
+import { Link, Outlet, useLocation, useNavigate, useNavigationType, useOutletContext, useParams } from "react-router-dom";
 import { api } from "../api";
 import { Shell, sectionNames } from "../components/Shell";
 import { useAppState } from "../context";
@@ -13,26 +13,26 @@ import { createReviewPositions, historyForReview } from "./Review";
 
 // Both browser Back and the Review breadcrumb return to the selected view.
 // Keep it only for this visit, separate from the saved review position.
-type ReviewOrigin = { attemptId: string; link: string };
+type ReviewOrigin = { attemptId: string; link?: string; grouped: boolean };
 type ReviewVisit = {
   groupedAttempt: string | null;
   setGroupedAttempt: (attemptId: string | null) => void;
   positions: ReturnType<typeof createReviewPositions>;
-  rememberOrigin: (origin: ReviewOrigin) => void;
-  takeOrigin: () => ReviewOrigin | null;
+  rememberOrigin: (key: string, origin: ReviewOrigin) => void;
+  readOrigin: (key: string) => ReviewOrigin | undefined;
 };
 
 export function ResultsAndReview() {
   const [groupedAttempt, setGroupedAttempt] = useState<string | null>(null);
   const [positions] = useState(createReviewPositions);
-  const returnTarget = useRef<ReviewOrigin | null>(null);
-  const rememberOrigin = useCallback((origin: ReviewOrigin) => { returnTarget.current = origin; }, []);
-  const takeOrigin = useCallback(() => {
-    const origin = returnTarget.current;
-    returnTarget.current = null;
-    return origin;
+  // A breadcrumb pushes another Results entry for the same attempt. Back
+  // and Forward can revisit either entry repeatedly before leaving Review.
+  const origins = useRef(new Map<string, ReviewOrigin>());
+  const rememberOrigin = useCallback((key: string, origin: ReviewOrigin) => {
+    origins.current.set(key, origin);
   }, []);
-  return <Outlet context={{ groupedAttempt, setGroupedAttempt, positions, rememberOrigin, takeOrigin }} />;
+  const readOrigin = useCallback((key: string) => origins.current.get(key), []);
+  return <Outlet context={{ groupedAttempt, setGroupedAttempt, positions, rememberOrigin, readOrigin }} />;
 }
 
 function revealOutcome(chart: HTMLElement, link: HTMLAnchorElement) {
@@ -59,6 +59,7 @@ function revealReturnLink(link: HTMLAnchorElement) {
 
 export function Results() {
   const { id } = useParams();
+  const { key } = useLocation();
   const navigation = useNavigationType();
   const navigate = useNavigate();
   const { refresh, data, error: availabilityError } = useAppState();
@@ -66,24 +67,34 @@ export function Results() {
   const [error, setError] = useState("");
   const [loadRevision, setLoadRevision] = useState(0);
   const [retryBusy, setRetryBusy] = useState(false);
-  const { groupedAttempt, setGroupedAttempt, positions, rememberOrigin, takeOrigin } = useOutletContext<ReviewVisit>();
+  const { groupedAttempt, setGroupedAttempt, positions, rememberOrigin, readOrigin } = useOutletContext<ReviewVisit>();
+  const restoredKey = useRef<string | null>(null);
   const view = groupedAttempt === id ? "unit" : "question";
   const chartRef = useRef<HTMLDivElement>(null);
   const results = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const chart = chartRef.current;
+    const saved = readOrigin(key);
+    const origin = navigation === 'POP' && restoredKey.current !== key ? saved : undefined;
+    if (origin && origin.attemptId === id && origin.grouped !== (view === 'unit')) {
+      setGroupedAttempt(origin.grouped ? origin.attemptId : null);
+      return;
+    }
     if (!attempt || attempt.id !== id) {
-      if (navigation !== 'POP') return;
+      if (!origin?.link) return;
       // If the user moves on while the saved attempt loads, do not steal
       // focus or move the viewport when its response eventually arrives.
-      const cancel = () => { takeOrigin(); };
+      const cancel = () => { restoredKey.current = key; };
       const listeners = new AbortController();
       for (const name of ['keydown', 'pointerdown', 'touchstart', 'wheel']) {
         window.addEventListener(name, cancel, { capture: true, passive: true, signal: listeners.signal });
       }
       return () => listeners.abort();
     }
-    const origin = takeOrigin();
+    // A breadcrumb entry can be revisited without any clicks on that page.
+    // Capture its inherited grouping before another entry can change it.
+    if (!saved) rememberOrigin(key, { attemptId: attempt.id, grouped: view === 'unit' });
+    restoredKey.current = key;
     if (!chart) return;
     // Overlay scrollbars can intercept clicks on numbers even when the
     // browser reports zero scrollbar height. Measure after a bank or font
@@ -106,7 +117,7 @@ export function Results() {
     measure();
     // Restore once, after the scrollbar clearance and all grouped rows
     // have been laid out. Do not re-scroll on a resize or breadcrumb visit.
-    if (navigation === "POP" && origin && origin.attemptId === id) {
+    if (origin?.link && origin.attemptId === id) {
       const link = results.current?.querySelector<HTMLAnchorElement>(`[data-review-link="${origin.link}"]`);
       if (link) {
         link.focus({ preventScroll: true });
@@ -118,7 +129,7 @@ export function Results() {
     observer.observe(chart);
     if (chart.firstElementChild) observer.observe(chart.firstElementChild);
     return () => observer.disconnect();
-  }, [attempt, id, navigation, takeOrigin, view]);
+  }, [attempt, id, key, navigation, readOrigin, rememberOrigin, setGroupedAttempt, view]);
   const retryLock = useRef(false);
   const retryOperation = useRef(0);
   const mountedRef = useRef(false);
@@ -179,6 +190,12 @@ export function Results() {
   if (!attempt) return <Shell><div className="page-card results-page"><div className="center-message">
     {error ? <><p className="error-text" role="alert">{error}</p><button className="button primary" onClick={() => setLoadRevision((value) => value + 1)}>TRY AGAIN</button></> : "Loading result…"}
   </div></div></Shell>;
+  const selectGrouping = (grouped: boolean) => {
+    // A manual switch supersedes the previous link even if the user goes
+    // Forward to Review without opening a new mark.
+    rememberOrigin(key, { attemptId: attempt.id, grouped });
+    setGroupedAttempt(grouped ? attempt.id : null);
+  };
   const score = hasValidScore(attempt.score, attempt) ? attempt.score : null;
   const retryAvailable = canPracticeAgain(attempt, availabilityError ? null : data);
   const legacyTiming = attempt.timingVersion !== 1;
@@ -235,7 +252,7 @@ export function Results() {
       <div className="page-card results-page" ref={results} onClickCapture={event => {
         if (event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         const link = (event.target as Element).closest<HTMLElement>('[data-review-link]')?.dataset.reviewLink;
-        if (link) rememberOrigin({ attemptId: attempt.id, link });
+        if (link) rememberOrigin(key, { attemptId: attempt.id, link, grouped: view === 'unit' });
       }}>
         {error && <p className="error-text" role="alert">{error}</p>}
         <div className="breadcrumb"><Link to={historyForReview(attempt.activityType)}>History</Link> / {attempt.label}</div>
@@ -301,8 +318,8 @@ export function Results() {
           <section className="result-detail">
             <div className="result-grouping" role="group" aria-label="Results grouping">
               <div className="segmented result-segment">
-                <button aria-pressed={view === "question"} className={view === "question" ? "selected" : ""} onClick={() => setGroupedAttempt(null)}>QUESTION</button>
-                <button aria-pressed={view === "unit"} className={view === "unit" ? "selected" : ""} onClick={() => setGroupedAttempt(attempt.id)}>GROUP BY UNIT</button>
+                <button aria-pressed={view === "question"} className={view === "question" ? "selected" : ""} onClick={() => selectGrouping(false)}>QUESTION</button>
+                <button aria-pressed={view === "unit"} className={view === "unit" ? "selected" : ""} onClick={() => selectGrouping(true)}>GROUP BY UNIT</button>
               </div>
             </div>
             {outcomes.length ? <>

@@ -163,6 +163,7 @@ export function Exam() {
   const submissionAttemptRef = useRef<string | null>(null);
   const quitAttemptRef = useRef<string | null>(null);
   const timeDecisionAttemptRef = useRef<string | null>(null);
+  const interruptedConfirmationRef = useRef(false);
   const timeExpiredSwitchRef = useRef<HTMLButtonElement | null>(null);
   const timeExpiredSubmitRef = useRef<HTMLButtonElement | null>(null);
   const transitionStartRef = useRef<HTMLButtonElement | null>(null);
@@ -492,6 +493,7 @@ export function Exam() {
       // expiry on the next tick. No previous dialog should mask its recovery.
       if (autoRef.current || (!practice && quitAttemptRef.current)) return;
       autoRef.current = true;
+      interruptedConfirmationRef.current = practice && Boolean(quitAttemptRef.current || submissionAttemptRef.current);
       setNavigatorOpen(false);
       setConfirmOpen(false);
       setPrescoreOpen(false);
@@ -624,6 +626,17 @@ export function Exam() {
   useDialogFocus(quitOpen, '.modal-backdrop[aria-labelledby="quit-attempt-title"]');
   useDialogFocus(maiOpen, '.modal-backdrop[aria-labelledby="mai-dialog-title"]');
   useDialogFocus(timeExpiredOpen, '.time-expired-backdrop[aria-labelledby="time-expired-title"]');
+  // Expiry can replace a confirmed Quit or End Review while its final save
+  // is still pending. Neither expiry action can run until that write settles.
+  const decisionPending = quitBusy || submissionBusy || timeDecisionBusy;
+  useEffect(() => {
+    if (!timeExpiredOpen || decisionPending || !interruptedConfirmationRef.current) return;
+    interruptedConfirmationRef.current = false;
+    if (!error) return;
+    const first = timeExpiredSwitchRef.current;
+    const dialog = first?.closest('[role="dialog"]');
+    if (dialog && (document.activeElement === dialog || document.activeElement === document.body)) first?.focus();
+  }, [timeExpiredOpen, decisionPending, error]);
   useEffect(() => {
     if (!navigatorOpen || !navigatorReturnToEnd) return;
     const frame = window.requestAnimationFrame(() => {
@@ -685,7 +698,23 @@ export function Exam() {
     </div>
   </div>;
   const finishDialog = confirmOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="finish-attempt-title" tabIndex={-1}><div className="modal">{isPractice ? <><h2 id="finish-attempt-title">End Review</h2><p>You have chosen to end the current review, but have {incomplete} incomplete questions. If you click Yes, you will NOT be able to return to this review.</p><p>Are you sure you want to end this review?</p>{error && <p className="error-text" role="alert">{error}</p>}<div className="modal-actions"><button className="button primary" disabled={submissionBusy} aria-busy={submissionBusy} onClick={() => confirmPracticeAction(completeSection)}>Yes</button><button className="button outline" disabled={submissionBusy} onClick={() => setConfirmOpen(false)}>No</button></div></> : <><h2 id="finish-attempt-title">{isLastFullSection ? 'Submit full mock?' : attempt.activityType === 'full' ? 'End this section?' : 'End review?'}</h2><p>You have {incomplete} incomplete {incomplete === 1 ? 'question' : 'questions'}. {isLastFullSection ? 'All sections will remain locked and the final result will be created once.' : attempt.activityType === 'full' ? 'This section will be locked and cannot be reopened.' : 'Submitting reveals answers and makes this result immutable.'}</p>{error && <p className="error-text" role="alert">{error}</p>}<div className="modal-actions"><button className="button outline" disabled={submissionBusy} onClick={() => { setConfirmOpen(false); setNavigatorReturnToEnd(true); setNavigatorOpen(true); }}>CANCEL</button><button className="button primary" disabled={submissionBusy} aria-busy={submissionBusy} onClick={completeSection}>{isLastFullSection ? 'SUBMIT' : attempt.activityType === 'full' ? 'END SECTION' : 'SUBMIT'}</button></div></>}</div></div>;
-  const timeExpiredDialog = timeExpiredOpen && <div className="time-expired-backdrop" role="dialog" aria-modal="true" aria-labelledby="time-expired-title" tabIndex={-1}><div className="time-expired-modal"><h2 id="time-expired-title">Time Expired</h2><div className="time-expired-content"><span className="time-expired-info" aria-hidden="true">i</span><div><strong>Your time has been reached.</strong><p>You have chosen to complete this QBank attempt under timed conditions, which allows you to receive accurate feedback and percentile rankings. Please choose how you would like to proceed.</p>{error && <p className="time-expired-error" role="alert">{error}</p>}<div className="time-expired-actions"><button ref={timeExpiredSwitchRef} disabled={timeDecisionBusy || submissionBusy} aria-busy={timeDecisionBusy} onClick={() => { void switchToUntimed(); }}>Switch to untimed mode</button><button ref={timeExpiredSubmitRef} disabled={timeDecisionBusy || submissionBusy} aria-busy={submissionBusy} onClick={() => { void submitExpiredAttempt(); }}>Submit for grading</button></div></div></div></div></div>;
+  const timeExpiredDialog = timeExpiredOpen && <div className="time-expired-backdrop" role="dialog" aria-modal="true" aria-labelledby="time-expired-title" aria-busy={decisionPending} tabIndex={-1}>
+    <div className="time-expired-modal">
+      <h2 id="time-expired-title">Time Expired</h2>
+      <div className="time-expired-content">
+        <span className="time-expired-info" aria-hidden="true">i</span>
+        <div>
+          <strong>Your time has been reached.</strong>
+          <p>You have chosen to complete this QBank attempt under timed conditions, which allows you to receive accurate feedback and percentile rankings. Please choose how you would like to proceed.</p>
+          {error && <p className="time-expired-error" role="alert">{error}</p>}
+          <div className="time-expired-actions">
+            <button ref={timeExpiredSwitchRef} disabled={decisionPending} aria-busy={timeDecisionBusy} onClick={() => { void switchToUntimed(); }}>Switch to untimed mode</button>
+            <button ref={timeExpiredSubmitRef} disabled={decisionPending} aria-busy={submissionBusy} onClick={() => { void submitExpiredAttempt(); }}>Submit for grading</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>;
 
   const expiredRehearsal = timeExpiredOpen && !isPractice && <div className="time-expired-backdrop"
     role="dialog" aria-modal="true" aria-labelledby="time-expired-title" tabIndex={-1} data-evidence-state="isolated-rehearsal">

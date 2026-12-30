@@ -1597,6 +1597,73 @@ async function checkRepeatedSelection(page: Page, request: APIRequestContext, co
   await expect(selected).toHaveText(String(count - 1));
 }
 
+test('Forward restores an untouched breadcrumb Results entry after a grouping change on the earlier page', async ({ page, request }) => {
+  const id = await longReview(page, request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/results/${id}`);
+  const grouped = page.getByRole('button', { name: 'GROUP BY UNIT' });
+  const individual = page.getByRole('button', { name: 'QUESTION', exact: true });
+  const entry = page.getByRole('group', { name: 'Unit 11', exact: true }).getByRole('link').last();
+  const current = page.locator('.review-questionbar strong');
+  await grouped.click();
+  await entry.press('Enter');
+  await expect(current).toHaveText('Question 44');
+  await page.getByRole('link', { name: 'Back to results' }).click();
+  await expect(grouped).toHaveAttribute('aria-pressed', 'true');
+  await page.goBack();
+  await expect(current).toHaveText('Question 44');
+  await page.goBack();
+  await expectVisibleReturnLink(entry);
+  await individual.click();
+  await expect(individual).toHaveAttribute('aria-pressed', 'true');
+  await page.goForward();
+  await expect(current).toHaveText('Question 44');
+  await page.goForward();
+  await expect(grouped).toHaveAttribute('aria-pressed', 'true');
+  await expect(entry).toBeVisible();
+  await expect(entry).not.toBeFocused();
+  await page.reload();
+  await expect(individual).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Repeated Back and Forward restore the grouping and keyboard origin of each Results entry', async ({ page, request }) => {
+  const id = await longReview(page, request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/results/${id}`);
+  const grouped = page.getByRole('button', { name: 'GROUP BY UNIT' });
+  const individual = page.getByRole('button', { name: 'QUESTION', exact: true });
+  const entry = page.getByRole('group', { name: 'Unit 11', exact: true }).getByRole('link').last();
+  const mark = page.getByRole('group', { name: 'Per-question outcomes' }).getByRole('link').nth(5);
+  const current = page.locator('.review-questionbar strong');
+  await grouped.click();
+  await entry.press('Enter');
+  await expect(current).toHaveText('Question 44');
+  await page.goBack();
+  await expectVisibleReturnLink(entry);
+  await page.goForward();
+  await expect(current).toHaveText('Question 44');
+  await page.getByRole('link', { name: 'Back to results' }).click();
+  await expect(grouped).toHaveAttribute('aria-pressed', 'true');
+  await individual.click();
+  await mark.press('Enter');
+  await expect(current).toHaveText('Question 6');
+  await page.goBack();
+  await expectVisibleReturnLink(mark);
+  await page.goBack();
+  await expect(current).toHaveText('Question 44');
+  await page.goBack();
+  await expect(grouped).toHaveAttribute('aria-pressed', 'true');
+  await expectVisibleReturnLink(entry);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goForward();
+  await expect(current).toHaveText('Question 44');
+  await page.goForward();
+  await expect(individual).toHaveAttribute('aria-pressed', 'true');
+  await expectVisibleReturnLink(mark);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('[data-review-link="mark-7"]')).toBeFocused();
+});
+
 test('Back does not refocus a deep Results row after user input during the reload', async ({ page, request }) => {
   const id = await longReview(page, request);
   await page.setViewportSize({ width: 390, height: 844 });

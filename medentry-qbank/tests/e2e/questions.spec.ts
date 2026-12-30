@@ -1887,6 +1887,63 @@ for (const confirmation of ['Quit', 'Yes']) {
   });
 }
 
+for (const confirmation of ['Quit', 'Yes']) {
+  test(`expiry waits for a pending ${confirmation} save and restores keyboard control on failure`, async ({ page, request }) => {
+    const root = 'http://127.0.0.1:4173/api';
+    const created = await request.post(root + '/attempts', {
+      data: { activityType: 'practice', section: 'VR', questionCount: 1, mode: 'timed' },
+    });
+    expect(created.ok()).toBeTruthy();
+    const { id, deadline } = await created.json() as Attempt;
+    const path = '/api/attempts/' + id;
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const writes: string[] = [];
+    try {
+      await page.goto('/attempt/' + id);
+      if (confirmation === 'Quit') {
+        await page.getByRole('button', { name: 'Quit Question Bank' }).click();
+      } else {
+        await page.getByRole('button', { name: 'Next', exact: true }).click();
+        await page.getByRole('button', { name: 'End Review' }).click();
+      }
+      await page.route('**' + path, async route => {
+        if (route.request().method() !== 'PATCH') return route.continue();
+        await pending;
+        await route.fulfill({ status: 503, json: { error: 'Final save interrupted' } });
+      });
+      page.on('request', req => {
+        if (req.url().includes(path) && req.method() !== 'GET') writes.push(req.method());
+      });
+      await page.getByRole('dialog').getByRole('button', { name: confirmation, exact: true }).click();
+      await expect.poll(() => writes).toEqual(['PATCH']);
+      expect((await request.post(root + '/test/expire/' + id)).ok()).toBeTruthy();
+      await page.evaluate(end => { Date.now = () => end; }, deadline!);
+      const dialog = page.getByRole('dialog', { name: 'Time Expired' });
+      const untimed = dialog.getByRole('button', { name: 'Switch to untimed mode' });
+      const submit = dialog.getByRole('button', { name: 'Submit for grading' });
+      await expect(dialog).toHaveAttribute('aria-busy', 'true');
+      await expect(untimed).toBeDisabled();
+      await expect(submit).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Tab');
+      await expect(dialog).toBeFocused();
+      release();
+      await expect(dialog.getByRole('alert')).toHaveText('Final save interrupted');
+      await expect(dialog).toHaveAttribute('aria-busy', 'false');
+      await expect(untimed).toBeFocused();
+      await expect(submit).toBeEnabled();
+      await page.keyboard.press('Enter');
+      await expect(dialog).toBeHidden();
+      expect(writes).toEqual(['PATCH', 'POST']);
+      expect(await (await request.get(root + '/attempts/' + id)).json()).toMatchObject({ status: 'active', mode: 'untimed' });
+    } finally {
+      release();
+      await request.delete(root + '/attempts/' + id);
+    }
+  });
+}
+
 test('clicks at the deadline before the timer tick cannot strand the timeout decision', async ({ page, request }) => {
   const root = 'http://127.0.0.1:4173/api';
   const created = await request.post(root + '/attempts', {
