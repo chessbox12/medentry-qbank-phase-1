@@ -944,6 +944,33 @@ describe('private question import boundary', () => {
     expect(bundle.questions[0].assets).toMatchObject([{ role: 'source-capture', view: 'question' }]);
   });
 
+  it.each([
+    ['stem-capture', 'question'],
+    ['source-capture', 'explanation'],
+    ['Review Screenshot', 'question'],
+    ['explanation diagram', 'question'],
+    ['question diagram', 'explanation'],
+    ['explanation', 'question'],
+  ] as const)('rejects a manifest displaying %s as %s before copying any bytes', (view, role) => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-asset-view-'));
+    const output = join(directory, 'synthetic', 'private');
+    const assets = join(output, 'assets', 'dm');
+    writeFileSync(join(directory, 'capture.png'), 'synthetic image');
+    const record = { ...cleanRecord(), images: [{ path: 'capture.png', view }] };
+    const audit = auditSource([record], 'DM', directory)[0];
+    const run = (choice: 'question' | 'explanation' | 'source-capture') =>
+      importSource([record], 'DM', approvedManifest(audit, choice), directory, assets, output);
+    const rejected = run(role);
+    expect(rejected.questions).toHaveLength(0);
+    expect(rejected.summary.exclusionReasons).toEqual({ 'conflicting-asset-role': 1 });
+    expect(existsSync(assets)).toBe(false);
+    expect(run('source-capture').questions[0].assets[0].role).toBe('source-capture');
+    if (view.endsWith(' diagram')) {
+      const matching = role === 'question' ? 'explanation' : 'question';
+      expect(run(matching).questions[0].assets[0].role).toBe(matching);
+    }
+  });
+
   it('excludes question visuals until an approved question render asset is mapped', () => {
     const directory = mkdtempSync(join(tmpdir(), 'medentry-import-'));
     writeFileSync(join(directory, 'capture.png'), 'synthetic image bytes');
@@ -981,6 +1008,7 @@ describe('private question import boundary', () => {
     const hidden = importSource([record], 'DM', approvedManifest(audit, 'question'), directory, join(importedRoot, 'assets', 'dm'), importedRoot);
     expect(hidden.questions).toHaveLength(0);
     expect(hidden.summary.exclusionReasons['explanation-visual-missing-render-asset']).toBe(1);
+    expect(hidden.summary.exclusionReasons['conflicting-asset-role']).toBe(1);
 
     const visible = importSource([record], 'DM', approvedManifest(audit, 'explanation'), directory, join(importedRoot, 'assets', 'dm'), importedRoot);
     expect(visible.questions).toHaveLength(1);

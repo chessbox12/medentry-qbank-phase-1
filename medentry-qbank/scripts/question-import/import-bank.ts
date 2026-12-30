@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ImportBundle, ImportedAsset, ImportedAssetRole, ImportedQuestion, ImportSection, SourceRecord, ValidationEntry, ValidationManifest } from './contract.js';
-import { parseImportJson } from './contract.js';
+import { conflictsWithView, parseImportJson } from './contract.js';
 import { assertOutputWithin, auditSource, choiceEntries, hasExplanationVisual, hasQuestionVisual, questionTable, recordsFromRoot, resolveSourceAsset, singleChoiceMatches, sourceImages, supportedAssetType, unsupportedExplanationSource } from './validate.js';
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -90,6 +90,10 @@ function reviewedAssets(record: SourceRecord, validation: ValidationEntry, asset
     const role = review.role === undefined ? 'source-capture' : review.role;
     if (!allowedRoles.has(role)) {
       reasons.push('invalid-asset-role');
+      continue;
+    }
+    if (conflictsWithView(image.view, role)) {
+      reasons.push('conflicting-asset-role');
       continue;
     }
     approved.set(image.reviewKey, { role, contentDigest: currentContentDigest, source, bytes });
@@ -206,13 +210,13 @@ export function importSource(root: unknown, section: ImportSection, manifest: Va
       return { reasons: ['invalid-validation-entry'] };
     }
     const assetReview = reviewedAssets(record, validation, assetsRoot);
-    if (assetReview.reasons.length) return { reasons: assetReview.reasons };
     if (hasQuestionVisual(record) && ![...assetReview.approved.values()].some((asset) => asset.role === 'question')) {
-      return { reasons: ['question-visual-missing-render-asset'] };
+      assetReview.reasons.push('question-visual-missing-render-asset');
     }
     if (hasExplanationVisual(record) && ![...assetReview.approved.values()].some((asset) => asset.role === 'explanation')) {
-      return { reasons: ['explanation-visual-missing-render-asset'] };
+      assetReview.reasons.push('explanation-visual-missing-render-asset');
     }
+    if (assetReview.reasons.length) return { reasons: assetReview.reasons };
     if (importedRefs.has(audit.sourceRef)) return { reasons: ['duplicate-source-ref'] };
     return { approved: assetReview.approved };
   }

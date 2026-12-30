@@ -107,7 +107,7 @@ function ResultsDialog({ paper, scores, close, saved }: {
     return () => dialog.close();
   }, []);
   return <dialog className="vue-dialog" aria-labelledby={heading} ref={ref} onCancel={close}>
-    <form onSubmit={async event => {
+    <form aria-busy={saving} onSubmit={async event => {
       event.preventDefault();
       if (saving) return;
       const fields = new FormData(event.currentTarget);
@@ -147,13 +147,13 @@ function ResultsDialog({ paper, scores, close, saved }: {
           <label htmlFor={heading + section}>{sectionNames[section]} (max: {maxima[section]})</label>
           {section === 'DM' && <DecisionMarkHelp />}
         </div>
-        <input id={heading + section} type="number" name={section} required min={0} max={maxima[section]} step={1}
+        <input id={heading + section} type="number" name={section} required min={0} max={maxima[section]} step={1} readOnly={saving}
           defaultValue={original?.[section] ?? ''} onChange={() => setError('')} />
       </div>)}
       {warning && <p role="alert">{warning}</p>}
       <div className="vue-actions">
         <button type="button" onClick={close}>Cancel</button>
-        <button type="submit" disabled={saving} className="vue-primary">Save Results</button>
+        <button type="submit" disabled={saving} className="vue-primary">{saving ? 'Saving…' : 'Save Results'}</button>
       </div>
     </form>
   </dialog>;

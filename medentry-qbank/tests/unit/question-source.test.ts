@@ -639,6 +639,20 @@ describe('local imported question provider', () => {
     }
   });
 
+  it.each([
+    ['stem-capture', 'question'], ['review screenshot', 'explanation'],
+    ['explanation diagram', 'question'], ['question diagram', 'explanation'],
+  ] as const)('blocks a historic %s image marked as %s on both saved and current attempts', (view, role) => {
+    const file = `image-${hash('synthetic image')}.png`;
+    const row = { section: 'QR', assets: [{ view, role, path: '/api/imported-assets/qr/' + file }] };
+    const request = { attemptId: 'synthetic-only', section: 'qr', role, file };
+    expect(scopeImportedAssets(row, request.attemptId, ['question', 'explanation']).assets).toBeUndefined();
+    for (const status of ['active', 'transition', 'submitted']) {
+      const attempt = { id: request.attemptId, status, bankVersion: status === 'submitted' ? 'retired' : 'current' };
+      expect(authorizeAttemptAsset(attempt, 'current', request, [row])).toBeNull();
+    }
+  });
+
   it('fails closed if an imported asset changes after the provider has loaded', () => {
     const directory = mkdtempSync(join(tmpdir(), 'medentry-provider-'));
     const dm = join(directory, 'dm-assets.bundle.json');
@@ -731,6 +745,12 @@ describe('local imported question provider', () => {
     const imported = source.questionById('imported-synthetic-render-assets')!;
     expect(imported.assets?.map((asset) => asset.role)).toEqual(['question', 'explanation', 'source-capture']);
     expect(publicQuestion(imported).assets?.map((asset) => asset.role)).toEqual(['question']);
+
+    for (const view of ['explanation diagram', 'stem-capture', 'Review Screenshot', ['question diagram']]) {
+      Object.assign(document.questions[0], { assets: [{ ...questionAsset.entry, view }] });
+      writeFileSync(dm, JSON.stringify(seal(document)));
+      expect(() => createQuestionSource([dm], directory, [trustedBundleDigest(document)])).toThrow(/asset view is invalid/);
+    }
 
     Object.assign(document.questions[0], { assets: [{ ...questionAsset.entry, role: 'thumbnail' }] });
     writeFileSync(dm, JSON.stringify(seal(document)));

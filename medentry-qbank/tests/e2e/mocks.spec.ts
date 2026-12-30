@@ -286,6 +286,49 @@ test('Full Mocks help remains reachable with no available rehearsal or launch ac
   await expect(page).toHaveURL('/ucat/learn/using-the-practice-section/1');
 });
 
+test('Subtest score controls retain the chosen metric and fit all three labels on phones', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/subtest-mocks');
+  const rail = page.getByRole('group', { name: 'Performance metric' });
+  const buttons = rail.getByRole('button');
+  await expect(buttons).toHaveText(['Scaled Score', 'Percentile', 'Raw Score']);
+  await expect(page.getByRole('link', { name: 'How to use mocks' })).toHaveCount(0);
+  for (const [index, x] of [[862, 994, 1107], [869, 993, 1107], [869, 1001, 1106]].entries()) {
+    await buttons.nth(index).click();
+    await expect(buttons.nth(index)).toHaveAttribute('aria-pressed', 'true');
+    for (const [i, left] of x.entries()) await expectBox(buttons.nth(i), { x: left, y: 216, height: 38 });
+  }
+  await page.getByRole('button', { name: /^Decision Making/ }).click();
+  await expect(page.getByRole('heading', { name: 'Decision Making' })).toBeVisible();
+  await expect(buttons.last()).toHaveAttribute('aria-pressed', 'true');
+
+  for (const width of [390, 320, 441]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const index of [2, 0, 1]) {
+      const selected = buttons.nth(index);
+      await selected.click();
+      await expect(selected).toBeFocused();
+      await expect(selected).toHaveAttribute('aria-pressed', 'true');
+      await expect.poll(() => rail.evaluate(group => {
+        const bounds = group.getBoundingClientRect();
+        let edge = bounds.left;
+        return group.scrollWidth === group.clientWidth && [...group.querySelectorAll('button')].every(button => {
+          const rect = button.getBoundingClientRect();
+          const fits = rect.left >= edge && rect.right <= bounds.right && rect.height === 46
+            && button.scrollWidth <= button.clientWidth && button.scrollHeight <= button.clientHeight;
+          edge = rect.right;
+          return fits;
+        });
+      })).toBe(true);
+    }
+    await expectInsideViewport(page, rail);
+    await expectNoHorizontalOverflow(page);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expectBox(rail, { x: 1029, width: 355, height: 38 });
+  await expect(buttons.nth(1)).toBeFocused();
+});
+
 test('Full Mocks keeps each selected control visible across resize without disturbing a VUE draft', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/ucat/qbank/full-exam-mocks');

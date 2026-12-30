@@ -277,6 +277,36 @@ dialog.mock-review-choice::backdrop { background: rgba(73, 73, 73, .8); }
 .performance-heading .segmented button:nth-child(2) { width: 114px; }
 .performance-heading .segmented button:last-child { width: 118px; }
 .performance-heading .segmented button.selected { color: #dc2626; border-color: #dc2626; }
+
+/* Only Subtest Mocks pulls the active metric over the preceding border.
+   Switch layouts before the widest state (Scaled Score) would need to scroll. */
+@container (width >= 362px) {
+  .performance-panel.subtest .segmented button + button { margin-left: 0; border-left-width: 0; }
+  .performance-panel.subtest .segmented button + button.selected { margin-left: -8px; border-left-width: 1px; }
+  .performance-panel.subtest .segmented button:nth-child(2):not(.selected) { width: 113px; }
+  .performance-panel.subtest .segmented button:last-child:not(.selected) { width: 117px; }
+}
+
+@container (width < 362px) {
+  .performance-panel.subtest .segmented {
+    display: grid;
+    grid-template-columns: 1fr minmax(max-content, 1fr) 1fr;
+    width: 100%;
+    overflow: visible;
+  }
+  .performance-panel.subtest .segmented button {
+    width: auto;
+    margin-left: 0;
+    height: 46px;
+    padding: 6px 12px;
+    font-size: 12px;
+    line-height: 16px;
+    white-space: normal;
+  }
+  .performance-panel.subtest .segmented button + button:not(.selected) { border-left-width: 0; }
+  .performance-panel.subtest .segmented button:has(+ .selected) { border-right-width: 0; }
+}
+
 .performance-subtabs {
   margin-top: 16px;
   padding-top: 0;

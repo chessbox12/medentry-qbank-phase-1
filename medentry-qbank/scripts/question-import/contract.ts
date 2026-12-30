@@ -36,6 +36,17 @@ export type SourceRecord = Record<string, unknown> & { __sourceKey?: string };
 
 export type ImportedAssetRole = 'question' | 'explanation' | 'source-capture';
 
+// A manually edited approval must respect the same separation as the review
+// screen. A view can rule out a role, but can never grant display permission.
+export function conflictsWithView(view: string | undefined, role: ImportedAssetRole) {
+  if (role === 'source-capture' || !view) return false;
+  const label = view.toLowerCase().replace(/[-_\s]+/g, ' ').trim();
+  if (/\b(?:capture|screenshot)\b/.test(label)) return true;
+  if (label === 'explanation' || label === 'explanation diagram') return role !== 'explanation';
+  if (label === 'question' || label === 'question diagram') return role !== 'question';
+  return false;
+}
+
 export type AssetReview = {
   sourcePath: string;
   contentDigest: string;

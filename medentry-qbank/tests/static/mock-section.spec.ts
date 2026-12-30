@@ -27,6 +27,51 @@ test('VUE result entry restores the exact keyboard trigger after async saves, ca
   }
 });
 
+test('A pending VUE save holds the displayed scores and cancelling cannot write into a later draft', async ({ page }) => {
+  await page.goto('/medentry-qbank-phase-1/ucat/qbank/full-exam-mocks');
+  const row = page.getByRole('article', { name: 'Practice Test A', exact: true });
+  const trigger = row.getByRole('button', { name: 'Enter Results' });
+  const dialog = page.getByRole('dialog');
+  const fields = dialog.getByRole('spinbutton');
+  await trigger.click();
+  for (const [i, value] of ['11', '19', '14', '21'].entries()) await fields.nth(i).fill(value);
+
+  // Delay the first lock grant without changing the real storage implementation.
+  await page.evaluate(() => {
+    const locks = navigator.locks;
+    const request = locks.request.bind(locks);
+    Object.defineProperty(locks, 'request', {
+      configurable: true,
+      value: async (name: string, options: LockOptions, action: LockGrantedCallback<void>) => {
+        if (name !== 'qbank-vue-results-v1-A') return request(name, options, action);
+        Reflect.deleteProperty(locks, 'request');
+        await new Promise<void>(resolve => window.addEventListener('release-test-save', () => resolve(), { once: true }));
+        await request(name, options, action);
+        window.dispatchEvent(new Event('test-save-finished'));
+      },
+    });
+  });
+  await dialog.getByRole('button', { name: 'Save Results' }).click();
+  await expect(dialog.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+  for (const field of await fields.all()) await expect(field).not.toBeEditable();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await expect(fields.first()).toHaveValue('');
+  await fields.first().fill('32');
+  await page.evaluate(() => new Promise<void>(resolve => {
+    window.addEventListener('test-save-finished', () => resolve(), { once: true });
+    window.dispatchEvent(new Event('release-test-save'));
+  }));
+  await expect(fields.first()).toHaveValue('32');
+  expect(await page.evaluate(() => localStorage.getItem('qbank-vue-results-v1-A'))).toBeNull();
+  for (const [i, value] of ['24', '28', '47'].entries()) await fields.nth(i + 1).fill(value);
+  await dialog.getByRole('button', { name: 'Save Results' }).click();
+  await expect(row.getByRole('status')).toContainText('VR 32/44');
+  await page.reload();
+  await expect(row.getByRole('status')).toContainText('SJT 47/69');
+});
+
 test('An old VR tab cannot overwrite the saved DM position in the static mock', async ({ page }) => {
   await verifyStaleMockExit(page, '/medentry-qbank-phase-1');
 });

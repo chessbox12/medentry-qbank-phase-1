@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { QuestionAsset, ReviewQuestion, Section } from '../src/types.js';
-import { parseImportJson } from '../scripts/question-import/contract.js';
+import { conflictsWithView, parseImportJson } from '../scripts/question-import/contract.js';
 import { displayText, vrPassageIssues } from '../scripts/question-import/validate.js';
 import {
   BANK_VERSION as FIXTURE_BANK_VERSION,
@@ -112,6 +112,9 @@ function assets(value: unknown, section: ImportSection, importedRoot: string, tr
   return value.map((entry) => {
     const role = object(entry) ? text(entry.role) : '';
     if (!['source-capture', 'question', 'explanation'].includes(role)) throw new Error('Imported question asset is invalid');
+    if ((entry.view !== undefined && typeof entry.view !== 'string') || conflictsWithView(entry.view, role as QuestionAsset['role'])) {
+      throw new Error('Imported question asset view is invalid for its approved role');
+    }
     const path = text(entry.path).replaceAll('\\', '/');
     const contentDigest = object(entry) ? text(entry.contentDigest) : '';
     const match = path.match(new RegExp(`^assets/${sectionPath}/([a-z0-9-]+-([a-f0-9]{64})\\.(?:png|jpe?g|gif|webp))$`));
@@ -293,7 +296,8 @@ function reviewedMedia(row: { section?: string; assets?: QuestionAsset[] }): Que
     if (!asset || typeof asset.path !== 'string' || !['question', 'explanation', 'source-capture'].includes(asset.role)) return false;
     const match = asset.path.match(privateAssetPath);
     return match !== null && match[1].toUpperCase() === row.section
-      && (asset.view === undefined || typeof asset.view === 'string');
+      && (asset.view === undefined || typeof asset.view === 'string')
+      && !conflictsWithView(asset.view, asset.role);
   })) return [];
   return list;
 }
