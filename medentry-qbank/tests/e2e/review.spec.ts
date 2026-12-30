@@ -62,6 +62,55 @@ for (const [activityType, definitionId, tab, path] of [
   });
 }
 
+test('Subtest Results pairs Review with a guarded local retry on desktop and mobile', async ({ page, request }) => {
+  const base = 'http://127.0.0.1:4173/api/attempts';
+  const created = await request.post(base, { data: { activityType: 'subtest', definitionId: 'phase1-vr-mock' } });
+  expect(created.ok()).toBeTruthy();
+  const { id } = await created.json();
+  const saved = await request.post(`${base}/${id}/submit`);
+  expect(saved.ok()).toBeTruthy();
+  const attempt = await saved.json() as Attempt;
+  const actions = page.getByRole('navigation', { name: 'Next steps' });
+  const review = actions.getByRole('link', { name: 'REVIEW QUESTIONS' });
+  const retry = actions.getByRole('button', { name: 'RETRY', exact: true });
+  await page.goto(`/results/${id}`);
+  await expect(review).toHaveAttribute('href', `/review/${id}/1`);
+  await expect(retry).toBeEnabled();
+  await expect(page.locator('.result-retry')).toHaveCount(0);
+  await expect(actions.getByText('KEEP PRACTICING')).toHaveCount(0);
+  for (const [width, height, x, buttonWidth] of [[1280, 720, 312, 197.5], [390, 844, 40, 310]]) {
+    await page.setViewportSize({ width, height });
+    const box = (await review.boundingBox())!;
+    expect(box).toMatchObject({ x, width: buttonWidth, height: 50 });
+    expect(await retry.boundingBox()).toMatchObject({ x, y: box.y + 66, width: buttonWidth, height: 50 });
+    await expect(retry).toHaveCSS('letter-spacing', '1.2px');
+    await expect(retry).toHaveCSS('border-color', 'rgb(242, 71, 58)');
+    await expect(review).toHaveCSS('background-color', 'rgb(242, 71, 58)');
+  }
+  const possible = attempt.review!.length;
+  const perfect = {
+    ...attempt, responses: Object.fromEntries(attempt.review!.map(q => [q.id, q.correct])),
+    score: { possible, earned: possible, correct: possible, incorrect: 0, unanswered: 0, partial: 0,
+      bySection: { VR: { possible, earned: possible } } },
+  };
+  for (const [record, reason] of [[perfect, /All questions were correct/], [{ ...attempt, bankVersion: 'obsolete' }, /unavailable/],
+    [{ ...attempt, score: null }, /unavailable/]] as const) {
+    await page.route(`**/api/attempts/${id}`, route => route.fulfill({ json: record }));
+    await page.reload();
+    await expect(retry).toBeDisabled();
+    await expect(retry).toHaveAccessibleDescription(reason);
+    await expect(review).toBeVisible();
+    await page.unroute(`**/api/attempts/${id}`);
+  }
+  await page.reload();
+  await expect(retry).toBeEnabled();
+  const response = page.waitForResponse(`**/api/attempts/${id}/retry`);
+  await retry.click();
+  const next = await (await response).json() as Attempt;
+  expect(next).toMatchObject({ activityType: 'practice', mode: 'untimed' });
+  await expect(page).toHaveURL(`/attempt/${next.id}`);
+});
+
 test('Keep Practicing repositions, retains the radio choice and opens local setup without starting an attempt', async ({ page, request }) => {
   const id = await submittedPractice(request);
   let starts = 0;

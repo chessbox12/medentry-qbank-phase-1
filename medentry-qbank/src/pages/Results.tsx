@@ -163,6 +163,7 @@ export function Results() {
   }, [id, loadRevision, navigate]);
   const retry = async () => {
     if (!attempt || retryLock.current) return;
+    if (!hasValidScore(attempt.score, attempt) || attempt.score.correct === attempt.score.possible) return;
     if (!canPracticeAgain(attempt, availabilityError ? null : data)) return;
     const operation = ++retryOperation.current;
     retryLock.current = true;
@@ -198,6 +199,9 @@ export function Results() {
   };
   const score = hasValidScore(attempt.score, attempt) ? attempt.score : null;
   const retryAvailable = canPracticeAgain(attempt, availabilityError ? null : data);
+  const subtest = attempt.activityType === 'subtest';
+  const retryReason = !score || !retryAvailable ? 'Retry is unavailable for this saved attempt.'
+    : score.correct === score.possible ? 'All questions were correct. There are no questions to retry.' : '';
   const legacyTiming = attempt.timingVersion !== 1;
   const times = readDurations(attempt.id);
   const percent = score?.possible
@@ -305,7 +309,7 @@ export function Results() {
                 </strong>
               </span>
             </div>
-            {score && attempt.activityType !== "full" &&
+            {score && attempt.activityType === "practice" &&
               score.incorrect + score.partial + score.unanswered > 0 && (retryAvailable ? (
                 <div className="result-retry">
                   <RotateCcw size={20} aria-hidden="true" />
@@ -432,7 +436,7 @@ export function Results() {
               </div>
             )}
           </section>
-          <nav className="result-actions" aria-label="Next steps">
+          <nav className={subtest ? 'result-actions subtest-actions' : 'result-actions'} aria-label="Next steps">
             {outcomes.length > 0 && <Link
               className="button primary wide"
               data-review-link="resume"
@@ -440,7 +444,13 @@ export function Results() {
             >
               REVIEW QUESTIONS
             </Link>}
-            {attempt.activityType === "practice" ? <PracticeContinuation key={attempt.id} attempt={attempt} /> : <button
+            {subtest ? <>
+              <button className="button outline wide" disabled={retryBusy || !!retryReason} aria-busy={retryBusy}
+                aria-describedby="subtest-retry-description" onClick={retry}>RETRY</button>
+              <p id="subtest-retry-description" className={retryReason ? 'result-unavailable' : 'visually-hidden'}>
+                {retryReason || 'Practise missed questions in a new untimed set.'}
+              </p>
+            </> : attempt.activityType === "practice" ? <PracticeContinuation key={attempt.id} attempt={attempt} /> : <button
               className="button outline wide"
               onClick={() => navigate("/ucat/qbank/practice/subtest")}
             >

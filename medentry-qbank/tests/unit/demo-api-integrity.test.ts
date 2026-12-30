@@ -316,6 +316,26 @@ describe('static demo attempt integrity', () => {
     expect(retry.questionIds.VR).toEqual([questionId]);
   });
 
+  it.each(['VR', 'DM', 'QR', 'SJT'] as const)('offers %s rehearsal retries only for intact current snapshots', async section => {
+    const mock = await demoApi.start({ activityType: 'subtest', definitionId: 'phase1-' + section.toLowerCase() + '-mock' });
+    const saved = await demoApi.submit(mock.id);
+    const [first, ...rest] = saved.review!;
+    for (const review of [rest, [{ ...first, category: 'retired' }, ...rest], [...rest, first]]) {
+      const storage = JSON.stringify([{ ...saved, review }]);
+      localStorage.setItem(storageKey, storage);
+      const state = await demoApi.bootstrap();
+      expect(state.attempts[0].retryUnavailable).toBe(true);
+      expect(canPracticeAgain(state.attempts[0], state)).toBe(false);
+      await expect(demoApi.retry(mock.id)).rejects.toThrow(/saved review/i);
+      expect(localStorage.getItem(storageKey)).toBe(storage);
+    }
+    localStorage.setItem(storageKey, JSON.stringify([saved]));
+    const state = await demoApi.bootstrap();
+    expect(canPracticeAgain(state.attempts[0], state)).toBe(true);
+    expect(state.retryAvailability?.[section]?.count).toBe(0);
+    expect((await demoApi.retry(mock.id)).questionIds[section]).toEqual(saved.questionIds[section]);
+  });
+
   it.each(['VR', 'DM', 'QR', 'SJT'] as const)('rejects incomplete %s retries without altering review history', async section => {
     const a = await demoApi.start({ activityType: 'practice', section, questionCount: 2 });
     const snapshot = await demoApi.submit(a.id);

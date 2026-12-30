@@ -459,7 +459,7 @@ function bootstrap(): Bootstrap {
     categoryCounts: Object.fromEntries(sections.map((section) => [section, categoryCounts(section)])) as Record<Section, Record<string, number>>,
     definitions,
     practiceAvailability: practiceAvailability(sections, questionIds, section => remainingPracticeIds(section, attempts), categoryCounts),
-    attempts: attempts.map(attempt => historySummary(attempt, BANK_VERSION, retry.include(attempt))),
+    attempts: attempts.map(attempt => historySummary(attempt, BANK_VERSION, retry.include(attempt), activePracticeQuestion)),
   };
 }
 

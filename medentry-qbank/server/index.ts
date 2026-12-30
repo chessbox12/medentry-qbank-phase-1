@@ -491,7 +491,7 @@ app.get('/api/bootstrap', (_req, res) => {
   const retry = retryInventory(sections, BANK_VERSION, selectionMetadata);
   const attempts = rows.map((raw) => {
     const attempt = attemptFromRow(expireIfNeeded(raw));
-    return historySummary(attempt, BANK_VERSION, retry.include(attempt));
+    return historySummary(attempt, BANK_VERSION, retry.include(attempt), selectionMetadata);
   }).sort((left, right) => {
     const leftTime = left.status === 'submitted' ? left.submittedAt ?? left.createdAt ?? '' : left.updatedAt ?? '';
     const rightTime = right.status === 'submitted' ? right.submittedAt ?? right.createdAt ?? '' : right.updatedAt ?? '';

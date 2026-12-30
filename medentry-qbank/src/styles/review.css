@@ -181,6 +181,16 @@
   .practice-continuation-menu { left: 0; top: auto; bottom: calc(100% + 4px); }
 }
 
+.subtest-actions > .button.primary { border: 1px solid var(--red); }
+.subtest-actions > .button.outline { color: #202020; background: transparent; }
+.subtest-actions.result-actions > .button + .button.outline { margin-top: 16px; }
+@media (min-width: 640px) {
+  .subtest-actions { padding-right: 23.5px; }
+}
+@media (max-width: 639px) {
+  .subtest-actions { padding-inline: 8px; }
+}
+
 .review-heading h1 {
   font-size: 24px;
   line-height: 32px;

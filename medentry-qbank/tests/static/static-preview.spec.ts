@@ -86,6 +86,19 @@ test('a full store leaves rehearsal results readable and retries at the original
   await expect(page.getByText(/could not save a mock/)).toHaveCount(0);
   const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!)[0], attemptsKey);
   expect(saved).toMatchObject({ status: 'submitted', submittedAt: new Date(deadline).toISOString(), elapsedSeconds: 30 });
+  await page.goto(mocks);
+  await row.getByRole('button', { name: 'REVIEW', exact: true }).click();
+  await choice.getByRole('button', { name: 'REVIEW', exact: true }).click();
+  const actions = page.getByRole('navigation', { name: 'Next steps' });
+  await expect(actions.getByRole('link', { name: 'REVIEW QUESTIONS' })).toBeVisible();
+  await actions.getByRole('button', { name: 'RETRY', exact: true }).click();
+  await expect(page).toHaveURL(/\/attempt\//);
+  const attempts = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), attemptsKey);
+  expect(attempts).toHaveLength(2);
+  expect(attempts).toContainEqual(expect.objectContaining({ id: saved.id, status: 'submitted', score: saved.score }));
+  expect(attempts).toContainEqual(expect.objectContaining({
+    activityType: 'practice', mode: 'untimed', status: 'active', questionIds: saved.questionIds,
+  }));
 });
 
 test('Home links preserve the static directory on navigation, reload and direct entry', async ({ page }) => {
