@@ -198,10 +198,14 @@ describe('trusted autonomous runtime boundary', () => {
     }));
     const before = metadata();
     const runtimeBase = join(tempRoot, 'trusted-runtime');
+    // A dry run probes the CLI version but must never run an actual worker.
+    const bin = mkdtempSync(join(tempRoot, 'dry-run-bin-'));
+    writeFileSync(join(bin, 'codex'), '#!/bin/bash\n[[ "$1" == "--version" ]] || exit 91\nprintf "codex-cli 0.179.0\\n"\n', { mode: 0o755 });
     const dryRun = spawnSync('bash', [resolve(isolatedRoot, 'run.sh')], {
       cwd: isolatedRoot,
       env: {
         ...process.env,
+        PATH: bin + ':' + (process.env.PATH ?? ''),
         CODEX_HOME: mkdtempSync(join(tempRoot, 'synthetic-codex-')),
         ME_ORCHESTRATOR_RUNTIME_ROOT: runtimeBase,
         ME_MAX_WORKERS: '2',

@@ -24,6 +24,12 @@ for (const id of trainerIds) {
     }));
     expect(boxes).toEqual(Array(3).fill([40, 310, 78]));
     const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await button('Level and timing').hover();
+    const guide = page.getByRole('tooltip');
+    await expect(guide).toBeVisible();
+    const hint = await guide.boundingBox();
+    const start = await button('START').boundingBox();
+    expect(hint!.y + hint!.height).toBeLessThan(start!.y);
     await button('START').click();
     await button('Pause').click();
     await expect(button('RESUME')).toBeVisible();

@@ -34,3 +34,8 @@
 @container training (max-width: 560px) {
   #tr-level-guide { left: 0; max-width: 100%; }
 }
+/* In the stacked layout the pointer can land on Level immediately after
+   navigation. Keep the scrollable list above the exercise and Start. */
+@media (max-width: 639px) {
+  #tr-level-guide { max-height: min(218px, 40dvh); }
+}
