@@ -121,12 +121,24 @@ test('API rejects foreign attempt mutations and indices outside the active secti
     },
   });
   expect(valid.ok()).toBeTruthy();
-  expect(await valid.json()).toMatchObject({
+  const persisted = {
     currentIndex: 1,
+    visitedIndexes: [0, 1],
     responses: { [validQuestionId]: 'A' },
     flags: [validQuestionId],
     reviewMeta: { [validQuestionId]: { note: 'in scope' } },
+  };
+  expect(await valid.json()).toMatchObject(persisted);
+  const rejected = await request.patch(`${api}/attempts/${attempt.id}`, {
+    data: {
+      response: { questionId: validQuestionId, value: 'B' },
+      flag: { questionId: validQuestionId, flagged: false },
+      reviewMeta: { questionId: validQuestionId, note: 'replacement' },
+      currentIndex: 2,
+    },
   });
+  expect(rejected.status()).toBe(400);
+  expect(await (await request.get(`${api}/attempts/${attempt.id}`)).json()).toMatchObject(persisted);
 });
 
 test('API rejects impossible answer payloads atomically while preserving valid partial DM progress', async ({ request }) => {

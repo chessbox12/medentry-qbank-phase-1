@@ -655,6 +655,76 @@ test('Practice uses the current question and only valid saved visits when loadin
   }
 });
 
+test('DM Prescore retries a late correction independently of the previous five-row question', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const started = await request.post(root, {
+    data: { activityType: 'practice', section: 'DM', questionCount: 5, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const attempt = await started.json() as Attempt;
+  const url = root + '/' + attempt.id;
+  const [first, , , , last] = attempt.questionIds.DM;
+  // Both synthetic questions use the same five row keys.
+  const keys = attempt.questions.find(q => q.id === last)!.statements!.map(s => s.id);
+  const yes = page.getByRole('radio', { name: 'Yes', exact: true });
+  const no = page.getByRole('radio', { name: 'No', exact: true });
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let corrections = 0;
+  try {
+    await page.route('**/api/attempts/' + attempt.id, async route => {
+      if (route.request().method() === 'PATCH') {
+        const response = route.request().postDataJSON().response;
+        if (response?.questionId === first) await gate;
+        if (response?.questionId === last && response.value[keys[4]] === 'No' && ++corrections === 1) {
+          return route.fulfill({ status: 503, json: { error: 'Temporary correction failure' } });
+        }
+      }
+      return route.continue();
+    });
+    await page.goto('/attempt/' + attempt.id);
+    await no.first().click();
+    await page.keyboard.press('Alt+v');
+    const navigator = page.getByRole('dialog', { name: 'Navigator' });
+    await expect(navigator.locator('tbody tr').first()).toContainText('Incomplete');
+    await navigator.getByRole('button', { name: 'Question 5', exact: true }).click();
+    await expect(page.locator('.exam-status')).toContainText('5 of 5');
+    await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+    for (let i = 0; i < 5; i++) await yes.nth(i).click();
+    await page.keyboard.press('ArrowDown');
+    await expect(no.last()).toBeChecked();
+    await page.keyboard.press('Alt+n');
+    await expect(page.locator('.prescore-main tbody tr').last()).toContainText('Complete');
+    await page.setViewportSize({ width: 390, height: 844 });
+    release();
+    await expect(page.getByRole('alert')).toHaveText('Temporary correction failure');
+    const retry = page.getByRole('button', { name: 'RETRY SAVE' });
+    await expect(retry).toBeInViewport();
+    await retry.press('Enter');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    expect(corrections).toBe(2);
+    const saved = await (await request.get(url)).json() as Attempt;
+    expect(saved.status).toBe('active');
+    expect(saved.currentIndex).toBe(4);
+    expect(saved.responses).toEqual({
+      [first]: { [keys[0]]: 'No' },
+      [last]: Object.fromEntries(keys.map((key, i) => [key, i === 4 ? 'No' : 'Yes'])),
+    });
+    await page.reload();
+    await expect(no.last()).toBeChecked();
+    await expect(page.getByRole('radio', { name: 'Yes', checked: true })).toHaveCount(4);
+    await page.keyboard.press('Alt+v');
+    await expect(navigator.locator('tbody tr').last()).toContainText('Complete');
+    await navigator.getByRole('button', { name: 'Question 1', exact: true }).click();
+    await expect(no.first()).toBeChecked();
+    await expect(page.getByRole('radio', { checked: true })).toHaveCount(1);
+  } finally {
+    release();
+    await page.unroute('**/api/attempts/' + attempt.id);
+    await request.delete(url);
+  }
+});
+
 test('Practice Prescore keeps submission failures visible and permits a safe retry', async ({ page, request }) => {
   const started = await request.post('http://127.0.0.1:4173/api/attempts', {
     data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'untimed' },
@@ -681,6 +751,7 @@ test('Practice Prescore keeps submission failures visible and permits a safe ret
     await endReview.getByRole('button', { name: 'No', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Verbal Reasoning Review Prescore' })).toBeVisible();
     await expect(page.getByRole('alert')).toHaveText('Temporary submission failure');
+    await expect(page.getByRole('button', { name: 'RETRY SAVE' })).toHaveCount(0);
 
     await page.unroute(`**/api/attempts/${attempt.id}/submit`, failSubmit);
     await page.getByRole('button', { name: 'End Review' }).click();

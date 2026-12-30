@@ -241,6 +241,18 @@ describe('static demo attempt integrity', () => {
     expect(saved.responses[validQuestionId]).toBe('A');
     expect(saved.flags).toEqual([validQuestionId]);
     expect(saved.reviewMeta?.[validQuestionId]?.note).toBe('in scope');
+    await expect(demoApi.save(attempt.id, {
+      response: { questionId: validQuestionId, value: 'B' },
+      flag: { questionId: validQuestionId, flagged: false },
+      reviewMeta: { questionId: validQuestionId, note: 'replacement' },
+      currentIndex: 2,
+    })).rejects.toThrow('Question index is outside the active section');
+    expect(await demoApi.attempt(attempt.id)).toMatchObject({
+      currentIndex: 1, visitedIndexes: [0, 1],
+      responses: { [validQuestionId]: 'A' },
+      flags: [validQuestionId],
+      reviewMeta: { [validQuestionId]: { note: 'in scope' } },
+    });
   });
 
   it('replays a lost flag response without reversing the requested state', async () => {

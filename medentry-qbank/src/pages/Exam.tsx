@@ -738,8 +738,16 @@ export function Exam() {
     </div>
   </div>;
 
+  // A correction may still be in flight when Next opens Prescore. Keep
+  // the same recovery action there without making the user submit or quit.
+  const saveFeedback = error && !confirmOpen && !quitOpen && !timeExpiredOpen && !navigatorOpen && !maiOpen && (
+    <div className={prescoreOpen ? 'prescore-error error-text' : 'save-error'}>
+      <span role="alert">{error}</span>
+      {saveError && <button type="button" className="text-button" disabled={retryingSave || submissionBusy || quitBusy} onClick={retrySave}>{retryingSave ? 'SAVING…' : 'RETRY SAVE'}</button>}
+    </div>
+  );
   if (isPractice && prescoreOpen) return <>
-    <PracticePrescore attempt={attempt} ids={ids} section={currentSection} seenQuestionIds={seenQuestionIds} error={!confirmOpen && !quitOpen ? error : ''} onJump={(index) => { move(index); setPrescoreOpen(false); }} onQuit={() => setQuitOpen(true)} onEnd={() => setConfirmOpen(true)} />
+    <PracticePrescore attempt={attempt} ids={ids} section={currentSection} seenQuestionIds={seenQuestionIds} feedback={saveFeedback} onJump={(index) => { move(index); setPrescoreOpen(false); }} onQuit={() => setQuitOpen(true)} onEnd={() => setConfirmOpen(true)} />
     {quitDialog}
     {finishDialog}
     {timeExpiredDialog}
@@ -751,10 +759,7 @@ export function Exam() {
       <button onClick={openCalculator} aria-label="Open calculator" aria-keyshortcuts="Alt+C"><ExamCalculatorIcon className="exam-glyph exam-calculator-icon" />Calculator</button>
       <button className={attempt.flags.includes(question.id) ? 'active' : ''} aria-pressed={attempt.flags.includes(question.id)} onClick={toggleFlag} aria-label="Flag for review" aria-keyshortcuts="Alt+F"><ExamFlagIcon className="exam-glyph exam-flag-icon" />Flag for review</button>
     </div>
-    {error && !confirmOpen && !quitOpen && !timeExpiredOpen && !navigatorOpen && !maiOpen && <div className="save-error">
-      <span role="alert">{error}</span>
-      {saveError && <button type="button" className="text-button" disabled={retryingSave || submissionBusy || quitBusy} onClick={retrySave}>{retryingSave ? 'SAVING…' : 'RETRY SAVE'}</button>}
-    </div>}
+    {saveFeedback}
     <main className="exam-body"><QuestionView attemptId={attempt.id} question={question} response={attempt.responses[question.id]} onChange={saveResponse} /></main>
     <button className="exam-mai" aria-label="Question timing" title="Question timing" aria-haspopup="dialog" onClick={() => { timing.current(); setMaiOpen(true); }}><ExamMaiIcon className="exam-glyph exam-mai-icon" /></button>
     <footer className="exam-footer">
@@ -988,7 +993,7 @@ function Navigator({ attempt, ids, current, seenQuestionIds, referenceContract, 
   }) : <p className="navigator-empty" role="status">No {filter === 'flagged' ? 'flagged' : 'incomplete'} questions.</p>}</div><footer><button className="button outline" onClick={onClose}>CANCEL</button><button className="button primary" onClick={onEnd}>END REVIEW</button></footer></div></div>;
 }
 
-function PracticePrescore({ attempt, ids, section, seenQuestionIds, error, onJump, onQuit, onEnd }: { attempt: Attempt; ids: string[]; section: Section; seenQuestionIds: Set<string>; error: string; onJump: (index: number) => void; onQuit: () => void; onEnd: () => void }) {
+function PracticePrescore({ attempt, ids, section, seenQuestionIds, feedback, onJump, onQuit, onEnd }: { attempt: Attempt; ids: string[]; section: Section; seenQuestionIds: Set<string>; feedback: React.ReactNode; onJump: (index: number) => void; onQuit: () => void; onEnd: () => void }) {
   const [filter, setFilter] = useState<'all' | 'incomplete' | 'flagged'>('all');
   const [sectionOpen, setSectionOpen] = useState(true);
   const incomplete = ids.filter((id) => !isComplete(attempt.questions.find((question) => question.id === id), attempt.responses[id])).length;
@@ -997,7 +1002,7 @@ function PracticePrescore({ attempt, ids, section, seenQuestionIds, error, onJum
   return <div className="prescore-screen">
     <header className="prescore-heading"><h1>{sectionNames[section]} Review Prescore</h1></header>
     <main className="prescore-main">
-      {error && <p className="prescore-error error-text" role="alert">{error}</p>}
+      {feedback}
       <section className="prescore-instructions" aria-labelledby="prescore-instructions-title"><h2 id="prescore-instructions-title">Instructions</h2></section>
       <section className="prescore-section" aria-labelledby="prescore-section-title">
         <button className="prescore-section-toggle" aria-expanded={sectionOpen} aria-controls="prescore-question-list" onClick={() => setSectionOpen((open) => !open)}><span id="prescore-section-title">{sectionNames[section]}</span><span>({incomplete} Unseen/Incomplete)</span></button>

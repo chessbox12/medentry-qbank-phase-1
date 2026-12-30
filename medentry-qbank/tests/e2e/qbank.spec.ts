@@ -436,6 +436,49 @@ test('DM supports two five-statement renderers, correction, partial completion a
   await page.getByRole('button', { name: '5' }).click();
   await expect(page.locator('.review-statement')).toHaveCount(5);
   await expect(page.locator('.review-statement').last()).toContainText('54 bus users is fewer than 72 train users');
+  const statements = page.locator('.review-statement');
+  const badges = statements.locator('b');
+  const hide = page.getByRole('button', { name: 'Hide Answers', exact: true });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(badges).toHaveCount(5);
+  await hide.click();
+  await expect(badges).toHaveCount(0);
+  await expect(statements.locator('h4, p')).toHaveCount(0);
+  await expect(statements.first().locator(':scope > div')).toHaveCSS('height', '85px');
+  await page.getByRole('button', { name: 'Show Answers', exact: true }).click();
+  await expect(badges).toHaveCount(5);
+
+  for (const width of [1280, 1024, 1023, 390, 1280]) {
+    await page.setViewportSize({ width, height: width === 1280 ? 720 : 844 });
+    await settleCapture(page);
+    const rows = await statements.evaluateAll(items => items.map(item => {
+      const text = item.querySelector('strong')!.getBoundingClientRect();
+      const choices = item.querySelector('div')!.getBoundingClientRect();
+      const [yes, no] = [...item.querySelectorAll('i')].map(el => el.getBoundingClientRect());
+      const badge = item.querySelector('b')!.getBoundingClientRect();
+      const feedback = item.querySelector('p')!.getBoundingClientRect();
+      return {
+        gap: choices.left - text.right, top: choices.top - text.top,
+        stackGap: choices.top - text.bottom, indent: text.left - item.getBoundingClientRect().left,
+        labelOffset: badge.left - choices.left, height: choices.height,
+        sameColumn: yes.left === no.left && no.top > yes.bottom,
+        below: feedback.top >= Math.max(choices.bottom, text.bottom),
+        overflow: item.scrollWidth - item.clientWidth,
+      };
+    }));
+    for (const row of rows) {
+      expect(row).toMatchObject({ indent: 16, sameColumn: true, below: true, height: 125, labelOffset: width < 640 ? 24 : 36 });
+      expect(row.overflow).toBeLessThanOrEqual(1);
+      if (width >= 1024) expect(row).toMatchObject({ gap: 16, top: 0 });
+      else expect(row.stackGap).toBe(16);
+    }
+    await expectNoHorizontalOverflow(page);
+  }
+  await page.getByRole('button', { name: '1', exact: true }).click();
+  await page.reload();
+  await expect(statements.locator('.chosen')).toHaveCount(2);
+  await expect(statements.first().locator('.chosen')).toContainText('No');
+  await expect(statements.nth(1).locator('.chosen')).toContainText('Yes');
 });
 
 test('QR renders tables, percentage text, scrolling, calculator and untimed mode', async ({ page, request }) => {

@@ -554,13 +554,46 @@ a.nav-static.active { color: var(--red); }
 .mai-card > div { display: flex; align-items: center; gap: 12px; }
 .mai-avatar { width: 38px; height: 38px; flex: 0 0 38px; border-radius: 50%; background: #f6dfdc; color: #222; border: 4px solid #faefed; display: grid; place-items: center; font-weight: 800; }
 .mai-card button { background: var(--red); color: #fff; border: 0; height: 38px; padding: 0 20px; font-weight: 700; border-radius: 5px; }
-.review-statements { display: flex; flex-direction: column; }
-.review-statement { border-bottom: 1px solid #ddd; padding: 20px 0; }
-.review-statement > div { display: flex; gap: 25px; margin: 14px 0; }
-.review-statement > div span { display: flex; gap: 8px; align-items: center; }
-.review-statement i { width: 19px; height: 19px; border: 1px solid #aaa; border-radius: 50%; }
+.review-statements { display: flex; flex-direction: column; border-top: 1px solid #e5e7eb; }
+.review-statement {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  border-bottom: 1px solid #e5e7eb;
+  padding: 24px 0;
+  font-size: 16px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+.review-statement > strong { margin-inline: 16px; font-weight: 400; }
+.review-statement > div { margin: 16px 16px 0; }
+.review-statement > div span {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  column-gap: 12px;
+  row-gap: 4px;
+  align-items: center;
+  padding-bottom: 12px;
+}
+.review-statement > div span + span { padding-top: 12px; border-top: 1px solid #e5e7eb; }
+.review-statement > div:has(b) span { padding-bottom: 20px; }
+.review-statement > div span:has(b) { padding-bottom: 16px; }
+.review-statement i { justify-self: center; width: 20px; height: 20px; border: 2px solid #a0a0a0; border-radius: 50%; }
 .review-statement span.chosen i { border: 6px solid var(--red); }
-.review-statement b { margin-left: 6px; }
+.review-statement b { grid-column: 2; justify-self: start; max-width: 100%; }
+.review-statement > p, .review-statement > h4 { grid-column: 1 / -1; margin: 0 24px; }
+.review-statement > h4 { margin-top: 16px; font-size: 14px; line-height: 20px; font-weight: 600; }
+.review-statement > h4 + p { margin-top: 8px; }
+@media (min-width: 1024px) {
+  /* Keep the badge readable even when the user narrows the response pane. */
+  .review-statement { grid-template-columns: 0 minmax(0, 3fr) minmax(min(135px, 50%), 2fr) 0; column-gap: 16px; }
+  .review-statement > strong { grid-column: 2; margin: 0; }
+  .review-statement > div { grid-column: 3; margin: 0; }
+}
+@media (max-width: 639px) {
+  .review-statement > div span { column-gap: 4px; }
+  .review-statement b { margin-left: -4px; }
+}
 .review-metadata { border-top: 1px solid #eee; margin-top: 26px; padding-top: 12px; }
 .review-metadata > div { display: flex; gap: 70px; }
 .review-metadata span { display: flex; flex-direction: column; }
