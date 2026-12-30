@@ -61,7 +61,7 @@ function assessSome(claim: Clause, labels: string[], needs: Requirement[]) {
   return { answer: two && remainder ? 'Yes' : 'No', detail };
 }
 
-export function syllogism(seed: number, level: number, version?: 2) {
+export function syllogism(seed: number, level: number, version?: 2 | 3) {
   const { int, shuffle } = random(seed);
   const count = level < 4 ? 3 : level < 8 ? 4 : 5;
   const labels = shuffle(nouns).slice(0, count);
@@ -72,6 +72,13 @@ export function syllogism(seed: number, level: number, version?: 2) {
     const flip = int(2);
     const kind = i === 1 || level < 3 ? (int(2) ? 'all' : 'none') : kinds[int(kinds.length)];
     rules.push({ kind, a: i - flip, b: i - 1 + flip });
+  }
+  if (version === 3 && level >= 3 && int(3) === 0) {
+    // Guarantee a genuinely partial overlap in both directions. The middle
+    // group provides at least two shared members. The disjoint subgroup
+    // provides the exception required for the reverse conclusion.
+    rules.splice(0, 2, { kind: 'all', a: 0, b: 1 },
+      { kind: 'some', a: 2, b: 1 }, { kind: 'none', a: 0, b: 2 });
   }
   const universal = (rule: Clause) => rule.kind === 'all' || rule.kind === 'none';
   const allowed = regions.filter(r => rules.filter(universal).every(rule => testRegion(rule, r)));
@@ -125,7 +132,8 @@ export function syllogism(seed: number, level: number, version?: 2) {
     }
   }
   const pool = shuffle(choices);
-  const positive = pool.find(q => q.answer === 'Yes')!;
+  const positive = (version === 3 && pool.find(q => q.claim.kind === 'some' && q.answer === 'Yes'))
+    || pool.find(q => q.answer === 'Yes')!;
   const negative = pool.find(q => q.answer === 'No')!;
   const rest = pool.filter(q => q !== positive && q !== negative);
   const questions = shuffle([positive, negative, ...rest.slice(0, level >= 7 ? 3 : 1)]);

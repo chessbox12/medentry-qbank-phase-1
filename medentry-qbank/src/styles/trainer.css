@@ -194,7 +194,7 @@
   .tr-info button.tr-tips { font-size: 12px; letter-spacing: 1.2px; gap: 16px; }
 }
 
-.tr-modal.tr-performance, .tr-modal.tr-leaderboard, .tr-modal.tr-inference-tips {
+.tr-modal.tr-performance, .tr-modal.tr-leaderboard, .tr-modal.tr-guide {
   width: min(762px, calc(100vw - 32px));
   max-width: none;
   max-height: 100dvh;
@@ -203,8 +203,22 @@
   overscroll-behavior: contain;
 }
 .tr-modal.tr-leaderboard { padding: 56px; border-radius: 6px; }
-.tr-inference-tips > p { margin: 24px 0 80px; }
-.tr-inference-tips > .tr-outline { width: 94px; justify-content: center; }
+.tr-guide::backdrop { background: rgb(55 65 81 / 80%); }
+.tr-guide > .tr-outline { width: 94px; justify-content: center; }
+.tr-tip-content {
+  display: grid; gap: 24px; margin: 24px 0 80px;
+  color: #202020; font-size: 16px; line-height: 24px; overflow-wrap: anywhere;
+}
+.tr-tip-content :is(p, dl, dt, dd, ul, ol) { margin: 0; }
+.tr-tip-content a { color: #2196f3; }
+.tr-tip-content a:hover { text-decoration: underline; }
+.tr-tip-content :is(ul, ol) { padding-left: 24px; }
+.tr-tip-content li + li { margin-top: 8px; }
+.tr-tip-content dl > div {
+  display: grid; grid-template-columns: min(120px, 30%) minmax(0, 1fr); gap: 16px;
+  align-items: center; border: 1px solid; padding: 12px 8px; line-height: 20px;
+}
+.tr-tip-content dl > div + div { border-top: none; }
 .tr-leaderboard > .tr-outline { width: 94px; height: 50px; margin-top: 40px; justify-content: center; }
 .tr-board-scores > p:first-child { margin: 0; font-size: 16px; line-height: 24px; color: #494949; }
 .tr-points-info { position: relative; display: flex; justify-content: flex-end; }
@@ -228,15 +242,16 @@
 .tr-personal-score output { color: #527b28; }
 .tr-board-scores > .tr-muted { margin: 24px 0 0; border-top: 2px solid #eee; padding-top: 16px; color: #666; }
 @media (max-width: 639px) {
-  .tr-modal.tr-leaderboard, .tr-modal.tr-inference-tips { padding: 64px 24px; }
+  .tr-modal.tr-leaderboard, .tr-modal.tr-guide { padding: 64px 24px; }
+  .tr-tip-content dl > div { gap: 8px; }
 }
-:is(.tr-performance,.tr-leaderboard,.tr-inference-tips) header { margin-bottom: 8px; }
-:is(.tr-performance,.tr-leaderboard,.tr-inference-tips) h2 { font-size: 24px; line-height: 24px; font-weight: 600; }
-:is(.tr-performance,.tr-leaderboard,.tr-inference-tips) header button {
+:is(.tr-performance,.tr-leaderboard,.tr-guide) header { margin-bottom: 8px; }
+:is(.tr-performance,.tr-leaderboard,.tr-guide) h2 { font-size: 24px; line-height: 24px; font-weight: 600; }
+:is(.tr-performance,.tr-leaderboard,.tr-guide) header button {
   position: absolute; top: 8px; right: 8px;
   width: 40px; height: 40px; display: grid; place-items: center;
 }
-:is(.tr-performance,.tr-leaderboard,.tr-inference-tips) header button svg { width: 16px; height: 16px; }
+:is(.tr-performance,.tr-leaderboard,.tr-guide) header button svg { width: 16px; height: 16px; }
 .tr-performance-name { color: #494949; margin-bottom: 24px; }
 .tr-performance .tr-stats { grid-template-columns: repeat(4, minmax(0,1fr)); gap: 16px; }
 .tr-performance .tr-stats > * {

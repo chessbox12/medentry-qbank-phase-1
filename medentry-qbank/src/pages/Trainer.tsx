@@ -5,6 +5,7 @@ import { CalculatorPanel } from '../components/CalculatorPanel';
 import { Shell } from '../components/Shell';
 import { catalogue, clockStopped, scoreRound, startRound, targetMs, timerValue } from '../trainers/catalogue';
 import { DecisionExercise } from '../trainers/DecisionExercise';
+import { TrainerTips } from '../trainers/TrainerTips';
 import { QuantitativeExercise } from '../trainers/QuantitativeExercise';
 import { VerbalExercise } from '../trainers/VerbalExercise';
 import { readingPace } from '../trainers/verbal';
@@ -26,7 +27,7 @@ function Timer({ round }: { round: Round }) {
   </div>;
 }
 
-function Modal({ children, title, close, id }: { children: ReactNode; title: string; close: () => void; id: TrainerId }) {
+function Modal({ children, title, close }: { children: ReactNode; title: string; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current!;
@@ -37,8 +38,7 @@ function Modal({ children, title, close, id }: { children: ReactNode; title: str
   }, []);
   const performance = title === 'Progress';
   const leaderboard = title === 'Rank';
-  const inferenceTips = id === 'inference' && title === 'Tips and Tricks';
-  const variant = leaderboard ? ' tr-leaderboard' : performance ? ' tr-performance' : inferenceTips ? ' tr-inference-tips' : '';
+  const variant = leaderboard ? ' tr-leaderboard' : performance ? ' tr-performance' : title === 'Tips and Tricks' ? ' tr-guide' : '';
   return <dialog className={'tr-modal' + variant} ref={ref} aria-labelledby="trainer-title" onCancel={e => { e.preventDefault(); close(); }}>
     <header><h2 id="trainer-title">{performance ? 'Performance Graph' : leaderboard ? 'Leaderboard - ANZ' : title}</h2><button aria-label="Close dialog" onClick={close}><X size={20} /></button></header>
     {children}
@@ -101,7 +101,7 @@ function Session({ id }: { id: TrainerId }) {
   const review = phase === 'results';
   const { draft, history } = store;
   const unsaved = needsSave(store);
-  const [name, , instructions, tip] = catalogue[id];
+  const [name, , instructions] = catalogue[id];
   const title = name + ' Trainer';
   const round = review && result ? result : draft ? { ...draft, elapsedMs: elapsed } : startRound(id, store, 1234, 0);
   const Exercise = id === 'syllogisms' || id === 'venn-diagram' ? DecisionExercise :
@@ -326,8 +326,8 @@ function Session({ id }: { id: TrainerId }) {
       </div>
       {review && <button className="tr-skip tr-return" onClick={() => { setResult(undefined); setPhase('setup'); page.current?.scrollIntoView(); }}>Back to trainer</button>}
       {calculator && <CalculatorPanel onClose={() => setCalculator(false)} />}
-      {panel && <Modal title={panel} id={id} close={close}>
-        {panel === 'Tips and Tricks' && <p>{tip}</p>}
+      {panel && <Modal title={panel} close={close}>
+        {panel === 'Tips and Tricks' && <TrainerTips id={id} legacy={id === 'syllogisms' && !round.syllogismVersion} />}
         {panel === 'Progress could not be saved' && <>
           <p>Your latest work is still in this tab. Check browser storage and try again. Leaving now will lose any unsaved changes.</p>
           <div className="tr-actions">

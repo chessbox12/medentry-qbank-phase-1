@@ -5,7 +5,7 @@ import { scoreDecision, syllogism, venn } from '../../src/trainers/decision.js';
 import { scoreRound, startRound } from '../../src/trainers/catalogue.js';
 import { emptyStore, finishRound, parseStore } from '../../src/trainers/progress.js';
 
-// Independent model checker for the displayed version-two sentences. Count
+// Independent model checker for the displayed sentences. Count
 // named individuals directly. Two copies of each permitted type suffice:
 // no rule can distinguish a count of two from a larger count.
 function statement(text: string) {
@@ -111,7 +111,9 @@ describe('Decision Making trainers', () => {
     const variation = new Set<string>();
     for (let level = 1; level <= 10; level++) for (let seed = 0; seed < 100; seed++) {
       const round = startRound('syllogisms', { ...emptyStore(), level }, seed, 1000);
-      expect(round.syllogismVersion).toBe(2);
+      expect(round.syllogismVersion).toBe(3);
+      const previous = syllogism(seed, level, 2);
+      checkStatements(previous.labels, previous.premises, previous.questions);
       const { labels, questions, premises } = syllogism(seed, level, round.syllogismVersion);
       checkStatements(labels, premises, questions);
       expect(new Set(questions.map(q => q.answer))).toEqual(new Set(['Yes', 'No']));
@@ -122,7 +124,7 @@ describe('Decision Making trainers', () => {
   });
 
   it('keeps old syllogism drafts and history on the same rules and rejects foreign versions', () => {
-    for (const version of [undefined, 2] as const) {
+    for (const version of [undefined, 2, 3] as const) {
       const store = { ...emptyStore(), level: 8 };
       const draft = { ...startRound('syllogisms', store, 121, 100), syllogismVersion: version };
       const { questions } = syllogism(draft.seed, draft.level, version);
@@ -134,7 +136,7 @@ describe('Decision Making trainers', () => {
       const saved = parseStore(JSON.stringify(completed), 'syllogisms').history[0];
       expect(saved.syllogismVersion).toBe(version);
       expect(scoreRound(saved).correct).toBe(questions.length);
-      expect(parseStore(JSON.stringify({ ...store, draft: { ...draft, syllogismVersion: 3 } }), 'syllogisms').draft).toBeUndefined();
+      expect(parseStore(JSON.stringify({ ...store, draft: { ...draft, syllogismVersion: 4 } }), 'syllogisms').draft).toBeUndefined();
     }
   });
 

@@ -11,7 +11,8 @@ export interface ScoringProps {
   // Unversioned Inference drafts and results used one passage for all three questions.
   inferenceVersion?: 2;
   // Unversioned Syllogisms treated 'some' as a single existential witness.
-  syllogismVersion?: 2;
+  // Version 2 is also used by existing QBank sets. Version 3 adds partial overlaps.
+  syllogismVersion?: 2 | 3;
   level: number;
   seed: number;
   data: Answers;

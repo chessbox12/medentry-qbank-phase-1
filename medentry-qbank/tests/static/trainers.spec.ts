@@ -24,6 +24,20 @@ for (const id of trainerIds) {
     }));
     expect(boxes).toEqual(Array(3).fill([40, 310, 78]));
     const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await button('Tips and Tricks').click();
+    const tips = page.getByRole('dialog', { name: 'Tips and Tricks' });
+    await expect(tips).toHaveCSS('width', '358px');
+    await expect(tips.getByRole('link')).toHaveCount(id === 'graph-table' ? 4 : 1);
+    expect(await tips.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
+    if (id === 'syllogisms') {
+      await expect(tips.locator('dt')).toHaveCount(13);
+      await expect(tips).toContainText('More than one but fewer than all');
+    }
+    if (id === 'graph-table') {
+      await expect(tips.getByRole('link', { name: 'arithmetic trainer' })).toHaveAttribute('href', root + '/arithmetic-trainer');
+    }
+    await button('Close').click();
+    await expect(tips).toHaveCount(0);
     await button('Level and timing').hover();
     const guide = page.getByRole('tooltip');
     await expect(guide).toBeVisible();
