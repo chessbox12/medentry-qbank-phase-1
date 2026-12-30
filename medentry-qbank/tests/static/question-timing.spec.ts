@@ -65,6 +65,13 @@ for (const mode of ['TIMED', 'UNTIMED']) {
     await expect(page.locator('.review-questionbar strong')).toHaveText('Question 2');
     await page.keyboard.press('Alt+p');
     await expect(page.locator('.review-questionbar strong')).toHaveText('Question 1');
+    await page.setViewportSize({ width: 1100, height: 520 });
+    const answer = page.locator('.review-answer');
+    await answer.locator('h2').click();
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => answer.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await page.keyboard.press('PageUp');
+    await expect.poll(() => answer.evaluate(el => el.scrollTop)).toBe(0);
   });
 }
 

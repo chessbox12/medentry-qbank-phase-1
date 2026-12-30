@@ -1,6 +1,7 @@
 import type { Attempt, Bootstrap, Section } from './types';
 import { demoApi, type SaveInput } from './demoApi';
 import { MockSectionConflict } from '../server/mock-section';
+import { clearDurations } from './questionTiming';
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
@@ -40,4 +41,11 @@ const serverApi = {
   remove: (id: string) => request<void>(`/api/attempts/${id}`, { method: 'DELETE' }),
 };
 
-export const api = import.meta.env.VITE_STATIC_DEMO === 'true' ? demoApi : serverApi;
+const backend = import.meta.env.VITE_STATIC_DEMO === 'true' ? demoApi : serverApi;
+export const api = {
+  ...backend,
+  async remove(id: string) {
+    await backend.remove(id);
+    clearDurations(id);
+  },
+};

@@ -3,7 +3,8 @@ import { X } from 'lucide-react';
 import { displayDuration, readDurations, timingIsTemporary, visitTimer } from '../questionTiming';
 import '../styles/question-timing.css';
 
-export function useQuestionTiming(attempt: string | undefined, question: string | undefined, deadline: number | null, active: boolean) {
+export function useQuestionTiming(attempt: string | undefined, question: string | undefined, deadline: number | null,
+  active: boolean, clock: { current: (() => number) | null }) {
   const checkpoint = useRef<() => void>(() => {});
   useLayoutEffect(() => {
     if (!active || !attempt || !question) return;
@@ -11,7 +12,7 @@ export function useQuestionTiming(attempt: string | undefined, question: string 
     const stop = () => { save?.(); save = undefined; };
     const resume = () => {
       if (document.hidden) stop();
-      else save ??= visitTimer(attempt, question, deadline);
+      else save ??= visitTimer(attempt, question, deadline, undefined, clock.current?.() ?? Date.now());
     };
     resume();
     checkpoint.current = () => save?.();
@@ -26,7 +27,7 @@ export function useQuestionTiming(attempt: string | undefined, question: string 
       window.removeEventListener('pageshow', resume);
       document.removeEventListener('visibilitychange', resume);
     };
-  }, [attempt, question, deadline, active]);
+  }, [attempt, question, deadline, active, clock]);
   return checkpoint;
 }
 

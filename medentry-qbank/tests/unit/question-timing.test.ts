@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { displayDuration, overPace, readDurations, timingIsTemporary, visitTimer } from '../../src/questionTiming.js';
+import { clearDurations, displayDuration, overPace, readDurations, timingIsTemporary, visitTimer } from '../../src/questionTiming.js';
 
 beforeEach(() => {
   const store = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (k: string) => store.get(k) ?? null,
+    removeItem: (k: string) => store.delete(k),
     setItem: (k: string, v: string) => store.set(k, v),
   });
 });
@@ -28,6 +29,10 @@ it('accumulates visits without double credit at checkpoints or after a deadline'
   next();
   expect(readDurations('timed')).toEqual({ a: 5300, b: 600 });
   expect(readDurations('different')).toEqual({});
+  clearDurations('different');
+  expect(readDurations('timed').a).toBe(5300);
+  clearDurations('timed');
+  expect(readDurations('timed')).toEqual({});
 });
 
 it('keeps a failed checkpoint in memory until the next successful save', () => {

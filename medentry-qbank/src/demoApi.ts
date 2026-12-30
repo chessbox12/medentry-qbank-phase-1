@@ -40,7 +40,8 @@ function remainingPracticeIds(section: Section, attempts: Attempt[]) {
   const available = questionIds(section).filter(id => !reserved.has(id));
   const completed = attempts.filter(a => a.activityType === 'practice' && a.status === 'submitted'
     && a.bankVersion === BANK_VERSION && a.section === section);
-  return leastSeenFirst(available, completed.map(a => a.questionIds[section]), id => questionById(id)?.groupId);
+  const eligible = section === 'VR' ? wholePassages(available) : available;
+  return leastSeenFirst(eligible, completed.map(a => a.questionIds[section]), id => questionById(id)?.groupId);
 }
 
 function wholePassages(available: string[]) {
@@ -341,13 +342,9 @@ function createAttempt(input: StartInput) {
     if (section === 'DM') validateDmCategories(input.categories, Object.keys(categoryCounts(section)));
     const sectionQuestions = input.retryQuestionIds === undefined ? remainingPracticeIds(section, attempts)
       : activePracticeIds(questionIds(section), input.retryQuestionIds);
-    const filtered = input.categories?.length
+    const available = input.categories?.length
       ? sectionQuestions.filter((id) => input.categories?.includes(questionById(id)?.category ?? ''))
       : sectionQuestions;
-    // Practice setup offers four-question passage units. A retry, or an
-    // individual question request, can still target part of a saved unit.
-    const available = section === 'VR' && !input.retryQuestionIds && input.questionCount && input.questionCount % 4 === 0
-      ? wholePassages(filtered) : filtered;
     if (!available.length) throw new Error('No eligible practice questions are available');
     if (input.questionCount !== undefined && (!Number.isInteger(input.questionCount) || input.questionCount < 1)) throw new Error('Choose a valid question count');
     if (input.questionCount !== undefined && input.questionCount > available.length) {

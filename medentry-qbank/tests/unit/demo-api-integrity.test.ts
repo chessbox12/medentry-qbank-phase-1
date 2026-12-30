@@ -389,8 +389,11 @@ describe('static demo attempt integrity', () => {
     await demoApi.save(attempt.id, { currentIndex: 1, reserveQuestions: true });
     const updated = await demoApi.bootstrap();
     expect(updated.fixtureCounts).toEqual(initial.fixtureCounts);
-    expect(updated.practiceAvailability?.[section]?.count).toBe(initial.fixtureCounts[section] - 2);
+    const available = initial.fixtureCounts[section] - (section === 'VR' ? 4 : 2);
+    expect(updated.practiceAvailability?.[section]?.count).toBe(available);
     const next = await demoApi.start(input);
+    expect(next.questionIds[section]).toHaveLength(available);
+    if (section === 'VR') expect(next.questions.some(q => q.groupId === attempt.questions[0].groupId)).toBe(false);
     expect(next.questionIds[section].some(id => attempt.questionIds[section].includes(id))).toBe(false);
     await demoApi.save(next.id, { currentIndex: 0, reserveQuestions: true });
     expect((await demoApi.bootstrap()).practiceAvailability?.[section]?.count).toBe(0);
@@ -421,7 +424,7 @@ describe('static demo attempt integrity', () => {
     await demoApi.save(reserved.id, { reserveQuestions: true, currentIndex: 0 });
     const data = await demoApi.bootstrap();
     expect(data.retryAvailability?.[section]).toEqual({ count: 1, categoryCounts: { [question.category]: 1 } });
-    expect(data.practiceAvailability?.[section]?.count).toBe(data.fixtureCounts[section] - 1);
+    expect(data.practiceAvailability?.[section]?.count).toBe(data.fixtureCounts[section] - (section === 'VR' ? 4 : 1));
     expect((await demoApi.start({ ...input, retryQuestionIds: [id] })).questionIds[section]).toEqual([id]);
     const stale: Attempt[] = JSON.parse(localStorage.getItem(storageKey)!);
     localStorage.setItem(storageKey, JSON.stringify(stale.map(a => ({ ...a, bankVersion: 'retired' }))));

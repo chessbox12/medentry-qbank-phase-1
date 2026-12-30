@@ -61,10 +61,12 @@ function remainingPracticeIds(section: Section) {
   const ids = questionIds(section);
   const reserved = new Set(rows.flatMap(row => parse(row.question_ids, emptyQuestionMap())[section]));
   const available = ids.filter(id => !reserved.has(id));
-  if (!isImportedSection(section)) return available;
+  // Reserving a single retry also excludes its three siblings from new
+  // passage sets. Retrying the missed item itself still uses the full index.
+  const eligible = section === 'VR' ? completePassageGroups(ids, available, selectionMetadata).flat() : available;
+  if (!isImportedSection(section)) return eligible;
   const completed = db.prepare("SELECT question_ids FROM attempts WHERE activity_type='practice' AND status='submitted' AND section=? AND bank_version=?")
     .all(section, BANK_VERSION) as Array<{ question_ids: string }>;
-  const eligible = section === 'VR' ? completePassageGroups(ids, available, selectionMetadata).flat() : available;
   return leastSeenFirst(eligible, completed.map(row => parse(row.question_ids, emptyQuestionMap())?.[section]),
     id => selectionMetadata(id)?.groupId);
 }

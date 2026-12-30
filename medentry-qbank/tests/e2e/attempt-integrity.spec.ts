@@ -426,6 +426,21 @@ test('API holds the exact unfinished Practice IDs on explicit Quit only and rele
   expect((await (await start()).json()).questionIds.VR).toEqual(first.questionIds.VR);
 });
 
+test('A partial VR reservation leaves one complete passage and clearing it restores both', async ({ request }) => {
+  const data = { activityType: 'practice', mode: 'untimed', section: 'VR' };
+  const first = await (await request.post(`${api}/attempts`, { data: { ...data, questionCount: 1 } })).json();
+  const address = `${api}/attempts/${first.id}`;
+  expect((await request.patch(address, { data: { reserveQuestions: true, currentIndex: 0 } })).ok()).toBeTruthy();
+  const state = await (await request.get(`${api}/bootstrap`)).json();
+  expect(state.practiceAvailability.VR.count).toBe(4);
+  const next = await (await request.post(`${api}/attempts`, { data })).json();
+  expect(next.questions).toHaveLength(4);
+  expect(new Set(next.questions.map((q: { stimulus: string }) => q.stimulus)).size).toBe(1);
+  expect(next.questions[0].stimulus).not.toBe(first.questions[0].stimulus);
+  expect((await request.delete(address)).ok()).toBeTruthy();
+  expect((await (await request.post(`${api}/attempts`, { data })).json()).questions).toHaveLength(8);
+});
+
 test('Practice retry counts deduplicate missed questions from the current bank without exposing review data', async ({ request }) => {
   const data = { activityType: 'practice', mode: 'untimed', section: 'DM', questionCount: 1 };
   for (let i = 0; i < 2; i++) {

@@ -327,6 +327,20 @@ export function Review() {
   const shortcut = useEffectEvent((event: KeyboardEvent) => {
     if (!question || attempt?.id !== id || filteredPosition < 0 || filterOpen || drawerOpen
       || notesOpen || reportOpen || maiOpen) return;
+    if (!event.defaultPrevented && !event.isComposing && !calculatorOpen
+      && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+      && ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(event.key)) {
+      const target = event.target instanceof Element ? event.target : document.activeElement;
+      if (target?.closest('input,select,textarea,[contenteditable],[role="separator"],[role="listbox"],.review-pagination')
+        || document.querySelector('dialog[open],[aria-modal="true"]:not(dialog),.mobile-qbank-menu,.help-links')) return;
+      const panes = Array.from(screenRef.current?.querySelectorAll<HTMLElement>('.review-stimulus,.review-answer,.review-content') ?? [])
+        .filter(p => p.scrollHeight > p.clientHeight && /auto|scroll/.test(getComputedStyle(p).overflowY));
+      const pane = panes.find(p => target && p.contains(target)) ?? panes[0];
+      if (!pane) return;
+      event.preventDefault();
+      pane.scrollTop += (event.key.endsWith('Up') ? -1 : 1) * (event.key.startsWith('Page') ? Math.max(1, pane.clientHeight - 24) : 40);
+      return;
+    }
     const code = reviewShortcut(event);
     if (!code) return;
     event.preventDefault();
@@ -587,7 +601,7 @@ export function Review() {
         <div className="review-divider-track" onPointerDown={drag}>
           <button className="review-divider" role="separator" aria-orientation="vertical" aria-valuemin={32} aria-valuemax={68} aria-valuenow={leftWidth} onKeyDown={resizeWithKeyboard} aria-label="Resize review columns"><span aria-hidden="true">Ⅱ</span></button>
         </div>
-        <section className="review-answer">
+        <section className="review-answer" tabIndex={-1}>
           <h2>{question.prompt}</h2>
           <AnswerReview question={question} response={response} outcome={outcome} hideAnswers={hideAnswers} />
           {!hideAnswers && <ReviewExplanation attemptId={attempt.id} question={question} outcome={outcome} onAskMai={() => setMaiOpen(true)} />}

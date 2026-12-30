@@ -242,7 +242,7 @@ export function Exam() {
   const attemptDeadline = attempt?.deadline;
   const timing = useQuestionTiming(attemptId, question?.id, attemptDeadline ?? null,
     attemptId === id && attemptStatus === 'active' && !prescoreOpen && !navigatorOpen && !maiOpen
-      && !quitOpen && !confirmOpen && !timeExpiredOpen && !submissionBusy && !quitBusy && !timeDecisionBusy);
+      && !quitOpen && !confirmOpen && !timeExpiredOpen && !submissionBusy && !quitBusy && !timeDecisionBusy, practiceNowRef);
 
   // Answers and flags are absolute. Practice moves also record distinct visits.
   // A flush reads failures *inside* the queue, after any newer corrections.

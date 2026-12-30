@@ -19,6 +19,11 @@ export function readDurations(attempt: string): Durations {
 
 export function timingIsTemporary(id: string) { return temporary.has(id); }
 
+export function clearDurations(id: string) {
+  temporary.delete(id);
+  try { localStorage.removeItem(storageKey(id)); } catch { /* storage may be disabled */ }
+}
+
 // One clock per visible visit. The deadline is an epoch time, while elapsed
 // duration is monotonic. A revisit adds its own interval exactly once.
 export function visitTimer(attempt: string, question: string, deadline: number | null, now = () => performance.now(), wall = Date.now()) {
