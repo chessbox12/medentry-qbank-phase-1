@@ -823,8 +823,8 @@ test('Live Teaching Classes preserves the observed catalogue without booking or 
   const liveTeachingNavigation = page.getByRole('button', { name: 'Live Teaching' });
   await expect(liveTeachingNavigation).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('link', { name: 'Classes', exact: true })).toHaveClass(/active/);
-  await expect(page.getByRole('button', { name: 'Simulated Exam unavailable until inspected' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'UCAT Tutoring unavailable until inspected' })).toBeDisabled();
+  await expect(page.getByRole('link', { name: 'Simulated Exam' })).toHaveAttribute('href', '/teaching/simulated-exam');
+  await expect(page.getByRole('link', { name: 'UCAT Tutoring' })).toHaveAttribute('href', '/tutoring');
   await liveTeachingNavigation.click();
   await expect(liveTeachingNavigation).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByRole('link', { name: 'Classes', exact: true })).toHaveCount(0);
@@ -883,18 +883,21 @@ test('Live Teaching catalogues reflow without refresh at required widths', async
   }
 });
 
-test('Interviews preserves only the observed destination catalogue and honest access boundary', async ({ page }) => {
+test('Interviews opens curriculum, events and the tutoring access panel without booking anything', async ({ page }) => {
   await page.goto('/interviews');
   await expect(page.getByRole('heading', { name: 'Interviews', exact: true })).toBeVisible();
-  await expect(page.locator('.interviews-page')).toHaveAttribute('data-reference-status', 'shell-observed');
-  await expect(page.getByRole('status')).toContainText('Interview content is unavailable locally');
-  await expect(page.locator('.interview-destination-card h3')).toHaveText(['Home', 'Curriculum', 'Interview Practice Bank', 'Live Teaching', 'Interview Tutoring']);
-  await expect(page.locator('.interview-destination-card')).toHaveCount(5);
-  const homeDestination = page.getByRole('article', { name: 'Home', exact: true });
-  await expect(homeDestination).toBeVisible();
-  await expect(homeDestination).toHaveAccessibleDescription(/Interview content is unavailable locally/);
-  await expectCatalogueNavigation(page, '.interview-destination-grid', 5);
-  await expect(page.locator('.interviews-page a, .interviews-page button, .interviews-page [role="button"]')).toHaveCount(0);
+  const home = page.locator('.interview-destination-grid');
+  await expect(home.locator('h3')).toHaveText(['Interview Curriculum', 'Interview Practice Bank', 'Live Teaching', 'Interview Tutoring']);
+  await expect(home.getByRole('link')).toHaveCount(4);
+  await home.getByRole('link', { name: /Interview Curriculum/ }).click();
+  await expect(page.locator('.teach-modules a')).toHaveCount(11);
+  await expect(page.locator('.teach-modules a').nth(1)).toHaveAttribute('href', 'https://masterucat.medentry.edu.au/ucat/interviews/module/81');
+  await page.goBack();
+  await home.getByRole('link', { name: /Live Teaching/ }).click();
+  await expect(page.locator('.teach-events a')).toHaveCount(6);
+  await page.locator('.teach-events').getByRole('link', { name: 'Interview Tutoring' }).click();
+  await expect(page.getByRole('heading', { name: 'Unlock One-on-One Tutoring' })).toBeVisible();
+  await expect(page.locator('.teach-page a[href*="add-to-cart"]')).toHaveCount(0);
 });
 
 test('Interviews destination catalogue reflows without refresh at required widths', async ({ page }) => {

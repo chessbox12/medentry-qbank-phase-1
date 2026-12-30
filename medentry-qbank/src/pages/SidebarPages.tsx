@@ -38,7 +38,7 @@ import { trainerIds } from '../trainers/model';
 import { displayLevel } from '../trainers/levels';
 import { loadProgress } from '../trainers/progress';
 
-export type SidebarPageId = 'home' | 'calendar' | 'chatbot' | 'live-classes' | 'live-class-recordings' | 'live-workshop' | 'live-workshop-resources' | 'learn' | 'analytics' | 'analytics-errors' | 'skill-trainers' | 'interviews' | 'community';
+export type SidebarPageId = 'home' | 'calendar' | 'chatbot' | 'live-classes' | 'live-class-recordings' | 'live-workshop' | 'live-workshop-resources' | 'learn' | 'analytics' | 'analytics-errors' | 'skill-trainers' | 'community';
 
 type SidebarDestination = {
   id: SidebarPageId;
@@ -126,13 +126,6 @@ export const sidebarDestinations: Record<SidebarPageId, SidebarDestination> = {
     icon: SlidersHorizontal,
     boundary: 'Skill Trainer progress is saved in this browser.',
   },
-  interviews: {
-    id: 'interviews',
-    title: 'Interviews',
-    route: '/interviews',
-    icon: MessageCircle,
-    boundary: 'Interview trials, curriculum, practice sessions and personal progress are unavailable locally.',
-  },
   community: {
     id: 'community',
     title: 'Community',
@@ -154,7 +147,6 @@ export function SidebarPage({ page }: { page: SidebarPageId }) {
   if (page === 'live-workshop-resources') return <LiveTeachingPage kind="workshop" tab="resources" />;
   if (page === 'learn') return <LearnPage />;
   if (page === 'skill-trainers') return <SkillTrainersPage />;
-  if (page === 'interviews') return <InterviewsPage />;
   if (page === 'community') return <CommunityPage />;
 
   return <Shell>
@@ -386,35 +378,6 @@ function CommunityPage() {
           </article>
         </aside>
       </div>
-    </section>
-  </Shell>;
-}
-
-const interviewDestinations = [
-  { title: 'Home', route: '/interviews' },
-  { title: 'Curriculum', route: '/interviews/interview-curriculum' },
-  { title: 'Interview Practice Bank', route: '/interviews/interview-practice-bank' },
-  { title: 'Live Teaching', route: '/interviews/live-events' },
-  { title: 'Interview Tutoring', route: '/interviews/interview-tutoring' },
-] as const;
-
-function InterviewsPage() {
-  return <Shell>
-    <section className="page-card sidebar-destination-page interviews-page" data-reference-status="shell-observed">
-      <header className="interviews-heading"><div><span>FREE TRIAL</span><h1>Interviews</h1></div></header>
-      <div id="interviews-access-boundary" className="interviews-boundary" role="status">
-        <Info size={25} aria-hidden="true" />
-        <div><h2>Interview content is unavailable locally</h2><p>The authorised Home destination did not expose a usable content body. No trial, session, video or personal progress is reproduced in this isolated evaluation.</p></div>
-      </div>
-      <section aria-labelledby="interview-destinations-title">
-        <h2 id="interview-destinations-title">Interview destinations</h2>
-        <div className="interview-destination-grid">
-          {interviewDestinations.map((destination, index) => <article aria-labelledby={`interview-destination-${index}-title`} aria-describedby="interviews-access-boundary" key={destination.route} className="interview-destination-card" data-route={destination.route}>
-            <span className="sidebar-catalogue-icon" aria-hidden="true"><MessageCircle size={22} /></span>
-            <div><h3 id={`interview-destination-${index}-title`}>{destination.title}</h3><p>Connected destination unavailable locally</p></div>
-          </article>)}
-        </div>
-      </section>
     </section>
   </Shell>;
 }

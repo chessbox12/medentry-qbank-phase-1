@@ -220,11 +220,11 @@ export function Shell({ children, review = false }: { children: React.ReactNode;
       <div className="side-label">UCAT ANZ</div>
       {main.map(item => item[1] !== 'Live Teaching' ? <StaticItem key={item[1]} item={item} /> :
         <SectionMenu key={item[1]} name="teaching" label="Live Teaching" icon={<ShellLiveTeachingIcon size={16} />}
-          compact={compact} selected={location.pathname.startsWith('/teaching/')}>
+          compact={compact} selected={location.pathname.startsWith('/teaching/') || location.pathname === '/tutoring'}>
           <NavLink to="/teaching/workshop/bookings">Dr. Ray&apos;s Workshop</NavLink>
           <NavLink to="/teaching/classes/bookings">Classes</NavLink>
-          <button type="button" disabled aria-label="Simulated Exam unavailable until inspected">Simulated Exam</button>
-          <button type="button" disabled aria-label="UCAT Tutoring unavailable until inspected">UCAT Tutoring</button>
+          <NavLink to="/teaching/simulated-exam">Simulated Exam</NavLink>
+          <NavLink to="/tutoring">UCAT Tutoring</NavLink>
         </SectionMenu>)}
       <SectionMenu name="qbank" label="QBank" icon={<ShellQBankIcon size={16} />} compact={compact} selected={qbankSelected}>
         <NavLink to="/ucat/qbank/practice/subtest">Practice</NavLink>
@@ -239,12 +239,12 @@ export function Shell({ children, review = false }: { children: React.ReactNode;
           <NavLink to="/ucat/analytics/error-log">Errors</NavLink>
         </SectionMenu>;
         if (item[1] === 'Interviews') return <SectionMenu key={item[1]} name="interviews" label="Interviews"
-          icon={<ShellInterviewsIcon size={16} />} compact={compact} selected={location.pathname === '/interviews'}>
-          <NavLink to="/interviews">Home</NavLink>
-          <button type="button" disabled>Curriculum</button>
-          <button type="button" disabled>Interview Practice Bank</button>
-          <button type="button" disabled>Live Teaching</button>
-          <button type="button" disabled>Interview Tutoring</button>
+          icon={<ShellInterviewsIcon size={16} />} compact={compact} selected={location.pathname === '/interviews' || location.pathname.startsWith('/interviews/')}>
+          <NavLink end to="/interviews">Home</NavLink>
+          <NavLink to="/interviews/interview-curriculum">Curriculum</NavLink>
+          <a href="https://masterucat.medentry.edu.au/interviews/interview-practice-bank" target="_blank" rel="noopener noreferrer">Interview Practice Bank <ExternalLink size={12} aria-hidden /></a>
+          <NavLink to="/interviews/live-events">Live Teaching</NavLink>
+          <NavLink to="/interviews/interview-tutoring">Interview Tutoring</NavLink>
         </SectionMenu>;
         if (item[1] === 'University Admissions') return <SectionMenu key={item[1]} name="admissions"
           label="University Admissions" icon={<ShellUniversityIcon size={16} />} compact={compact}

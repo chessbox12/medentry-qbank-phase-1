@@ -1,0 +1,92 @@
+.page-card.teach-page {
+  color: #202020; min-height: 0; padding: 24px;
+  container: teaching / inline-size;
+}
+.teach-page :is(h1,h2,h3,p) { margin: 0; }
+.teach-page h1 { padding-bottom: 24px; font-size: 24px; font-weight: 600; line-height: 32px; }
+.teach-page h2 { font-size: 20px; font-weight: 600; line-height: 28px; }
+.teach-page h3 { font-size: 16px; font-weight: 600; line-height: 24px; }
+.teach-page a { text-decoration: none; color: inherit; }
+.teach-page .button { text-transform: uppercase; padding: 0 16px; min-height: 34px; }
+.teach-page .button.primary { color: white; }
+.teach-page a:not(.button,.teach-card):hover { text-decoration: underline; }
+.interview-destination-grid,.teach-events,.teach-modules {
+  display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 24px;
+}
+.teach-card { border: 1px solid #e5e5e5; padding: 24px; border-radius: 6px; min-width: 0; }
+.teach-card:hover { border-color: #ccc; background: #fafafa; }
+.teach-badge {
+  display: grid; place-items: center; flex: none; background: #fdf0ef; color: var(--red);
+  width: 64px; height: 64px; border-radius: 50%;
+}
+.teach-badge.is-locked { background: #e1e1e1; color: #202020; }
+.teach-row,.teach-events .teach-card,.teach-exam,.teach-directory {
+  display: flex; align-items: center; gap: 16px;
+}
+.teach-row > div { flex: 1; }
+.teach-row h3 { margin-top: 4px; }
+.teach-row > svg { color: #999; flex: none; }
+.interview-destination-grid { padding-bottom: 6px; }
+.interview-destination-grid .teach-card { min-height: 210px; }
+.interview-destination-grid p { margin: 16px 0 20px; }
+.interview-destination-grid small {
+  display: inline-block; padding: 0 8px; color: #ba372e; background: #fbe0dc;
+  border-radius: 4px; font-size: 12px; font-weight: 600;
+}
+.teach-page:has(.teach-events) { padding-top: 36px; }
+.teach-events,.teach-modules { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.teach-events { margin-right: 24px; }
+.teach-events .teach-card { min-height: 130px; }
+.teach-crumb { color: #949494; margin-bottom: 16px; }
+.teach-crumb a { color: #202020; }
+.teach-access,.teach-bookings p { font-size: 16px; line-height: 24px; }
+.teach-page .teach-access { margin: -8px 0 12px; }
+.teach-access svg { vertical-align: middle; margin-right: 4px; }
+.teach-access a,.teach-bookings a,.teach-directory a { color: #157ac1; }
+.teach-modules .teach-card { min-height: 154px; display: flex; flex-direction: column; gap: 16px; }
+.teach-modules .teach-row { align-items: start; }
+.teach-modules .teach-row div span { display: block; color: #777; margin-top: 4px; }
+.teach-resource { display: flex; gap: 20px; align-items: center; margin-top: auto; color: #777; height: 20px; }
+.teach-resource::before { content: ""; flex: 1; height: 2px; background: #e1e1e1; }
+.teach-directory { justify-content: space-between; flex-wrap: wrap; }
+.teach-directory h2 { font-size: 24px; line-height: 32px; }
+.teach-directory a { display: inline-flex; align-items: center; gap: 6px; }
+.teach-tutors { background: #f9f9f9; margin: -24px; padding: 24px 24px 120px; }
+.teach-crumb ~ .teach-tutors { margin-top: 0; }
+.teach-unlock {
+  margin: 8px auto 0; padding: 32px; text-align: center; background: #fff;
+  width: min(448px, 100%); border: 1px solid #e5e5e5; border-radius: 10px;
+}
+.teach-unlock .teach-badge { margin: 0 auto 16px; width: 56px; height: 56px; background: #f2f2f2; }
+.teach-unlock p { margin: 8px 0 24px; line-height: 20px; color: #737373; }
+.teach-unlock > div { display: grid; grid-template-columns: repeat(2,1fr); gap: 12px; }
+.teach-unlock .button { min-height: 42px; }
+.teach-bookings { width: 50%; margin: 72px auto 64px; text-align: center; }
+.teach-bookings .teach-badge { background: #f2f2f2; color: #909090; margin: 0 auto 16px; }
+.teach-bookings h2 { margin-bottom: 8px; }
+.teach-exam { padding: 24px; border: 1px solid #dedede; border-radius: 6px; align-items: flex-start; margin-bottom: 24px; }
+.teach-exam .teach-badge { width: 48px; height: 48px; color: #202020; }
+.teach-exam > div { flex: 1; }
+.teach-exam p { margin: 8px 0; }
+.teach-exam > div > div { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; justify-content: flex-end; color: var(--red-dark); font-weight: 600; }
+@container teaching (max-width: 820px) {
+  .teach-events,.teach-modules { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 768px) {
+  .interview-destination-grid { grid-template-columns: 1fr; }
+}
+@container teaching (max-width: 610px) {
+  .interview-destination-grid,.teach-events,.teach-modules { grid-template-columns: 1fr; }
+  .teach-bookings { width: max(50%, 155px); margin-top: 24px; margin-bottom: 56px; }
+  .teach-exam { padding: 16px; }
+  .teach-exam .teach-badge { display: none; }
+  .teach-directory { justify-content: center; text-align: center; }
+  .teach-unlock { padding: 24px 16px; margin-top: 24px; }
+  .teach-unlock .button { padding: 0 6px; }
+}
+@container teaching (max-width: 284px) {
+  .teach-row,.teach-events .teach-card { flex-wrap: wrap; }
+  .teach-card { padding: 16px; overflow-wrap: anywhere; }
+  .teach-events { margin: 0; }
+  .teach-unlock > div { grid-template-columns: 1fr; }
+}

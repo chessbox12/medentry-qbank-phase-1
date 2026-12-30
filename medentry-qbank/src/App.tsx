@@ -11,6 +11,7 @@ import { introductionPath, writtenPath } from './admissions';
 const PracticeGuide = lazy(() => import('./pages/PracticeGuide').then(page => ({ default: page.PracticeGuide })));
 const PreparationModule = lazy(() => import('./pages/PracticeGuide').then(page => ({ default: page.PreparationModule })));
 const Trainer = lazy(() => import('./pages/Trainer'));
+const Teaching = lazy(() => import('./pages/Teaching'));
 const Library = lazy(() => import('./pages/Library'));
 const Analytics = lazy(() => import('./pages/Analytics'));
 const AnalyticsErrors = lazy(() => import('./pages/AnalyticsErrors'));
@@ -77,7 +78,9 @@ export default function App() {
         <Route path="/ucat/analytics/error-log" element={<DeferredPage key="errors" name="Errors"><AnalyticsErrors /></DeferredPage>} />
         <Route path="/ucat/skill-trainers" element={<SidebarPage page="skill-trainers" />} />
         <Route path="/ucat/skill-trainers/:trainer" element={<DeferredPage key="trainer" name="trainer"><Trainer /></DeferredPage>} />
-        <Route path="/interviews" element={<SidebarPage page="interviews" />} />
+        {['/interviews', '/interviews/interview-curriculum', '/interviews/live-events',
+          '/interviews/interview-tutoring', '/teaching/simulated-exam', '/tutoring'].map(path =>
+          <Route key={path} path={path} element={<DeferredPage key={path} name="resources"><Teaching /></DeferredPage>} />)}
         <Route path="/community" element={<SidebarPage page="community" />} />
         <Route path="*" element={<Navigate to="/ucat/qbank/practice/subtest" replace />} />
       </Routes>
