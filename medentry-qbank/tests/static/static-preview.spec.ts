@@ -3,6 +3,36 @@ import { expect, test, type Page } from '@playwright/test';
 const basePath = '/medentry-qbank-phase-1';
 const attemptsKey = 'medentry-qbank-phase1-attempts';
 
+for (const persistent of [false, true]) {
+  test('a stale History chunk refreshes the deep link only once ' + (persistent ? 'even on repeated failure' : 'and recovers'), async ({ page }) => {
+    let failures = 0;
+    let checks = 0;
+    const history = basePath + '/ucat/qbank/history?from=practice#saved';
+    // Simulate a deploy between opening the app and downloading History.
+    await page.route('**' + basePath + '/', async route => {
+      const response = await route.fetch();
+      const html = await response.text();
+      checks++;
+      await route.fulfill({ response, body: html.replace(/\/assets\/index-[\w-]+\.js/, '/assets/index-newbuild.js') });
+    });
+    await page.route('**/assets/History-*.js', route => {
+      if (failures && !persistent) return route.continue();
+      failures++;
+      return route.abort('failed');
+    });
+    await page.goto(history);
+    if (persistent) {
+      await expect.poll(() => failures).toBe(2);
+      await expect(page.getByRole('button', { name: 'Reload', exact: true })).toBeVisible();
+    } else {
+      await expect(page.getByRole('heading', { name: 'History', exact: true })).toBeVisible();
+    }
+    expect(checks).toBe(1);
+    expect(failures).toBe(persistent ? 2 : 1);
+    expect(page.url().endsWith(history)).toBe(true);
+  });
+}
+
 test('an interrupted History download leaves a working reload action', async ({ page }) => {
   const asset = '**/assets/History-*.js';
   await page.route(asset, route => route.abort('failed'));

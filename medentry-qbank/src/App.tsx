@@ -22,7 +22,16 @@ const History = lazy(() => import('./pages/History').then(page => ({ default: pa
 // download must never run down an exam clock or leave a blank route.
 class DeferredPage extends Component<{ children: ReactNode; name: string }> {
   state = { failed: false };
+  private recovery?: AbortController;
   static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error: unknown) {
+    if (!import.meta.env.PROD || import.meta.env.VITE_STATIC_DEMO !== 'true' ||
+        import.meta.env.VITE_OFFLINE_PREVIEW === 'true' || !(error instanceof Error) ||
+        !/dynamically imported module|importing a module script failed|unable to preload css/i.test(error.message)) return;
+    this.recovery = new AbortController();
+    void recoverStalePage(this.recovery.signal);
+  }
+  componentWillUnmount() { this.recovery?.abort(); }
   render() {
     const { name, children } = this.props;
     if (this.state.failed) return <main className="page-card" role="alert">
@@ -31,6 +40,29 @@ class DeferredPage extends Component<{ children: ReactNode; name: string }> {
       <button className="button primary" onClick={() => window.location.reload()}>Reload</button>
     </main>;
     return <Suspense fallback={<p role="status">Opening {name}…</p>}>{children}</Suspense>;
+  }
+}
+
+// Publishing replaces Vite's hashed route files. Only refresh a failed route
+// when the host actually offers a different entry, once per outdated build.
+async function recoverStalePage(signal: AbortSignal) {
+  const route = window.location.href;
+  const base = import.meta.env.BASE_URL;
+  const entry = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute('src');
+  if (!entry?.startsWith(base + 'assets/index-')) return;
+  const key = base + 'recovered-entry';
+  try {
+    if (sessionStorage.getItem(key) === entry) return;
+    const response = await fetch(base, { cache: 'no-store', signal });
+    if (!response.ok) return;
+    const html = await response.text();
+    const next = html.match(/<script\b[^>]*\bsrc="([^"]+\/assets\/index-[\w-]+\.js)"/i)?.[1];
+    if (!next?.startsWith(base + 'assets/index-') || entry === next ||
+        signal.aborted || location.href !== route) return;
+    sessionStorage.setItem(key, entry);
+    window.location.reload();
+  } catch {
+    // Offline, storage disabled or already left this page. Keep manual Reload.
   }
 }
 
