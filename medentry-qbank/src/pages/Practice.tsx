@@ -12,6 +12,28 @@ import type { ResponseValue, ReviewQuestion, Section } from '../types';
 type Step = 'subtest' | 'category' | 'time';
 const practiceRoot = '/ucat/qbank/practice';
 const qrMinimumCategories = 4;
+
+// The category is also a persisted selection and an API key. Translate only
+// the visible copy, including the summary shown when a selection is restored.
+const categoryAliases = {
+  DM: new Map([
+    ['Interpreting Information', 'Conclusions Yes/No - Interpreting Information'],
+    ['Syllogisms', 'Conclusions Yes/No - Syllogisms'],
+    ['Logical Puzzles', 'Logic Games'],
+  ]),
+  QR: new Map([
+    ['Rates', 'Good Use of the Calculator'],
+    ['Tables', 'Stimulus - Table'],
+  ]),
+};
+const categoryOrder = {
+  DM: ['Conclusions Yes/No - Interpreting Information', 'Conclusions Yes/No - Syllogisms',
+    'Logic Games', 'Probability', 'Recognising Assumptions', 'Venn Diagrams'],
+  QR: ['Effective Noteboard Use', 'Eyeballing Data', 'Fractions', 'Good Use of the Calculator',
+    'Logical Reasoning Principles', 'Mean/Median/Mode', 'Mental Maths', 'Percentage Increase/Decrease',
+    'Percentages', 'Ratios', 'Rounding/estimating', 'Speed/Time/Distance', 'Stimulus - Graph (Bar or Line)',
+    'Stimulus - Graph (Pie)', 'Stimulus - Table', 'Stimulus - Text only', 'Unit Conversions'],
+};
 const timedChoices: Record<Section, { questions: number; durationSeconds: number }[]> = {
   VR: Array.from({ length: 11 }, (_, index) => {
     const questions = (index + 1) * 4;
@@ -113,8 +135,20 @@ export function Practice() {
   const bankCategories = data?.categories[activeSection] ?? [];
   // Use bank totals here. A temporary reservation affects Time, not the category list.
   const activeCategories = multiSelect
-    ? [...new Set(bankCategories)].filter((category) => (data?.categoryCounts[activeSection][category] ?? 0) > 0)
+    ? [...new Set(bankCategories)].filter((category) => category.trim() && (data?.categoryCounts[activeSection][category] ?? 0) > 0)
     : bankCategories;
+  const categoryLabel = (key: string) => {
+    const label = multiSelect && categoryAliases[activeSection].get(key);
+    // A mixed bank can carry two distinct keys. Keep both selectable.
+    return label && !activeCategories.includes(label) ? label : key;
+  };
+  const categoryPosition = (key: string) => {
+    const index = multiSelect ? categoryOrder[activeSection].indexOf(categoryLabel(key)) : -1;
+    return index === -1 ? Number.MAX_SAFE_INTEGER : index;
+  };
+  // Only the list is reordered. All and explicit selections keep their
+  // original bank and click order respectively.
+  const visibleCategories = [...activeCategories].sort((a, b) => categoryPosition(a) - categoryPosition(b));
   const minimumCategories = isQR ? qrMinimumCategories : 1;
   const maximumCategories = isDM ? dmMaximumCategories : isQR ? Infinity : 1;
   const showOptions = multiSelect && activeCategories.length >= minimumCategories;
@@ -126,7 +160,7 @@ export function Practice() {
     ? selectedCategories.length === activeCategories.length && activeCategories.every((category) => selectedCategories.includes(category))
     : specificCategories.length === selectedCategories.length && validOptionCount);
   const categorySummary = categoryScope === 'all' && categoriesAreValid ? 'All Question Types'
-    : isDM && specificCategories.length > 1 ? 'Multiple Categories' : specificCategories.join(', ');
+    : isDM && specificCategories.length > 1 ? 'Multiple Categories' : specificCategories.map(categoryLabel).join(', ');
   const showCategorySummary = step === 'time' || (step === 'category' && isDM && !!categorySummary);
   // Ordinary starts exclude quit attempts. Retries use only the distinct
   // missed questions in compatible history, even for a partial unit.
@@ -448,9 +482,9 @@ export function Practice() {
                 <span>All {sectionNames[activeSection]} Question Types</span>
               </button>
               {showOptions && <>
-                {activeCategories.map((category) => <label key={category} className="category-card category-option">
+                {visibleCategories.map((category) => <label key={category} className="category-card category-option">
                   <input type="checkbox" checked={specificCategories.includes(category)} onChange={() => toggleCategory(category)} />
-                  <span>{category}</span><AlertTriangle size={16} aria-hidden="true" />
+                  <span>{categoryLabel(category)}</span><AlertTriangle size={16} aria-hidden="true" />
                 </label>)}
                 <button type="button" className="button category-continue" disabled={!validOptionCount} onClick={() => chooseCategories(specificCategories, 'specific')}>
                   CONTINUE <ArrowRight size={12} aria-hidden="true" />

@@ -1,0 +1,64 @@
+import { test, expect, type Page } from '@playwright/test';
+
+async function startSet(page: Page, section: string, topics: string[]) {
+  await page.goto('/medentry-qbank-phase-1/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: new RegExp('^' + section) }).click();
+  await expect(page.locator('.category-option')).toHaveCount(section === 'Decision Making' ? 6 : 17);
+  const next = page.getByRole('button', { name: 'CONTINUE', exact: true });
+  for (const topic of topics) {
+    await expect(next).toBeDisabled();
+    await page.getByRole('checkbox', { name: topic, exact: true }).check();
+  }
+  await next.click();
+  await page.getByRole('tab', { name: 'UNTIMED' }).click();
+  await page.getByRole('spinbutton').fill('1');
+  await page.getByRole('button', { name: 'START PRACTICE' }).click();
+  await expect(page.locator('.exam-status')).toContainText('1 of ' + topics.length);
+}
+
+async function submit(page: Page) {
+  await page.keyboard.press('Alt+n');
+  await page.getByRole('button', { name: 'End Review' }).click();
+  await page.getByRole('dialog', { name: 'End Review' }).getByRole('button', { name: 'Yes', exact: true }).click();
+  await page.locator('.timing-chart a').first().click();
+}
+
+test('Recognising Assumptions opens a full question and keeps its answer in Review', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await startSet(page, 'Decision Making', ['Recognising Assumptions']);
+  await expect(page.locator('.answer-pane h2')).toHaveText('Which assumption must the argument make?');
+  const statement = await page.locator('.question-stem').innerText();
+  await page.locator('.option-row').nth(1).click();
+  await submit(page);
+  await expect(page.locator('.review-stimulus')).toContainText(statement);
+  await expect(page.locator('.review-option.chosen .correct-answer-badge')).toBeVisible();
+});
+
+test('Mixed QR draws both charts with matching data through submission and reload', async ({ page }) => {
+  await startSet(page, 'Quantitative Reasoning', ['Stimulus - Graph (Bar or Line)', 'Stimulus - Graph (Pie)', 'Fractions', 'Mental Maths']);
+  const chart = page.locator('.practice-chart');
+  const table = page.locator('.question-table');
+  const data: string[] = [];
+  for (const [i, name] of ['bar graph', 'pie chart'].entries()) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(chart).toHaveAccessibleName(new RegExp(name));
+    await expect(table.locator('tbody tr')).toHaveCount(4);
+    await expect(chart.locator(i === 0 ? 'rect' : 'path')).toHaveCount(4);
+    data.push(await table.innerText());
+    await expect.poll(() => chart.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(390);
+    await page.locator('.option-row').first().click();
+    await page.keyboard.press('Alt+n');
+  }
+  await expect(page.locator('.answer-pane h2')).toContainText('packs');
+  await page.keyboard.press('Alt+n');
+  await expect(page.locator('.answer-pane h2')).toContainText('ticket');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await submit(page);
+  await expect(chart).toHaveAccessibleName(/bar graph/);
+  await expect(table).toHaveText(data[0], { useInnerText: true });
+  await page.keyboard.press('Alt+n');
+  await expect(chart).toHaveAccessibleName(/pie chart/);
+  await page.reload();
+  await expect(chart).toHaveAccessibleName(/pie chart/);
+  await expect(table).toHaveText(data[1], { useInnerText: true });
+});

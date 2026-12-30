@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useOutletContext, useParams } from 'rea
 import { historyDestination } from '../historyReturn';
 import { api } from '../api';
 import { CalculatorPanel } from '../components/CalculatorPanel';
+import { PracticeChart } from '../components/PracticeChart';
 import { ReviewHeader } from '../components/Shell';
 import {
   ShellAnalyticsIcon, ShellCalendarIcon, ShellChatIcon, ShellCommunityIcon,
@@ -125,7 +126,7 @@ export function Review() {
   const [notReviewedSnapshot, setNotReviewedSnapshot] = useState<number[] | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [maiOpen, setMaiOpen] = useState(false);
-  const [leftWidth, setLeftWidth] = useState(60);
+  const [manualWidth, setManualWidth] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [loadRevision, setLoadRevision] = useState(0);
   const [locallyReviewedIds, setLocallyReviewedIds] = useState<Set<string>>(() => new Set());
@@ -171,7 +172,7 @@ export function Review() {
     setExpanded(false);
     setFullscreenBusy(false);
     previousQuestionId.current = undefined;
-    setLeftWidth(60);
+    setManualWidth(null);
     setLocallyReviewedIds(new Set());
     failedReviewMarks.current = new Set();
     startedReviewMarks.current = new Set();
@@ -241,15 +242,20 @@ export function Review() {
   const flagged = submittedFlags(attempt?.flags);
   const index = review.length ? Math.min(review.length - 1, requestedIndex) : 0;
   const question = review[index];
+  const statementReview = attempt?.activityType === 'practice' && question?.section === 'DM'
+    && question.renderer === 'yesno' && question.statements?.length === 5;
+  // Apply question-specific defaults only until the learner adjusts the divider.
+  const leftWidth = manualWidth ?? (statementReview ? 40 : 60);
   useLayoutEffect(() => {
     const content = screenRef.current?.querySelector<HTMLElement>('.review-content');
     const passage = content?.querySelector<HTMLElement>('.review-stimulus');
-    if (!content || !passage) return;
+    const answer = content?.querySelector<HTMLElement>('.review-answer');
+    if (!content || !passage || !answer) return;
     // Overlay scrollbars consume no layout width. Keep the same 12px
-    // reading gutter as a native scrollbar on overflowing passage panes.
+    // reading gutter as a native scrollbar on overflowing reading panes.
     const reserve = () => {
       const stacked = window.matchMedia(mobileReview).matches;
-      for (const pane of [content, passage]) {
+      for (const pane of statementReview ? [content, passage, answer] : [content, passage]) {
         const scrolls = (pane === content) === stacked && pane.scrollHeight > pane.clientHeight;
         pane.toggleAttribute('data-overlay-gutter', scrolls && pane.offsetWidth === pane.clientWidth);
       }
@@ -258,8 +264,9 @@ export function Review() {
     const observer = new ResizeObserver(reserve);
     observer.observe(passage);
     observer.observe(content);
+    if (statementReview) observer.observe(answer);
     return () => observer.disconnect();
-  }, [question?.id]);
+  }, [question?.id, statementReview, hideAnswers]);
   const responses = validResponseMap(attempt?.responses) ? attempt.responses : null;
   // Share one interpretation across answer feedback, navigation and filters.
   // A bad answer must not turn its neighbours into unanswered questions.
@@ -531,7 +538,7 @@ export function Review() {
       // Move by the pointer's delta so a grab anywhere on the handle or
       // track keeps its original offset from the passage edge.
       const ratio = leftWidth + (pointer.clientX - startX) * 100 / width;
-      setLeftWidth(Math.max(32, Math.min(68, ratio)));
+      setManualWidth(Math.max(32, Math.min(68, ratio)));
     };
     const release = () => {
       listeners.abort();
@@ -553,7 +560,7 @@ export function Review() {
     const next = event.key === 'Home' ? 32 : event.key === 'End' ? 68 : event.key === 'ArrowLeft' ? leftWidth - 2 : event.key === 'ArrowRight' ? leftWidth + 2 : null;
     if (next === null) return;
     event.preventDefault();
-    setLeftWidth(Math.max(32, Math.min(68, next)));
+    setManualWidth(Math.max(32, Math.min(68, next)));
   };
   if (!attempt) return <div className="center-message">{error ? <><p className="error-text" role="alert">{error}</p><button className="button primary" onClick={() => setLoadRevision((value) => value + 1)}>TRY AGAIN</button></> : 'Loading answer review…'}</div>;
   if (!question) return <div className="center-message"><div>
@@ -623,13 +630,19 @@ export function Review() {
           <button aria-label={expanded ? 'Exit fullscreen' : 'Enter fullscreen'} aria-pressed={expanded} aria-busy={fullscreenBusy} onClick={() => { void toggleFullscreen(); }}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
         </div>
       </div>
-      <div className="review-content" key={question.id}>
-        <section className="review-stimulus" style={{ width: `${leftWidth}%` }}>{question.stimulus ? question.stimulus.split('\n').map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>) : !question.table ? <div className="review-prompt-only"><Flag size={24} /><p>{question.category}</p></div> : null}{question.table && <ReviewTable question={question} />}<ReviewAssets attemptId={attempt.id} question={question} role="question" /></section>
+      <div className={statementReview ? 'review-content review-dm-statements' : 'review-content'} key={question.id}>
+        <section className="review-stimulus" style={{ width: `${leftWidth}%` }}>
+          {question.stimulus ? question.stimulus.split('\n').map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>) : !question.table && !statementReview ? <div className="review-prompt-only"><Flag size={24} /><p>{question.category}</p></div> : null}
+          <PracticeChart question={question} />
+          {question.table && <ReviewTable question={question} />}
+          <ReviewAssets attemptId={attempt.id} question={question} role="question" />
+          {statementReview && <h2>{question.prompt}</h2>}
+        </section>
         <div className="review-divider-track" onPointerDown={drag}>
           <button className="review-divider" role="separator" aria-orientation="vertical" aria-valuemin={32} aria-valuemax={68} aria-valuenow={leftWidth} onKeyDown={resizeWithKeyboard} aria-label="Resize review columns"><span aria-hidden="true">Ⅱ</span></button>
         </div>
         <section className="review-answer" tabIndex={-1}>
-          <h2>{question.prompt}</h2>
+          {!statementReview && <h2>{question.prompt}</h2>}
           <AnswerReview question={question} response={response} outcome={outcome} hideAnswers={hideAnswers} />
           {!hideAnswers && <ReviewExplanation attemptId={attempt.id} question={question} outcome={outcome} onAskMai={() => setMaiOpen(true)} />}
           <div className="review-metadata">

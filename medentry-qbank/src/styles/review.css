@@ -705,18 +705,38 @@
   margin: 0 0 16px;
 }
 
+/* Completed five-statement Practice puts the prompt with the stimulus.
+   Each statement already supplies its own horizontal inset. */
+.review-dm-statements .review-stimulus > h2 {
+  margin: 0 0 16px;
+  font: inherit;
+}
+
+.review-dm-statements .review-answer {
+  margin-top: 0;
+  padding-inline: 0;
+  padding-top: 0;
+}
+
+.review-dm-statements .review-metadata {
+  margin-inline: 16px;
+}
+
 @media (min-width: 769px) {
   .review-content .review-stimulus[data-overlay-gutter] { padding-right: 36px; }
+  .review-dm-statements .review-answer[data-overlay-gutter] { padding-right: 12px; }
 }
 @media (max-width: 768px) {
   .review-screen .review-content[data-overlay-gutter] { padding-right: 12px; }
 }
 
+.review-dm-statements .review-answer::-webkit-scrollbar,
 .review-stimulus::-webkit-scrollbar,
 .review-content::-webkit-scrollbar {
   width: 12px;
 }
 
+.review-dm-statements .review-answer::-webkit-scrollbar-thumb,
 .review-stimulus::-webkit-scrollbar-thumb,
 .review-content::-webkit-scrollbar-thumb {
   background: #cbd5e1;

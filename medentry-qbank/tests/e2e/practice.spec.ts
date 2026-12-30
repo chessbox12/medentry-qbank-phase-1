@@ -6,6 +6,15 @@ test.describe.configure({ mode: 'default' });
 
 let createdAttemptId: string | undefined;
 
+const fixtureLabels = new Map([
+  ['Interpreting Information', 'Conclusions Yes/No - Interpreting Information'],
+  ['Syllogisms', 'Conclusions Yes/No - Syllogisms'],
+  ['Logical Puzzles', 'Logic Games'],
+  ['Rates', 'Good Use of the Calculator'],
+  ['Tables', 'Stimulus - Table'],
+]);
+const visibleName = (key: string) => fixtureLabels.get(key) ?? key;
+
 test.beforeEach(async ({ request }) => {
   createdAttemptId = undefined;
   expect((await request.post('http://127.0.0.1:4173/api/test/reset')).status()).toBe(204);
@@ -241,8 +250,11 @@ test('DM keeps up to four specific categories through Back, resize, reload and a
   await expect(next).toBeDisabled();
   await options.first().press('Space');
   await expect(next).toBeEnabled();
-  const chosen = (await page.locator('.category-option span').allTextContents()).slice(0, 4);
-  await expect(summary).toContainText(chosen[0]);
+  const chosen = ['Interpreting Information', 'Syllogisms', 'Logical Puzzles', 'Probability'];
+  await expect(page.locator('.category-option span')).toHaveText([...chosen.map(visibleName), 'Venn Diagrams']);
+  await expect(summary).toContainText(visibleName(chosen[0]));
+  await expect(options.first()).toBeFocused();
+  await expect.poll(() => roundedBox(page.locator('.category-option span').first())).toMatchObject({ x: 645, height: 24 });
   for (let i = 1; i < 4; i++) {
     await options.nth(i).check();
     await expect(next).toBeEnabled();
@@ -263,6 +275,15 @@ test('DM keeps up to four specific categories through Back, resize, reload and a
   await expect(page.locator('.category-option input:checked')).toHaveCount(4);
   await expect(options.nth(4)).not.toBeChecked();
   await expect.poll(() => roundedBox(all)).toMatchObject({ x: 40, width: 310, height: 98 });
+  for (const i of [0, 1]) {
+    await expect.poll(() => roundedBox(page.locator('.category-option span').nth(i))).toMatchObject({ x: 93, width: 220, height: 48 });
+  }
+  await options.first().focus();
+  for (const width of [320, 1024, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(options.first()).toBeFocused();
+    await expectNoHorizontalOverflow(page);
+  }
   await expectNoHorizontalOverflow(page);
   await next.click();
   await expect(page).toHaveURL(/practice\/time$/);
@@ -280,6 +301,49 @@ test('DM keeps up to four specific categories through Back, resize, reload and a
   createdAttemptId = started.id;
   expect(started.request).toMatchObject({ section: 'DM', mode: 'untimed', questionCount: 4, categories: chosen });
   expect(new Set(started.attempt.questionIds.DM).size).toBe(4);
+});
+
+test('Practice orders public DM and QR labels independently of bank order and keeps mixed keys distinct', async ({ page }) => {
+  const topics = {
+    DM: ['Conclusions Yes/No - Interpreting Information', 'Syllogisms', 'Logical Puzzles',
+      'Probability', 'Recognising Assumptions', 'Venn Diagrams'],
+    QR: ['Effective Noteboard Use', 'Eyeballing Data', 'Fractions', 'Rates',
+      'Logical Reasoning Principles', 'Mean/Median/Mode', 'Mental Maths', 'Percentage Increase/Decrease',
+      'Percentages', 'Ratios', 'Rounding/estimating', 'Speed/Time/Distance', 'Stimulus - Graph (Bar or Line)',
+      'Stimulus - Graph (Pie)', 'Tables', 'Stimulus - Text only', 'Unit Conversions'],
+  };
+  await page.route('**/api/bootstrap', async route => {
+    const response = await route.fetch();
+    const data = await response.json() as Bootstrap;
+    for (const code of ['DM', 'QR'] as const) {
+      const keys = ['Other', ...topics[code].slice().reverse(), 'Empty', '   '];
+      if (code === 'DM') keys.push('Interpreting Information');
+      data.categories[code] = keys;
+      data.categoryCounts[code] = Object.fromEntries(keys.map(key => [key, key === 'Empty' ? 0 : 1]));
+    }
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: /^Decision Making/ }).click();
+  const labels = page.locator('.category-option span');
+  await expect(labels).toHaveText([...topics.DM.map(visibleName), 'Other', 'Interpreting Information']);
+  await page.getByRole('checkbox', { name: topics.DM[0], exact: true }).check();
+  await expect(page.getByRole('checkbox', { name: 'Interpreting Information', exact: true })).not.toBeChecked();
+  await page.reload();
+  await expect(page.getByRole('checkbox', { name: topics.DM[0], exact: true })).toBeChecked();
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: /^Quantitative Reasoning/ }).click();
+  await expect(labels).toHaveText([...topics.QR.map(visibleName), 'Other']);
+  for (const key of ['Rates', 'Tables', 'Speed/Time/Distance', 'Mean/Median/Mode']) {
+    await page.getByRole('checkbox', { name: visibleName(key), exact: true }).check();
+  }
+  await page.locator('.category-continue').click();
+  await expect(page).toHaveURL(/practice\/time$/);
+  await page.reload();
+  await expect(page.locator('.setup-step').nth(1)).toContainText('Good Use of the Calculator, Stimulus - Table, Speed/Time/Distance, Mean/Median/Mode');
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('practice-categories')!)))
+    .toEqual(['Rates', 'Tables', 'Speed/Time/Distance', 'Mean/Median/Mode']);
+  await expectNoHorizontalOverflow(page);
 });
 
 test('DM drops stale and duplicate choices without counting reserved questions or restricting All', async ({ page }) => {
@@ -917,7 +981,7 @@ test('all four subtests preserve setup navigation and route timed and untimed se
       await expect(page.locator('.category-card')).toHaveCount(bootstrap.categories[section.code].length + 1);
       const multiSelect = section.code === 'QR' || section.code === 'DM';
       for (const category of bootstrap.categories[section.code]) {
-        await expect(page.getByRole(multiSelect ? 'checkbox' : 'button', { name: category, exact: true })).toBeVisible();
+        await expect(page.getByRole(multiSelect ? 'checkbox' : 'button', { name: visibleName(category), exact: true })).toBeVisible();
       }
 
       await page.goBack();
@@ -928,11 +992,11 @@ test('all four subtests preserve setup navigation and route timed and untimed se
 
       const chosen = bootstrap.categories[section.code].slice(0, section.code === 'QR' ? 4 : 1);
       if (multiSelect) {
-        for (const category of chosen) await page.getByRole('checkbox', { name: category, exact: true }).check();
+        for (const category of chosen) await page.getByRole('checkbox', { name: visibleName(category), exact: true }).check();
         await page.locator('.setup-content-category').getByRole('button', { name: 'CONTINUE' }).click();
       } else await page.getByRole('button', { name: chosen[0], exact: true }).click();
       await expect(page).toHaveURL(/practice\/time$/);
-      await expect(page.locator('.setup-step').nth(1)).toContainText(chosen.join(', '));
+      await expect(page.locator('.setup-step').nth(1)).toContainText(chosen.map(visibleName).join(', '));
       await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('practice-categories') ?? '[]'))).toEqual(chosen);
       const categoryQuestionCount = chosen.reduce((count, category) => count + bootstrap.categoryCounts[section.code][category], 0);
       const categoryChoices = timingChoices(section.code);

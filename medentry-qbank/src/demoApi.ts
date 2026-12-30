@@ -34,13 +34,30 @@ function practiceDurationSeconds(section: Section, questionCount: number) {
   return Math.max(1, Math.round((questionCount * timing.seconds) / timing.questions));
 }
 
-function remainingPracticeIds(section: Section, attempts: Attempt[]) {
+function remainingPracticeIds(section: Section, attempts: Attempt[], categories?: string[]) {
   const reserved = new Set(attempts.filter(a => a.activityType === 'practice' && a.status === 'active'
     && a.practiceReserved && a.bankVersion === BANK_VERSION && a.section === section).flatMap(a => a.questionIds[section]));
   const available = questionIds(section).filter(id => !reserved.has(id));
   const completed = attempts.filter(a => a.activityType === 'practice' && a.status === 'submitted'
     && a.bankVersion === BANK_VERSION && a.section === section);
   const eligible = section === 'VR' ? wholePassages(available) : available;
+  if ((section === 'QR' || section === 'DM') && categories && categories.length > 1
+    && categories.length < Object.keys(categoryCounts(section)).length) {
+    // For short mixed sets, give each selected topic a turn before repeating
+    // one. Keep previously unseen questions ahead of repeat exposures.
+    const history = completed.map(a => a.questionIds[section]);
+    const groups = new Map(categories.map(category => [category, [] as string[]]));
+    for (const id of leastSeenFirst(eligible, history, () => undefined)) {
+      groups.get(questionById(id)!.category)?.push(id);
+    }
+    const mixed: string[] = [];
+    for (let i = 0; ; i++) {
+      const before = mixed.length;
+      for (const group of groups.values()) if (i < group.length) mixed.push(group[i]);
+      if (before === mixed.length) break;
+    }
+    return leastSeenFirst(mixed, history, () => undefined);
+  }
   return leastSeenFirst(eligible, completed.map(a => a.questionIds[section]), id => questionById(id)?.groupId);
 }
 
@@ -340,7 +357,7 @@ function createAttempt(input: StartInput) {
   if (input.activityType === 'practice') {
     if (!section || !sections.includes(section)) throw new Error('Choose a valid subtest');
     if (section === 'DM') validateDmCategories(input.categories, Object.keys(categoryCounts(section)));
-    const sectionQuestions = input.retryQuestionIds === undefined ? remainingPracticeIds(section, attempts)
+    const sectionQuestions = input.retryQuestionIds === undefined ? remainingPracticeIds(section, attempts, input.categories)
       : activePracticeIds(questionIds(section), input.retryQuestionIds);
     const available = input.categories?.length
       ? sectionQuestions.filter((id) => input.categories?.includes(questionById(id)?.category ?? ''))

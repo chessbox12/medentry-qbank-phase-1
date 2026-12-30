@@ -14,7 +14,7 @@ beforeEach(() => {
   return () => vi.unstubAllGlobals();
 });
 
-it.each([['VR', 52, 44], ['DM', 70, 35], ['QR', 72, 36]] as const)(
+it.each([['VR', 52, 44], ['DM', 82, 35], ['QR', 184, 36]] as const)(
   'publishes complete original %s sets and retains their exact answers through History', async (section, size, count) => {
     const ids = practiceIds(section);
     const bank = ids.map(id => practiceQuestion(id)!);
@@ -91,7 +91,10 @@ it('keeps every current passage together with exactly four questions of the same
 
 it('classifies the original QR and DM exercises according to the calculation or answer format', () => {
   expect(new Set(practiceIds('QR').map(id => activePracticeQuestion(id)!.category)))
-    .toEqual(new Set(['Tables', 'Percentages', 'Rates', 'Ratios']));
+    .toEqual(new Set(['Tables', 'Percentages', 'Rates', 'Ratios', 'Effective Noteboard Use', 'Eyeballing Data',
+      'Fractions', 'Logical Reasoning Principles', 'Mean/Median/Mode', 'Mental Maths', 'Percentage Increase/Decrease',
+      'Rounding/estimating', 'Speed/Time/Distance', 'Stimulus - Graph (Bar or Line)', 'Stimulus - Graph (Pie)',
+      'Stimulus - Text only', 'Unit Conversions']));
   for (const id of practiceIds('QR')) {
     const q = activePracticeQuestion(id)!;
     if (q.category === 'Tables' || q.category === 'Rates') expect(q.table).toBeDefined();
@@ -111,6 +114,57 @@ it('classifies the original QR and DM exercises according to the calculation or 
     const matrix = q.category === 'Syllogisms' || q.category === 'Interpreting Information';
     expect(q.renderer).toBe(matrix ? 'yesno' : 'single');
     if (q.category === 'Venn Diagrams') expect(q.prompt).toMatch(/neither.*both/);
+  }
+});
+
+it('covers all 23 DM and QR topics and scores every new exercise from the saved review', async () => {
+  const data = await demoApi.bootstrap();
+  expect(data.categories.DM).toHaveLength(6);
+  expect(data.categories.QR).toHaveLength(17);
+  for (const section of ['DM', 'QR'] as const) {
+    const original = practiceIds(section).filter(id => /^(topic|assumption)-v1-/.test(id));
+    expect(original).toHaveLength(section === 'DM' ? 12 : 112);
+    for (let start = 0; start < original.length; start += 30) {
+      const ids = original.slice(start, start + 30);
+      const active = await demoApi.start({ activityType: 'practice', section, mode: 'untimed',
+        retryQuestionIds: ids, questionCount: ids.length });
+      expect(active.questions.map(q => q.id)).toEqual(ids);
+      for (const q of active.questions) {
+        expect(q).not.toHaveProperty('correct');
+        const value = practiceQuestion(q.id)!.correct;
+        expect(q.options!.filter(o => o.id === value)).toHaveLength(1);
+        await demoApi.save(active.id, { response: { questionId: q.id, value } });
+      }
+      await demoApi.submit(active.id);
+      const submitted = await demoApi.attempt(active.id);
+      expect(submitted.score).toMatchObject({ earned: ids.length, possible: ids.length });
+      expect(submitted.review).toEqual(ids.map(practiceQuestion));
+    }
+  }
+});
+
+it('keeps mixed QR topics in short sessions with fresh items, readable charts and ordered retries', async () => {
+  const categories = ['Stimulus - Graph (Bar or Line)', 'Stimulus - Graph (Pie)', 'Ratios', 'Fractions'];
+  const input = { activityType: 'practice', section: 'QR', categories, questionCount: 4, mode: 'untimed' } as const;
+  const seen = new Set<string>();
+  for (let run = 0; run < 8; run++) {
+    const active = await demoApi.start(input);
+    expect(active.questions.map(q => q.category)).toEqual(categories);
+    for (const q of active.questions) {
+      expect(seen.has(q.id)).toBe(false);
+      seen.add(q.id);
+    }
+    const submitted = await demoApi.submit(active.id);
+    const [bars, pie] = submitted.review!;
+    const answer = (q: typeof bars) => Number(q.options!.find(option => option.id === q.correct)!.text);
+    const counts = bars.table!.rows.map(row => Number(row[1]));
+    const shares = pie.table!.rows.map(row => Number(row[1]));
+    expect(answer(bars)).toBe(counts[1] - counts[3]);
+    expect(shares.reduce((sum, n) => sum + n)).toBe(100);
+    expect(answer(pie)).toBe(Number(pie.prompt.match(/\d+/)![0]) * shares[2] / 100);
+    const reversed = active.questionIds.QR.slice().reverse();
+    const retry = await demoApi.start({ ...input, retryQuestionIds: reversed });
+    expect(retry.questionIds.QR).toEqual(reversed);
   }
 });
 

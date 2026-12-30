@@ -51,6 +51,12 @@ dialog.clear-attempt-dialog::backdrop { background: rgb(0 0 0 / 45%); }
   min-height: 76px;
   padding-inline: 36px;
 }
+.category-option > span,
+.setup-step > span:last-child { min-width: 0; }
+.category-option:has(input:focus-visible) {
+  outline: 2px solid #dc2626;
+  outline-offset: 2px;
+}
 .category-option input {
   flex: none;
   width: 16px;

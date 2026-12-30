@@ -8,6 +8,7 @@ import { api } from '../api';
 import { MockSectionConflict } from '../../server/mock-section';
 import { Brand } from '../components/Brand';
 import { CalculatorPanel } from '../components/CalculatorPanel';
+import { PracticeChart } from '../components/PracticeChart';
 import { ExamArrowLeftIcon, ExamArrowRightIcon, ExamCalculatorIcon, ExamFlagIcon, ExamMaiIcon, ExamNavigatorIcon, ExamPositionIcon, ExamQuitIcon } from '../components/ExamIcons';
 import { sectionNames } from '../components/Shell';
 import { useAppState } from '../context';
@@ -921,6 +922,7 @@ function QuestionView({ attemptId, question, response, onChange }: { attemptId: 
     <section className="answer-pane">
       {!split && question.stimulus && <div className="question-stem">{question.stimulus.split('\n').map((paragraph, index) => <p key={index}>{paragraph}</p>)}</div>}
       <QuestionAssets key={question.id} attemptId={attemptId} question={question} />
+      <PracticeChart question={question} />
       {question.table && <QuestionTable table={question.table} />}<h2>{question.prompt}</h2>
       {damaged && <p role="alert" className="error-text">Part of this saved answer is invalid. Check your choices and correct the answer.</p>}
       {question.renderer === 'yesno' && question.statements ? <div className="dm-statement-workspace"><div className="statement-list">{question.statements.map((statement, index) => {

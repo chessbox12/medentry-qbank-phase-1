@@ -536,6 +536,7 @@ a.nav-static.active { color: var(--red); }
 .review-content { min-height: 0; display: flex; overflow: hidden; }
 .review-stimulus, .review-answer { overflow: auto; padding: 22px 24px 100px; font-size: 15px; line-height: 1.45; }
 .review-stimulus { flex: 0 0 auto; }
+.practice-chart { display: block; width: min(100%, 440px); height: auto; margin: 12px auto; font: 15px Arial, sans-serif; }
 .review-answer { flex: 0 0 auto; }
 .review-divider { width: 12px; flex: 0 0 12px; margin-left: -6px; margin-right: -6px; border: 0; border-left: 1px solid #cbd5e1; background: transparent; z-index: 2; color: #667085; cursor: col-resize; padding: 0; }
 .review-divider::first-line { background: #fff; }

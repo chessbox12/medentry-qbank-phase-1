@@ -3090,6 +3090,69 @@ test('Review keeps single-choice and TFCT answer-state badges below option text 
   expect(answerBadgeStyles.correct.width).toBeLessThan(105);
 });
 
+test('Five-statement Practice Review reserves the answer gutter and keeps divider and display choices through resize', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const created = await request.post(root, {
+    data: { activityType: 'practice', section: 'DM', questionCount: 5, mode: 'untimed' },
+  });
+  expect(created.ok()).toBeTruthy();
+  const attempt = await created.json() as Attempt;
+  expect((await request.post(`${root}/${attempt.id}/submit`)).ok()).toBeTruthy();
+  await page.goto(`/review/${attempt.id}/1`);
+  const divider = page.getByRole('separator', { name: 'Resize review columns' });
+  const prompt = page.locator('.review-stimulus > h2');
+  const list = page.locator('.review-statements');
+  const toggle = page.getByRole('switch', { name: 'UCAT View' });
+  const numbers = page.getByRole('group', { name: 'Question numbers' });
+  await expect(prompt).toHaveText(attempt.questions[0].prompt);
+  await expect(page.locator('.review-answer > h2')).toHaveCount(0);
+  const layout = () => list.evaluate(node => {
+    const answer = node.getBoundingClientRect();
+    const stimulus = document.querySelector('.review-stimulus')!.getBoundingClientRect();
+    const panel = document.querySelector('.review-answer')!.getBoundingClientRect();
+    return [stimulus.x, stimulus.width, answer.x, answer.width, answer.y - panel.y].map(Math.round);
+  });
+  for (const [width, x, stimulusWidth, answerX, answerWidth] of [
+    [1440, 80, 526, 624, 760], [1280, 80, 462, 560, 664], [1024, 80, 360, 458, 510],
+    [960, 80, 334, 432, 472], [769, 80, 258, 356, 357], [768, 16, 724, 16, 724],
+    [390, 16, 346, 16, 346], [1280, 80, 462, 560, 664],
+  ]) {
+    await page.setViewportSize({ width, height: width === 1280 ? 720 : 844 });
+    await expect(divider).toBeVisible({ visible: width > 768 });
+    await expect.poll(layout).toEqual([x, stimulusWidth, answerX, answerWidth, 0]);
+  }
+  await expect(divider).toHaveAttribute('aria-valuenow', '40');
+  await numbers.getByRole('button', { name: '2', exact: true }).click();
+  await expect(page.locator('.review-answer > h2')).toHaveText(attempt.questions[1].prompt);
+  await expect(divider).toHaveAttribute('aria-valuenow', '60');
+  await numbers.getByRole('button', { name: '5', exact: true }).click();
+  await expect(prompt).toHaveText(attempt.questions[4].prompt);
+  await expect(divider).toHaveAttribute('aria-valuenow', '40');
+  await divider.press('ArrowRight');
+  await expect(divider).toHaveAttribute('aria-valuenow', '42');
+  const adjusted = await layout();
+  await toggle.press('Space');
+  await expect(toggle).toBeChecked();
+  await page.getByRole('button', { name: 'Hide Answers' }).click();
+  await expect(list.locator('b')).toHaveCount(0);
+  await expect.poll(layout).toEqual(adjusted);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Open review filters' }).click();
+  await expect(toggle).toBeChecked();
+  await page.getByRole('button', { name: 'Show Answers' }).click();
+  await expect(list.locator('b')).toHaveCount(5);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(divider).toHaveAttribute('aria-valuenow', '42');
+  await expect.poll(layout).toEqual(adjusted);
+  await numbers.getByRole('button', { name: '1', exact: true }).click();
+  await expect(page.locator('.review-questionbar strong')).toHaveText('Question 1');
+  await expect(divider).toHaveAttribute('aria-valuenow', '42');
+  await page.reload();
+  await expect(divider).toHaveAttribute('aria-valuenow', '40');
+  await expect(toggle).not.toBeChecked();
+  await expect(list.locator('b')).toHaveCount(5);
+});
+
 test('Review matches the measured unanswered five-statement DM state responsively', async ({ page, request }) => {
   const created = await request.post('http://127.0.0.1:4173/api/attempts', {
     data: { activityType: 'practice', section: 'DM', questionCount: 1, mode: 'untimed' },

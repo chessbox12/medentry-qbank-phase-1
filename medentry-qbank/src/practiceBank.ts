@@ -2,6 +2,7 @@ import { legacyQuestions, questions } from '../server/fixtures.js';
 import { readingRound } from './trainers/verbal.js';
 import { graphRound } from './trainers/quantitative.js';
 import { syllogism } from './trainers/decision.js';
+import { assumptions, quantitativeTopics } from './practiceTopics.js';
 import type { ReviewQuestion, Section } from './types.js';
 
 // Original exercises only. Keep every version's IDs, seeds and answer order
@@ -131,8 +132,14 @@ function reasoning(n: number): ReviewQuestion[] {
 const extra = [
   ...[1, 2, 4, 7, 9, 14].flatMap(comprehension),
   ...statements.flatMap(trueFalse),
-  ...Array.from({ length: 17 }, (_, i) => quantities(i + 1)).flat(),
-  ...Array.from({ length: 13 }, (_, i) => reasoning(i + 1)).flat(),
+  // Distribute new topics throughout All, keeping the original questions,
+  // identifiers and four-question data sets intact.
+  ...Array.from({ length: 17 }, (_, i) => [
+    ...quantities(i + 1), ...(i % 2 ? quantitativeTopics[(i - 1) / 2] : []),
+  ]).flat(),
+  ...Array.from({ length: 13 }, (_, i) => [
+    ...reasoning(i + 1), ...assumptions.slice(i, i + 1),
+  ]).flat(),
 ];
 const bank = new Map([...questions, ...extra].map(q => [q.id, q]));
 const legacy = new Map(legacyQuestions.map(q => [q.id, q]));
