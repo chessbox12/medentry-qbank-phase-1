@@ -5,6 +5,7 @@ import { newPracticeClock } from '../../server/practice-clock';
 import { QuestionTiming, useQuestionTiming } from '../components/QuestionTiming';
 import { isValidQuestionResponse } from '../../server/response-validation';
 import { api } from '../api';
+import { MockSectionConflict } from '../../server/mock-section';
 import { Brand } from '../components/Brand';
 import { CalculatorPanel } from '../components/CalculatorPanel';
 import { ExamArrowLeftIcon, ExamArrowRightIcon, ExamCalculatorIcon, ExamFlagIcon, ExamMaiIcon, ExamNavigatorIcon, ExamPositionIcon, ExamQuitIcon } from '../components/ExamIcons';
@@ -20,6 +21,7 @@ type SavePayload = Parameters<typeof api.save>[1];
 
 function newSaveQueue() {
   return {
+    sectionChanged: false,
     tail: Promise.resolve(),
     failures: new Map<string, { payload: SavePayload; message: string }>(),
     missingVisits: new Map<number, SavePayload>(),
@@ -246,11 +248,15 @@ export function Exam() {
   // A flush reads failures *inside* the queue, after any newer corrections.
   const enqueueSave = useCallback((attemptId: string, payload: SavePayload | 'flush') => {
     const queue = saveQueue.current;
-    const practice = attemptRef.current?.activityType === 'practice';
-    const current = () => mountedRef.current && saveQueue.current === queue && attemptRef.current?.id === attemptId;
+    const source = attemptRef.current;
+    const practice = source?.activityType === 'practice';
+    const current = () => !queue.sectionChanged && mountedRef.current && saveQueue.current === queue && attemptRef.current?.id === attemptId;
+    // Bind queued writes and retries to the section visible when the user acted.
     const queued = payload === 'flush' ? null
-      : { ...payload, mutationInitiatedAt: payload.mutationInitiatedAt ?? Date.now() };
+      : { ...payload, mutationInitiatedAt: payload.mutationInitiatedAt ?? Date.now(),
+          ...(source?.activityType === 'full' && { expectedSectionIndex: source.currentSection }) };
     queue.tail = queue.tail.then(async () => {
+      if (queue.sectionChanged) return;
       const pending = queued ? [queued] : Array.from(queue.failures.values(), failure => failure.payload);
       for (const write of pending) {
         if (!queued && !current()) return;
@@ -266,6 +272,11 @@ export function Exam() {
             await api.save(attemptId, item);
             visits?.delete(item.currentIndex!);
           } catch (cause) {
+            if (cause instanceof MockSectionConflict) {
+              if (current()) setLoadVersion(version => version + 1);
+              queue.sectionChanged = true;
+              return;
+            }
             visits?.set(item.currentIndex!, item);
             message ||= cause instanceof Error && cause.message ? cause.message : 'Attempt update was not saved';
           }
@@ -316,6 +327,7 @@ export function Exam() {
       const current = attemptRef.current;
       if (!current || current.id !== started.id) return;
       const saved = observed && observed.status !== 'active' ? observed : await api.save(current.id, {
+        ...(current.activityType === 'full' && { expectedSectionIndex: current.currentSection }),
         currentIndex: current.currentIndex,
         elapsedSeconds: current.mode === 'untimed' ? elapsedRef.current : undefined,
       });
@@ -326,7 +338,7 @@ export function Exam() {
         return;
       }
       const value = saved.status !== 'active' ? saved
-        : current.activityType === 'full' ? await api.endSection(current.id) : await api.submit(current.id);
+        : current.activityType === 'full' ? await api.endSection(current.id, current.currentSection) : await api.submit(current.id);
       await refresh().catch(() => undefined);
       if (!mountedRef.current || queue !== saveQueue.current || attemptRef.current?.id !== current.id) return;
       if (value.status === 'submitted') navigate(`/results/${value.id}`);
@@ -346,7 +358,10 @@ export function Exam() {
         autoRef.current = false;
       }
     } catch (cause) {
-      if (mountedRef.current && queue === saveQueue.current) setError(cause instanceof Error ? cause.message : 'Could not finish attempt');
+      if (mountedRef.current && queue === saveQueue.current) {
+        if (cause instanceof MockSectionConflict) setLoadVersion(version => version + 1);
+        else setError(cause instanceof Error ? cause.message : 'Could not finish attempt');
+      }
     } finally {
       if (queue === saveQueue.current && submissionAttemptRef.current === started.id) {
         submissionAttemptRef.current = null;
@@ -370,6 +385,7 @@ export function Exam() {
       if (!current || current.id !== started.id || current.status !== 'active' || current.currentSection !== started.currentSection) return;
       await api.save(current.id, {
         ...(current.activityType === 'practice' && { reserveQuestions: true }),
+        ...(current.activityType === 'full' && { expectedSectionIndex: current.currentSection }),
         currentIndex: current.currentIndex,
         elapsedSeconds: current.mode === 'untimed' ? elapsedRef.current : undefined,
       });
@@ -379,7 +395,10 @@ export function Exam() {
       navigate(current.activityType === 'full' ? '/ucat/qbank/history/full-exam'
         : current.activityType === 'subtest' ? '/ucat/qbank/history/subtest' : '/ucat/qbank/history');
     } catch (cause) {
-      if (mountedRef.current && queue === saveQueue.current) setError(cause instanceof Error ? cause.message : 'Could not quit attempt safely');
+      if (mountedRef.current && queue === saveQueue.current) {
+        if (cause instanceof MockSectionConflict) setLoadVersion(version => version + 1);
+        else setError(cause instanceof Error ? cause.message : 'Could not quit attempt safely');
+      }
     } finally {
       if (queue === saveQueue.current && quitAttemptRef.current === started.id) {
         quitAttemptRef.current = null;
@@ -552,7 +571,7 @@ export function Exam() {
     transitionAttemptRef.current = attempt.id;
     setTransitionBusy(true);
     try {
-      const value = await api.beginSection(attempt.id);
+      const value = await api.beginSection(attempt.id, attempt.currentSection);
       if (!mountedRef.current || queue !== saveQueue.current || attemptRef.current?.id !== attempt.id) return;
       attemptRef.current = value;
       setAttempt(value);
@@ -567,7 +586,10 @@ export function Exam() {
       autoRef.current = false;
       setError('');
     } catch (cause) {
-      if (mountedRef.current && queue === saveQueue.current) setError(cause instanceof Error ? cause.message : 'Could not start the next section');
+      if (mountedRef.current && queue === saveQueue.current) {
+        if (cause instanceof MockSectionConflict) setLoadVersion(version => version + 1);
+        else setError(cause instanceof Error ? cause.message : 'Could not start the next section');
+      }
     } finally {
       if (queue === saveQueue.current && transitionAttemptRef.current === attempt.id) {
         transitionAttemptRef.current = null;

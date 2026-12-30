@@ -1,6 +1,7 @@
 import { BANK_VERSION, definitions, publicQuestion, questionIds as rehearsalIds, responseScore } from '../server/fixtures.js';
 import { activePracticeQuestion, practiceIds as questionIds, practiceQuestion as questionById } from './practiceBank.js';
 import type { Attempt, Bootstrap, ResponseValue, Section } from './types.js';
+import { assertMockSection } from '../server/mock-section.js';
 import { assertValidQuestionResponse, practiceVisits, updatedFlags } from '../server/response-validation.js';
 import { historySummary } from '../server/history.js';
 import { practiceClocks } from '../server/practice-clock.js';
@@ -86,6 +87,7 @@ type StartInput = {
 };
 
 export type SaveInput = {
+  expectedSectionIndex?: number;
   reserveQuestions?: boolean;
   response?: { questionId: string; value: ResponseValue };
   flag?: { questionId: string; flagged: boolean };
@@ -491,6 +493,9 @@ export const demoApi = {
   start: async (input: StartInput) => createAttempt(input),
   save: async (id: string, input: SaveInput) => {
     const record = withExpiry(id);
+    if (record.attempt.activityType === 'full') {
+      assertMockSection(input.expectedSectionIndex, record.attempt.currentSection, record.attempt.status === 'active');
+    }
     const receivedAt = practiceNow(record.attempt);
     const reachedTimedPracticeBoundary = assertTimedPracticeMutationBoundary(record.attempt, input, receivedAt);
     if (reachedTimedPracticeBoundary
@@ -578,10 +583,11 @@ export const demoApi = {
     clocks.release(id);
     return result;
   },
-  endSection: async (id: string) => {
+  endSection: async (id: string, expectedSectionIndex?: number) => {
     const record = withExpiry(id);
     const attempt = record.attempt;
     if (attempt.activityType !== 'full') throw new Error('Only full mocks have section handoffs');
+    assertMockSection(expectedSectionIndex, attempt.currentSection);
     if (attempt.status === 'submitted' || attempt.status === 'transition') return structuredClone(attempt);
     if (attempt.currentSection >= sections.length - 1) return saveAttempt(record.store, record.index, finalize(attempt));
     const current = sections[attempt.currentSection];
@@ -597,9 +603,10 @@ export const demoApi = {
       updatedAt: new Date().toISOString(),
     });
   },
-  beginSection: async (id: string) => {
+  beginSection: async (id: string, expectedSectionIndex?: number) => {
     const record = withExpiry(id);
     const attempt = record.attempt;
+    assertMockSection(expectedSectionIndex, attempt.currentSection, attempt.status === 'transition');
     if (attempt.activityType !== 'full' || attempt.status !== 'transition') throw new Error('No section transition is pending');
     const currentSection = Math.min(attempt.currentSection + 1, sections.length - 1);
     const activeStartedAt = Date.now();

@@ -1,5 +1,6 @@
 import type { Attempt, Bootstrap, Section } from './types';
 import { demoApi, type SaveInput } from './demoApi';
+import { MockSectionConflict } from '../server/mock-section';
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
@@ -8,6 +9,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({ error: response.statusText }));
+    if (response.status === 409 && body.code === 'MOCK_SECTION_CHANGED') throw new MockSectionConflict();
     throw new Error(body.error || response.statusText);
   }
   return response.status === 204 ? (undefined as T) : response.json();
@@ -28,8 +30,12 @@ const serverApi = {
   }),
   submit: (id: string) => request<Attempt>(`/api/attempts/${id}/submit`, { method: 'POST' }),
   switchToUntimed: (id: string) => request<Attempt>(`/api/attempts/${id}/switch-to-untimed`, { method: 'POST' }),
-  endSection: (id: string) => request<Attempt>(`/api/attempts/${id}/section/submit`, { method: 'POST' }),
-  beginSection: (id: string) => request<Attempt>(`/api/attempts/${id}/section/begin`, { method: 'POST' }),
+  endSection: (id: string, expectedSectionIndex?: number) => request<Attempt>(`/api/attempts/${id}/section/submit`, {
+    method: 'POST', body: JSON.stringify({ expectedSectionIndex }),
+  }),
+  beginSection: (id: string, expectedSectionIndex?: number) => request<Attempt>(`/api/attempts/${id}/section/begin`, {
+    method: 'POST', body: JSON.stringify({ expectedSectionIndex }),
+  }),
   retry: (id: string) => request<Attempt>(`/api/attempts/${id}/retry`, { method: 'POST' }),
   remove: (id: string) => request<void>(`/api/attempts/${id}`, { method: 'DELETE' }),
 };

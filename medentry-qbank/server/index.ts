@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { dirname, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ActivityType, Attempt, ResponseValue, Section } from '../src/types.js';
+import { assertMockSection, MockSectionConflict } from './mock-section.js';
 import { assertValidQuestionResponse, practiceVisits, updatedFlags } from './response-validation.js';
 import { practiceClocks } from './practice-clock.js';
 import { historySummary } from './history.js';
@@ -537,6 +538,9 @@ app.patch('/api/attempts/:id', (req, res, next) => {
     const receivedAt = practiceNow(row);
     row = expireIfNeeded(row);
     assertCurrentBank(row);
+    if (row.activity_type === 'full') {
+      assertMockSection(req.body?.expectedSectionIndex, row.current_section, row.status === 'active');
+    }
     const reachedTimedPracticeBoundary = assertTimedPracticeMutationBoundary(row, req.body, receivedAt);
     const attempt = attemptFromRow(row);
     if (reachedTimedPracticeBoundary
@@ -633,6 +637,7 @@ app.post('/api/attempts/:id/section/submit', (req, res, next) => {
     const row = getRow(req.params.id);
     if (!row) return res.status(404).json({ error: 'Attempt not found' });
     if (row.activity_type !== 'full') throw new Error('Only full mocks have section handoffs');
+    assertMockSection(req.body?.expectedSectionIndex, row.current_section);
     if (row.status === 'submitted') return res.json(attemptFromRow(row));
     assertCurrentBank(row);
     if (row.status === 'transition') return res.json(attemptFromRow(row));
@@ -654,6 +659,7 @@ app.post('/api/attempts/:id/section/begin', (req, res, next) => {
     const row = getRow(req.params.id);
     if (!row) return res.status(404).json({ error: 'Attempt not found' });
     assertCurrentBank(row);
+    assertMockSection(req.body?.expectedSectionIndex, row.current_section, row.status === 'transition');
     if (row.activity_type !== 'full' || row.status !== 'transition') throw new Error('No section transition is pending');
     const nextSection = Math.min(row.current_section + 1, sections.length - 1);
     const activeStartedAt = Date.now();
@@ -694,6 +700,10 @@ app.delete('/api/attempts/:id', (req, res, next) => {
 
 app.use((error: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   void _next;
+  if (error instanceof MockSectionConflict) {
+    res.status(409).json({ error: error.message, code: 'MOCK_SECTION_CHANGED' });
+    return;
+  }
   console.error(error.message);
   res.status(400).json({ error: error.message || 'Request failed' });
 });

@@ -1,5 +1,5 @@
 import { trainerIds, type ScoringProps, type Score, type TrainerId } from './model.js';
-import { advanceDifficulty } from './levels.js';
+import { advanceDifficulty, displayLevel, stages } from './levels.js';
 
 export type Pace = 1 | 1.5 | 2;
 export interface Round extends ScoringProps { pace: Pace; started: number }
@@ -159,13 +159,26 @@ export function saveProgress(id: TrainerId, state: TrainerStore) {
   return session.write(state).state;
 }
 
+function qualifiesForPromotion(result: Result) {
+  return result.correct / result.total >= 0.8 && result.elapsedMs <= result.limitMs;
+}
+
+// Rank records the highest promotion earned. Selecting a difficulty or
+// turning off automatic level changes only affects which round comes next.
+// A historical review supplies just the results up to that attempt.
+export function practiceRank(history: readonly Result[]) {
+  let best = 1;
+  for (const result of history) {
+    if (qualifiesForPromotion(result)) best = Math.max(best, advanceDifficulty(result.level));
+  }
+  return stages[displayLevel(best) - 1].name;
+}
+
 export function finishRound(store: TrainerStore, round: Round, score: Score, completed: number): TrainerStore {
   if (store.history.some(r => identity(r) === identity(round))) return store;
-  const accuracy = score.correct / score.total;
   const points = pointsFor(round, score);
   const result: Result = { ...round, ...score, completed, points };
-  const passed = accuracy >= 0.8 && round.elapsedMs <= round.limitMs;
-  const level = store.automatic && passed ? advanceDifficulty(store.level) : store.level;
+  const level = store.automatic && qualifiesForPromotion(result) ? advanceDifficulty(store.level) : store.level;
   return { ...store, level, draft: undefined, history: [result, ...store.history] };
 }
 

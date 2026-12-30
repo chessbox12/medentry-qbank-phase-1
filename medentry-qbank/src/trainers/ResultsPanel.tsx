@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Award, Check, Crown, Flame, Gem, Ghost, Info, Leaf, Play, Smile, SmilePlus, Star, Trophy } from 'lucide-react';
-import { clockText, type Result, type TrainerStore } from './progress';
+import { clockText, practiceRank, type Result, type TrainerStore } from './progress';
 import type { TrainerId } from './model';
 import { displayLevel, stages } from './levels';
 import { responseTimeMs } from './catalogue';
@@ -172,12 +172,12 @@ export function Leaderboard({ title, store }: { title: string; store: TrainerSto
     <div className="tr-personal-score">
       <span aria-label="Rank unavailable">—</span>
       <span className="tr-round-badge"><Trophy size={16} aria-hidden /></span>
-      <span>You · {stages[displayLevel(store.level) - 1].name}</span>
+      <span>You · {practiceRank(store.history)}</span>
       <output aria-label="Average practice points">{mean === null ? 'N/A' : String(Number(mean.toFixed(1)))}</output>
     </div>
     <p className="tr-muted">{recent.length
       ? 'Based on ' + recent.length + (recent.length === 1 ? ' completed attempt' : ' completed attempts') + ' in this browser.'
-      : 'Complete a round to see your average here.'} ANZ rankings are unavailable in this browser.</p>
+      : 'Complete a round to see your average here.'} Your practice rank is local to this browser. ANZ rankings are unavailable here.</p>
   </div>;
 }
 
@@ -187,10 +187,9 @@ export function Rank({ history }: { history: Result[] }) {
     [history.filter(r => r.points > 150).length >= 2, 'Score above 150 points 2 times'],
     [history.filter(r => r.correct === r.total).length >= 2, 'Complete 2 attempts without mistakes'],
   ] as const;
-  const best = history.reduce((n, r) => Math.max(n, r.level), 0);
   return <div className="tr-rank">
-    <h3>Rank</h3>
-    <div><Trophy size={26} /><strong>{stages[displayLevel(best) - 1].name}</strong></div>
+    <h3>Practice rank</h3>
+    <div><Trophy size={26} /><strong>{practiceRank(history)}</strong></div>
     {goals.map(([ok, label]) => <p key={label}>{ok ? '✓' : '○'} {label}</p>)}
   </div>;
 }
@@ -211,6 +210,7 @@ export function ResultsPanel({ history, result, retry, open }: { history: Result
       <details><summary>How scoring works</summary>
         <p>{explanation}</p>
         <p>Practice score = accuracy × (150 + up to 100 speed points). Finish within {clockText(result.limitMs)} to earn the full speed bonus. Beyond that target the bonus falls in proportion to the extra time taken.</p>
+        <p>Score at least 80% within the time target to earn the next rank above the level you played. This browser keeps your highest earned rank even if you change the difficulty.</p>
       </details>
     </div>
   </div>;
