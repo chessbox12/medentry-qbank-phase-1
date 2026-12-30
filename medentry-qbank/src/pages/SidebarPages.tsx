@@ -31,11 +31,14 @@ import {
   Timer,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Shell, activityNames, sectionNames } from '../components/Shell';
 import { WorkHeatMap, workCounts } from '../components/WorkHeatMap';
 import { useAppState } from '../context';
+import { calendarResources, filterResources, resourceTypes, type CalendarResource } from '../calendarResources';
+import { PlanButton, StudyCell, StudyPlanner } from '../components/StudyPlanner';
 import type { HistoryItem } from '../types';
 import { historySearch } from '../../server/history';
 import { trainerIds } from '../trainers/model';
@@ -659,13 +662,98 @@ function CalendarWeek({ days, today, label }: { days: Date[]; today: Date; label
       const time = `${String(hour).padStart(2, '0')}:${minute}`;
       return <tr key={time} data-time={time}>
         <th scope="row" aria-label={time}>{minute === '00' && `${hour % 12 || 12}${hour < 12 ? 'am' : 'pm'}`}</th>
-        {days.map((day) => <td key={day.getTime()} />)}
+        {days.map(day => <StudyCell key={day.getTime()} day={day} time={time} />)}
       </tr>;
     })}</tbody>
   </table>;
 }
 
+const resourceIcons: Record<string, LucideIcon> = {
+  Modules: BookOpen, 'QBank Attempts': ListChecks, 'Full Mocks': Timer, 'Subtest Mocks': Timer,
+  'Official UCAT Practice Exams': Archive, 'Skills Trainers': Lightbulb,
+};
+
+function CalendarResourceGroup({ name, items, limit }: { name: string; items: CalendarResource[]; limit: number }) {
+  const [count, setCount] = useState(limit);
+  const group = useRef<HTMLElement>(null);
+  const Icon = resourceIcons[name];
+  if (!items.length) return null;
+  return <section ref={group} className="calendar-resource-group" aria-label={name}>
+    <h3>{name}</h3>
+    {items.slice(0, count).map(item => <div className="calendar-resource-row" key={item.id}>
+      <Link to={item.path}><Icon size={16} aria-hidden="true" />{item.title}</Link>
+      <PlanButton item={item} />
+    </div>)}
+    {items.length > count && <button type="button" className="calendar-load-more" aria-label={'Load More ' + name}
+      onClick={() => {
+        setCount(count + limit);
+        requestAnimationFrame(() => group.current?.querySelectorAll<HTMLAnchorElement>('.calendar-resource-row > a')[count]?.focus());
+      }}>Load More</button>}
+  </section>;
+}
+
+function CalendarResources({ items }: { items: CalendarResource[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const [type, setType] = useState('');
+  const [query, setQuery] = useState('');
+  const trigger = useRef<HTMLButtonElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const matches = filterResources(items, type, query);
+  const searching = Boolean(query.trim());
+  const clearQuery = () => {
+    setQuery('');
+    search.current?.focus();
+  };
+
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = 0;
+  }, [type, query]);
+
+  return <>
+    <button className="calendar-resource-trigger" type="button" ref={trigger}
+      aria-expanded={expanded} aria-controls="calendar-resources" onClick={() => setExpanded(!expanded)}>
+      <BookOpen size={15} aria-hidden="true" /> Resources
+    </button>
+    <section className="calendar-resources" id="calendar-resources" data-expanded={expanded}
+      aria-labelledby="calendar-resources-title" onKeyDown={event => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        if (event.target === search.current && query) { event.preventDefault(); clearQuery(); }
+        else if (trigger.current?.offsetWidth) { setExpanded(false); trigger.current.focus(); }
+      }}>
+      <div className="calendar-resources-heading">
+        <h2 id="calendar-resources-title">Resources</h2>
+        <select aria-label="Resource type" value={type} onChange={event => setType(event.target.value)}>
+          <option value="">All Resource Types</option>
+          {resourceTypes.map(name => <option key={name}>{name}</option>)}
+        </select>
+        <div className="calendar-resource-search">
+          <Search size={18} aria-hidden="true" />
+          <input ref={search} type="search" aria-label="Search resources" placeholder="Search" value={query}
+            onChange={event => setQuery(event.target.value)} />
+          {query && <button type="button" aria-label="Clear search" onClick={clearQuery}><X size={16} aria-hidden="true" /></button>}
+        </div>
+      </div>
+      <div ref={list} className="calendar-resource-results">
+        {matches.length ? <>
+          <p role="status" className="visually-hidden">{matches.length} {matches.length === 1 ? 'resource' : 'resources'}</p>
+          {resourceTypes.map(name => <CalendarResourceGroup key={name + ':' + type + ':' + query} name={name}
+            items={matches.filter(item => item.type === name)} limit={type || searching ? 20 : 3} />)}
+        </> : <div className="calendar-resource-empty" role="status">
+          <Info size={20} aria-hidden="true" />
+          <div><h3>{searching ? 'No matches' : 'No resources available'}</h3>
+            <p>{searching ? 'Try another search or resource type.' : type === 'QBank Attempts'
+              ? 'Your practice attempts will appear here.' : 'This resource type is unavailable locally.'}</p>
+          </div>
+        </div>}
+      </div>
+    </section>
+  </>;
+}
+
 function CalendarPage() {
+  const { data } = useAppState();
+  const resources = calendarResources(data);
   const [today, setToday] = useState(() => new Date());
   const [anchor, setAnchor] = useState(today);
   const [view, setView] = useState<'month' | 'week'>('month');
@@ -702,6 +790,8 @@ function CalendarPage() {
   return <Shell>
     <section className="page-card sidebar-destination-page calendar-page" data-reference-status="functional-partial">
       <h1>Calendar</h1>
+      <StudyPlanner items={resources} anchor={anchor} onSave={setAnchor}>
+      <CalendarResources items={resources} />
       <div className="calendar-primary">
         <div className="calendar-month-navigation" role="group" aria-label={`Calendar ${view} navigation`} data-view={view}>
           <div className="calendar-arrows">
@@ -718,25 +808,15 @@ function CalendarPage() {
         <div className="calendar-grid-wrap" role="region" aria-label={`Calendar ${view} dates`} tabIndex={0}>
           {view === 'week' ? <CalendarWeek days={days} today={today} label={label} /> : <table className="calendar-grid" aria-label={label}>
             <thead><tr>{dayHeadings.map(([full, short]) => <th scope="col" key={full}><abbr title={full}>{short}</abbr></th>)}</tr></thead>
-            <tbody>{Array.from({ length: 6 }, (_, row) => <tr key={row}>{days.slice(row * 7, row * 7 + 7).map((day) => <td key={day.getTime()} aria-label={dateFormatter.format(day)} className={sameMonth(day, anchor) ? '' : 'outside-month'}>
+            <tbody>{Array.from({ length: 6 }, (_, row) => <tr key={row}>{days.slice(row * 7, row * 7 + 7).map((day) => <StudyCell key={day.getTime()} day={day} label={dateFormatter.format(day)} outside={!sameMonth(day, anchor)}>
               <span aria-current={sameDate(day, today) ? 'date' : undefined}>{day.getDate()}</span>
-            </td>)}</tr>)}</tbody>
+            </StudyCell>)}</tr>)}</tbody>
           </table>}
         </div>
-        <p className="calendar-data-boundary" role="status">No personal events are loaded in this isolated evaluation. Creating, moving and editing events is unavailable.</p>
+        <p className="calendar-data-boundary" role="status">No personal events are loaded from MedEntry. Use the calendar icon beside a resource to plan a session in this browser.</p>
       </div>
+      </StudyPlanner>
 
-      <section className="calendar-resources" aria-labelledby="calendar-resources-title">
-        <div className="calendar-resources-heading">
-          <h2 id="calendar-resources-title">Resources</h2>
-          <select aria-label="Resource type" disabled><option>All Resource Types</option></select>
-          <div className="calendar-resource-search"><Search size={16} aria-hidden="true" /><input type="search" aria-label="Search resources" placeholder="Search" disabled /></div>
-        </div>
-        <div className="calendar-resource-empty" role="status">
-          <Info size={20} aria-hidden="true" />
-          <div><h3>Resource data is unavailable</h3><p>Connected course, QBank and mock resources are not copied into this local evaluation.</p></div>
-        </div>
-      </section>
     </section>
   </Shell>;
 }

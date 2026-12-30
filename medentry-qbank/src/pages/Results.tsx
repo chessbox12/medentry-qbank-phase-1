@@ -47,7 +47,7 @@ function revealOutcome(chart: HTMLElement, link: HTMLAnchorElement) {
   else if (item.right > right) chart.scrollLeft += Math.ceil(item.right - right);
 }
 
-function revealReturnLink(link: HTMLAnchorElement) {
+function revealReturnLink(link: HTMLElement) {
   const header = link.closest('.app-shell')?.querySelector(':scope > .topbar');
   const top = (header?.getBoundingClientRect().bottom ?? 0) + 8;
   const bottom = document.documentElement.clientHeight - 8;
@@ -481,19 +481,37 @@ function PracticeContinuation({ attempt }: { attempt: Attempt }) {
   useLayoutEffect(() => {
     const panel = menu.current;
     if (!open || !panel) return;
+    const stacked = window.matchMedia("(width < 640px)");
+    const openedStacked = stacked.matches;
+    let closing = false;
+    const close = (restoreFocus: boolean) => {
+      if (closing) return;
+      closing = true;
+      // A pending GO may finish before React commits the closed state.
+      request.current++;
+      setOpen(false);
+      if (restoreFocus && trigger.current) {
+        trigger.current.focus({ preventScroll: true });
+        revealReturnLink(trigger.current);
+      }
+    };
     panel.querySelector<HTMLInputElement>("input:checked")?.focus({ preventScroll: true });
     const dismiss = (event: Event) => {
-      if (event.target instanceof Node && !container.current?.contains(event.target)) setOpen(false);
+      if (event.target instanceof Node && !container.current?.contains(event.target)) close(false);
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setOpen(false);
-      trigger.current?.focus();
+      if (event.key === "Escape") close(true);
     };
-    // Keep the menu reachable after the action moves below Performance.
-    const reveal = () => panel.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const reveal = () => {
+      if (closing) return;
+      // At the phone breakpoint the actions move below Performance.
+      // Dismiss this panel, keeping the radio choice for the next open.
+      if (stacked.matches !== openedStacked) close(true);
+      else panel.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
     const observer = new ResizeObserver(reveal);
     observer.observe(panel);
+    stacked.addEventListener("change", reveal);
     window.addEventListener("resize", reveal);
     document.addEventListener("pointerdown", dismiss);
     document.addEventListener("focusin", dismiss);
@@ -501,6 +519,7 @@ function PracticeContinuation({ attempt }: { attempt: Attempt }) {
     return () => {
       request.current += 1;
       observer.disconnect();
+      stacked.removeEventListener("change", reveal);
       window.removeEventListener("resize", reveal);
       document.removeEventListener("pointerdown", dismiss);
       document.removeEventListener("focusin", dismiss);

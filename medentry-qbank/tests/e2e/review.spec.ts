@@ -114,7 +114,7 @@ test('Subtest Results pairs Review with a guarded local retry on desktop and mob
   await expect(page).toHaveURL(`/attempt/${next.id}`);
 });
 
-test('Keep Practicing repositions, retains the radio choice and opens local setup without starting an attempt', async ({ page, request }) => {
+test('Keep Practicing closes only on a layout change and retains the choice without starting an attempt', async ({ page, request }) => {
   const id = await submittedPractice(request);
   let starts = 0;
   page.on('request', req => {
@@ -154,14 +154,25 @@ test('Keep Practicing repositions, retains the radio choice and opens local setu
   await expect(menu).toHaveCount(0);
   await trigger.press('Enter');
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-  for (const width of [1280, 769, 390, 1280]) {
+  let stacked = false;
+  for (const width of [1280, 769, 640, 639, 390, 640, 1280]) {
     await page.setViewportSize({ width, height: 844 });
+    if (stacked !== (width < 640)) {
+      stacked = !stacked;
+      await expect(menu).toHaveCount(0);
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      await expect(trigger).toBeFocused();
+      await expect(trigger).toBeInViewport({ ratio: 1 });
+      await trigger.press('Enter');
+    }
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(other).toBeFocused();
     await expect(other).toBeChecked();
     await expect.poll(async () => {
       const box = (await menu.boundingBox())!;
       const button = (await trigger.boundingBox())!;
-      return [box.width, box.height, box.x - (width === 390 ? button.x : button.x + button.width), box.y - button.y];
-    }).toEqual([256, 140, width === 390 ? 0 : 14, width === 390 ? -144 : -48]);
+      return [box.width, box.height, box.x - (stacked ? button.x : button.x + button.width), box.y - button.y];
+    }).toEqual([256, 140, stacked ? 0 : 14, stacked ? -144 : -48]);
     const box = (await menu.boundingBox())!;
     expect(await go.boundingBox()).toEqual({ x: box.x + 25, y: box.y + 89, width: 55.3125, height: 34 });
     expect(await same.boundingBox()).toMatchObject({ x: box.x + 25, y: box.y + 27, width: 16, height: 16 });
@@ -174,6 +185,46 @@ test('Keep Practicing repositions, retains the radio choice and opens local setu
   await expect(page).toHaveURL('/ucat/qbank/practice/time');
   await expect(page.getByRole('button', { name: 'START PRACTICE' })).toBeVisible();
   expect(starts).toBe(0);
+});
+
+test('Changing Results layout while GO is checking cancels the late redirect even after reopening', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`/results/${id}`);
+  const trigger = page.getByRole('button', { name: 'KEEP PRACTICING' });
+  const retry = page.getByRole('button', { name: 'Retry Incorrect Questions' });
+  const menu = page.getByRole('dialog', { name: 'Keep practicing' });
+  const go = menu.getByRole('button', { name: 'GO' });
+  const other = menu.getByRole('radio', { name: 'Different Question Type' });
+  await expect(retry).toBeVisible();
+  await trigger.click();
+  await other.check();
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/bootstrap', async route => {
+    const response = await route.fetch();
+    await pending;
+    await route.fulfill({ response, json: { ...await response.json(), bankVersion: 'updated-while-checking' } });
+  }, { times: 1 });
+  try {
+    await go.click();
+    await expect(go).toHaveAttribute('aria-busy', 'true');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(menu).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toBeInViewport({ ratio: 1 });
+    await trigger.press('Enter');
+    await expect(other).toBeFocused();
+    await expect(other).toBeChecked();
+    await expect(go).toHaveAttribute('aria-busy', 'false');
+    release();
+    // The updated bank proves the delayed response reached the app.
+    await expect(retry).toHaveCount(0);
+    await expect(page).toHaveURL(`/results/${id}`);
+    await expect(other).toBeChecked();
+    await go.click();
+    await expect(page).toHaveURL('/ucat/qbank/practice/subtest');
+  } finally { release(); }
 });
 
 test('GO rechecks the bank at click time and dismissal cancels late setup', async ({ page, request }) => {

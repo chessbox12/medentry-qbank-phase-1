@@ -372,6 +372,13 @@ dialog.mock-review-choice::backdrop { background: rgba(73, 73, 73, .8); }
 /* History measurements verified against the authorised 1280px reference. */
 .history-page {
   padding-top: 24px;
+  overflow-anchor: none;
+}
+
+/* The mobile shell already reserves a 56px header and 16px padding
+   above and below the card. Empty filter results must fit the viewport. */
+@media (width <= 768px) {
+  .page-card.history-page { min-height: calc(100dvh - 88px); }
 }
 
 .history-mock-grid, .history-mock-full { padding-top: 23px; }
@@ -670,7 +677,6 @@ dialog.mock-review-choice::backdrop { background: rgba(73, 73, 73, .8); }
 
 .history-filter-sheet::backdrop { background: rgb(0 0 0 / 45%); }
 html:has(.history-filter-sheet[open]) { overflow: hidden; }
-.history-layout { overflow-anchor: none; }
 .history-filter-sheet .icon-button { position: absolute; right: 12px; top: 8px; }
 .history-filter-sheet .history-filter {
   padding: 48px 24px 24px;

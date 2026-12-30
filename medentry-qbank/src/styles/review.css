@@ -166,7 +166,7 @@
   .result-actions .button.wide.outline { letter-spacing: min(1.2px, calc((100cqi - 85px) / 10)); }
 }
 
-@media (max-width: 639px) {
+@media (width < 640px) {
   .page-card.results-page { padding: 16px; }
   .results-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -187,7 +187,7 @@
 @media (min-width: 640px) {
   .subtest-actions { padding-right: 23.5px; }
 }
-@media (max-width: 639px) {
+@media (width < 640px) {
   .subtest-actions { padding-inline: 8px; }
 }
 

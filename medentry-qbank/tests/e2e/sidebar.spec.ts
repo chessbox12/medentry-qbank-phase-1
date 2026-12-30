@@ -1240,7 +1240,7 @@ test('Analytics Errors reflows without refresh at required widths', async ({ pag
   }
 });
 
-test('Calendar exposes the evidenced month shell without personal events or resources', async ({ page }) => {
+test('Calendar month pairs an empty personal calendar with local study resources', async ({ page }) => {
   await page.goto('/ucat/calendar');
   await expect(page.getByRole('heading', { name: 'Calendar', exact: true })).toBeVisible();
   await expect(page.locator('.calendar-page')).toHaveAttribute('data-reference-status', 'functional-partial');
@@ -1255,10 +1255,79 @@ test('Calendar exposes the evidenced month shell without personal events or reso
   await expect(page.locator('.calendar-grid tbody td')).toHaveCount(42);
   await expect(page.locator('.calendar-grid thead th')).toHaveText(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
   await expect(page.getByRole('status').filter({ hasText: 'No personal events are loaded' })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Resource type' })).toBeDisabled();
-  await expect(page.getByRole('searchbox', { name: 'Search resources' })).toBeDisabled();
-  await expect(page.getByText('Resource data is unavailable')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Resource type' })).toBeEnabled();
+  await expect(page.getByRole('searchbox', { name: 'Search resources' })).toBeEnabled();
+  await expect(page.getByRole('region', { name: 'Skills Trainers' }).getByRole('link')).toHaveCount(3);
   await expect(page.getByRole('button', { name: /create|add event/i })).toHaveCount(0);
+});
+
+test('Calendar filters local resources, expands trainer rows and opens an exercise without launching it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/calendar');
+  const panel = page.getByRole('region', { name: 'Resources', exact: true });
+  const groups = panel.getByRole('region', { name: 'Skills Trainers', exact: true });
+  const links = groups.getByRole('link');
+  const more = groups.getByRole('button', { name: 'Load More Skills Trainers' });
+  const type = panel.getByRole('combobox', { name: 'Resource type' });
+  const search = panel.getByRole('searchbox', { name: 'Search resources' });
+  await expect(type.locator('option')).toHaveText(['All Resource Types', 'Modules', 'QBank Attempts', 'Full Mocks',
+    'Subtest Mocks', 'Official UCAT Practice Exams', 'Skills Trainers']);
+  await expect(links).toHaveText(['Arithmetic Trainer', 'Graph Table Trainer', 'Inference Trainer']);
+  await more.press('Enter');
+  await expect(links).toHaveCount(6);
+  await expect(links.nth(3)).toBeFocused();
+  await more.click();
+  await expect(links).toHaveCount(8);
+  await expect(links.nth(6)).toBeFocused();
+  await expect(more).toHaveCount(0);
+  await type.selectOption('Official UCAT Practice Exams');
+  await expect(panel.getByText('No resources available')).toBeVisible();
+  await expect(panel.getByRole('link')).toHaveCount(0);
+  await type.selectOption('Skills Trainers');
+  await expect(links).toHaveCount(8);
+  await search.fill('absent resource');
+  await expect(panel.getByText('No matches')).toBeVisible();
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(search).toBeFocused();
+  await search.fill('  INFE  ');
+  await expect(links).toHaveText(['Inference Trainer']);
+  await panel.getByRole('button', { name: 'Clear search' }).click();
+  await expect(search).toBeFocused();
+  await expect(links).toHaveCount(8);
+  await type.selectOption('');
+  await expect(links).toHaveCount(3);
+  await search.fill('infe');
+  await expect(links).toHaveCount(1);
+  await links.press('Enter');
+  await expect(page).toHaveURL('/ucat/skill-trainers/inference-trainer');
+});
+
+test('Calendar keeps phone resource search separate from week navigation and restores focus', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/ucat/calendar');
+  const trigger = page.getByRole('button', { name: 'Resources', exact: true });
+  const search = page.getByRole('searchbox', { name: 'Search resources' });
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(search).toBeHidden();
+  await page.getByRole('button', { name: 'WEEK', exact: true }).click();
+  await trigger.press('Enter');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await search.fill('keypad');
+  await expect(page.getByRole('link', { name: 'Numeric Keypad Trainer' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await search.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(search).toBeHidden();
+  await expect(page.getByRole('button', { name: 'WEEK', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await trigger.click();
+  await search.fill('graph');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(trigger).toBeHidden();
+  await expect(search).toHaveValue('graph');
+  await expect(page.getByRole('link', { name: 'Graph Table Trainer' })).toBeVisible();
 });
 
 test('Calendar month and view controls change only the isolated local shell', async ({ page }) => {
@@ -1315,8 +1384,8 @@ test('Calendar Week follows Sunday boundaries through New Year with keyboard nav
   await expect(grid.locator('tbody th').last()).toHaveAccessibleName('23:30');
   await expect(grid.locator('tbody td')).toHaveCount(336);
   expect(await grid.locator('tbody td').evaluateAll((nodes) => nodes.every((node) => node.childNodes.length === 0))).toBe(true);
-  await expect(page.getByRole('combobox', { name: 'Resource type' })).toBeDisabled();
-  await expect(page.getByRole('searchbox', { name: 'Search resources' })).toBeDisabled();
+  await expect(page.getByRole('combobox', { name: 'Resource type' })).toBeEnabled();
+  await expect(page.getByRole('searchbox', { name: 'Search resources' })).toBeEnabled();
 
   await next.press('Space');
   await expect(next).toBeFocused();
@@ -1349,6 +1418,10 @@ test('Calendar desktop geometry and phone controls survive resize and reload', a
   await expect.poll(() => rect('.calendar-today')).toEqual([659, 171, 96, 52]);
   await expect.poll(() => rect('.calendar-grid thead th')).toEqual([313, 251, 95, 57]);
   await expect.poll(() => rect('.calendar-grid tbody td')).toEqual([313, 308, 95, 73]);
+  await expect.poll(() => rect('.calendar-resources')).toEqual([1002, 168, 222, 596]);
+  await expect.poll(() => rect('.calendar-resources-heading select')).toEqual([1027, 220, 197, 50]);
+  await expect.poll(() => rect('.calendar-resource-search input')).toEqual([1027, 286, 197, 48]);
+  await expect.poll(() => rect('.calendar-resource-results')).toEqual([1027, 334, 197, 430]);
   const week = page.getByRole('button', { name: 'WEEK', exact: true });
   await week.hover();
   await expect(week).toHaveCSS('background-color', 'rgb(242, 71, 58)');

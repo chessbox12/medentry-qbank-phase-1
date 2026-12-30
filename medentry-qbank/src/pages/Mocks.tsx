@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowRight, ChartNoAxesColumnIncreasing, Info, Search } from 'lucide-react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { ClearAttemptDialog } from '../components/ClearAttemptDialog';
 import { Shell, SectionIcon, sectionNames } from '../components/Shell';
@@ -84,6 +84,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   const { data, loading, error, refresh } = useAppState();
   const navigate = useNavigate();
   const { sectionId } = useParams();
+  const { hash } = useLocation();
   const requestedSection = mockSections.find((_, index) => String(index + 1) === sectionId);
   const section = requestedSection ?? 'VR';
   const sectionRail = useSelectionRail<HTMLElement>(section, Boolean(data) && kind === 'subtest');
@@ -128,6 +129,16 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   };
   const fixtureDefinitions = useMemo(() => data?.definitions.filter((definition) => definition.type === kind && definition.available === true && definition.rehearsal === true && (kind === 'full' || definition.section === section)) ?? [], [data, kind, section]);
   const definitions = useMemo(() => [...catalogDefinitions(kind, section), ...fixtureDefinitions], [fixtureDefinitions, kind, section]);
+  const reached = useRef('');
+  useLayoutEffect(() => {
+    if (!hash) { reached.current = ''; return; }
+    if (hash === reached.current || !fixtureDefinitions.some(d => '#mock-' + d.id === hash)) return;
+    const card = document.getElementById(hash.slice(1));
+    if (!card) return;
+    reached.current = hash;
+    card.focus({ preventScroll: true });
+    card.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }, [hash, fixtureDefinitions]);
   // A quit rehearsal keeps running while the catalogue is open. Let the
   // adapter decide whether the deadline leads to results or a section break.
   const nextDeadline = data?.attempts.reduce((earliest, attempt) => {
@@ -303,7 +314,9 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
           const active = activeFor(definition);
           const completed = completedFor(definition);
           const restartRequired = Boolean(active && isStale(active));
-          return <div className={`mock-row ${!definition.available ? 'disabled' : ''} ${definition.rehearsal ? 'rehearsal' : 'official'}`} key={definition.id}><div>
+          return <div className={`mock-row ${!definition.available ? 'disabled' : ''} ${definition.rehearsal ? 'rehearsal' : 'official'}`}
+            id={definition.rehearsal ? 'mock-' + definition.id : undefined} tabIndex={definition.rehearsal ? -1 : undefined}
+            key={definition.id}><div>
             <strong>{definition.label}</strong>
             <span className="mock-reference">Mock Ref. {definition.reference} <Info size={13} />{definition.rehearsal && <em className="rehearsal-badge">ISOLATED REHEARSAL</em>}</span>
             {kind === 'full' && definition.available && definition.rehearsal === true &&
