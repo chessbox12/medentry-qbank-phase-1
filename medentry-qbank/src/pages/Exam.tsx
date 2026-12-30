@@ -709,10 +709,16 @@ function QuestionView({ attemptId, question, response, onChange }: { attemptId: 
     const body = layout.parentElement!;
     const answers = layout.querySelector<HTMLElement>('.answer-pane')!;
     const choices = answers.querySelector<HTMLElement>('.dm-statement-workspace, .option-list')!;
-    // The scroller changes at the mobile breakpoint. A previous question's
-    // scroll position must not strand the new prompt above the viewport.
-    body.scrollTop = layout.scrollTop = answers.scrollTop = 0;
+    // Browsers can restore an old offset when overflow switches from visible
+    // or clip back to auto. Reset each scroller once per question, when it
+    // actually owns scroll, before bringing any focused choice into view.
+    const pendingReset = new Set([body, layout, answers]);
     const fitAnswers = () => {
+      for (const pane of pendingReset) {
+        if (getComputedStyle(pane).overflowY !== 'auto') continue;
+        pane.scrollTop = 0;
+        pendingReset.delete(pane);
+      }
       const bounds = body.getBoundingClientRect();
       const box = choices.getBoundingClientRect();
       // Measure the unscrolled content, not its instantaneous position.

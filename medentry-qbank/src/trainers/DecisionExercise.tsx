@@ -44,8 +44,9 @@ function LogicDiagram({ model }: { model: ReturnType<typeof syllogism> }) {
   </div>;
 }
 
-export function DecisionExercise({ id, level, seed, data, update, finish, calculator, timer, review, preview }: ExerciseProps) {
-  const model = useMemo(() => id === 'syllogisms' ? syllogism(seed, level) : venn(seed, level), [id, level, seed]);
+export function DecisionExercise({ id, level, seed, syllogismVersion, data, update, finish, calculator, timer, review, preview }: ExerciseProps) {
+  const model = useMemo(() => id === 'syllogisms' ? syllogism(seed, level, syllogismVersion) : venn(seed, level),
+    [id, level, seed, syllogismVersion]);
   const { questions } = model;
   const index = questions[Number(data.index)] ? Number(data.index) : 0;
   const question = questions[index];

@@ -416,6 +416,94 @@ for (const section of ['VR', 'DM', 'QR', 'SJT']) {
   });
 }
 
+test('SJT resets stale scroll across layout changes, Navigator and Prescore jumps', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const created = await request.post(root, {
+    data: { activityType: 'practice', section: 'SJT', questionCount: 5, mode: 'untimed' },
+  });
+  expect(created.ok()).toBeTruthy();
+  const { id } = await created.json() as Attempt;
+  const size = (width: number) => page.setViewportSize({ width, height: 320 });
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  const divider = page.getByRole('separator');
+  const answers = page.locator('.answer-pane');
+  const last = answers.getByRole('radio').last();
+  const navigator = page.getByRole('button', { name: 'Navigator', exact: true });
+  const expectTop = async (position: number) => {
+    await expect(page.locator('.exam-status')).toContainText(`${position} of 5`);
+    // Check the viewport before an action can scroll the prompt into view.
+    await expect.poll(() => answers.evaluate(pane => {
+      const layout = pane.parentElement!;
+      const body = layout.parentElement!;
+      const prompt = pane.querySelector('h2')!.getBoundingClientRect();
+      const bounds = body.getBoundingClientRect();
+      return !body.scrollTop && !layout.scrollTop && !pane.scrollTop
+        && prompt.top >= bounds.top && prompt.top < bounds.bottom;
+    })).toBe(true);
+  };
+  try {
+    await size(769);
+    await page.goto(`/attempt/${id}`);
+    await next.click();
+    await divider.press('End');
+    await expect(divider).toHaveAttribute('aria-valuenow', '75');
+    await page.keyboard.press('Tab');
+    await expect(answers.getByRole('radio').first()).toBeFocused();
+    await page.keyboard.press('Space');
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+    await expect(last).toBeChecked();
+    await expectAnswerReachable(last);
+    await expect.poll(() => answers.evaluate(pane => pane.scrollTop)).toBeGreaterThan(0);
+    await size(568);
+    await expectAnswerReachable(last);
+    await next.click();
+    await expectTop(3);
+    await size(769);
+    await expectTop(3);
+    await expect(divider).toHaveAttribute('aria-valuenow', '75');
+
+    // Neither resizing within the same layout nor cancelling an overlay
+    // should discard a deliberate scroll on the current question.
+    await answers.evaluate(pane => { pane.scrollTop = 80; });
+    await size(772);
+    await navigator.click();
+    await expect(page.getByRole('dialog', { name: 'Navigator' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(navigator).toBeFocused();
+    await expect.poll(() => answers.evaluate(pane => pane.scrollTop)).toBeGreaterThan(0);
+
+    await size(568);
+    const layout = page.locator('.question-layout');
+    await layout.evaluate(pane => { pane.scrollTop = 80; });
+    await expect.poll(() => layout.evaluate(pane => pane.scrollTop)).toBeGreaterThan(0);
+    await size(769);
+    await page.getByRole('button', { name: 'Previous', exact: true }).click();
+    await expectTop(2);
+    await size(568);
+    await expectTop(2);
+    await expect(last).toBeChecked();
+    await size(769);
+    await last.focus();
+    await expectAnswerReachable(last);
+    await size(568);
+    await expectAnswerReachable(last);
+    await navigator.click();
+    await page.getByRole('dialog', { name: 'Navigator' }).getByRole('button', { name: 'Question 5' }).click();
+    await size(769);
+    await expectTop(5);
+    await next.click();
+    await expect(page.getByRole('heading', { name: /Review Prescore/ })).toBeVisible();
+    await size(568);
+    await page.getByRole('button', { name: 'Question 2', exact: true }).click();
+    await expectTop(2);
+    await size(769);
+    await expectTop(2);
+    await expect(last).toBeChecked();
+  } finally {
+    expect((await request.delete(`${root}/${id}`)).ok()).toBeTruthy();
+  }
+});
+
 test('ordinary Practice quit confirmation preserves the in-progress attempt', async ({ page, request }) => {
   const started = await request.post('http://127.0.0.1:4173/api/attempts', {
     data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'untimed' },

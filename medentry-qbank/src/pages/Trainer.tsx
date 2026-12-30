@@ -307,7 +307,9 @@ function Session({ id }: { id: TrainerId }) {
       <div hidden={!expanded} id="tr-instructions">
         <p>{id === 'inference' && !round.inferenceVersion
           ? 'Select two sentences that support each conclusion. Select a sentence again to remove it. Complete each pair before moving on.'
-          : instructions}</p>
+          : id === 'syllogisms' && !round.syllogismVersion
+            ? 'This saved round uses the earlier rules. Each named group has at least one member. “Some” means at least one, possibly all. Choose Yes only if the statement must follow.'
+            : instructions}</p>
         <p>{setup ? 'Select Level to adjust difficulty and timing, then press Start.' : 'Use the Skill Trainers link to return to the catalogue.'}</p>
       </div>
       {setup && <TrainerStats id={id} store={store} settings={() => setPanel('Level and timing')} />}

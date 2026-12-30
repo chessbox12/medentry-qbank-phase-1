@@ -32,6 +32,7 @@ function validStepTimes(r: Round) {
 function validRound(r: Round, id: TrainerId) {
   return r && r.id === id && Number.isSafeInteger(r.seed) && validLevel(r.level) && [1, 1.5, 2].includes(r.pace)
     && (r.inferenceVersion === undefined || (id === 'inference' && r.inferenceVersion === 2))
+    && (r.syllogismVersion === undefined || (id === 'syllogisms' && r.syllogismVersion === 2))
     && validTime(r.started) && validTime(r.elapsedMs) && validTime(r.limitMs) && r.limitMs > 0
     && r.data && typeof r.data === 'object' && !Array.isArray(r.data)
     && Object.values(r.data).every(s => typeof s === 'string')

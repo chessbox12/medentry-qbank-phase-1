@@ -4,6 +4,26 @@ import { isValidQuestionResponse } from './response-validation.js';
 
 export const dmMaximumCategories = 4;
 
+// Keep passages together even if an individual item was previously retried.
+// Stable ties retain the original bank order. Retrying saved IDs bypasses this.
+export function leastSeenFirst(ids: string[], history: Iterable<string[]>, group: (id: string) => string | undefined) {
+  const frequency = new Map<string, number>();
+  for (const attempt of history) {
+    if (!Array.isArray(attempt)) continue;
+    for (const id of new Set(attempt)) frequency.set(id, (frequency.get(id) ?? 0) + 1);
+  }
+  if (!frequency.size) return ids;
+  const units = new Map<string, { ids: string[]; seen: number }>();
+  for (const id of ids) {
+    const key = group(id) === undefined ? 'question:' + id : 'unit:' + group(id);
+    const unit = units.get(key) ?? { ids: [], seen: 0 };
+    unit.ids.push(id);
+    unit.seen = Math.max(unit.seen, frequency.get(id) ?? 0);
+    units.set(key, unit);
+  }
+  return Array.from(units.values()).sort((a, b) => a.seen - b.seen).flatMap(unit => unit.ids);
+}
+
 // Validate against the whole current bank, before reservations or a retry
 // narrow the pool. An omitted/empty filter is the legacy All request.
 export function validateDmCategories(categories: string[] | undefined, bank: Iterable<string>) {

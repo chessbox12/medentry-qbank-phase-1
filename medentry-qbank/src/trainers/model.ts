@@ -10,6 +10,8 @@ export interface ScoringProps {
   id: TrainerId;
   // Unversioned Inference drafts and results used one passage for all three questions.
   inferenceVersion?: 2;
+  // Unversioned Syllogisms treated 'some' as a single existential witness.
+  syllogismVersion?: 2;
   level: number;
   seed: number;
   data: Answers;

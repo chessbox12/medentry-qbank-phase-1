@@ -54,6 +54,15 @@ function historyStartTime(attempt: HistoryItem) {
     ?? parseHistoryDate(attempt.submittedAt)?.getTime() ?? Number.MAX_SAFE_INTEGER;
 }
 
+// A saved summary can outlive its definition. Only current, explicitly
+// available rehearsals can be resumed or started again from History.
+function canUseAttempt(data: Bootstrap | null, attempt: HistoryItem) {
+  return attempt.activityType === 'practice' || Boolean(data?.definitions.some(definition =>
+    definition.id === attempt.definitionId && definition.type === attempt.activityType
+    && definition.rehearsal === true && definition.available === true
+    && (definition.type === 'full' || definition.section === attempt.section)));
+}
+
 export function History() {
   const { data, loading, error, refresh } = useAppState();
   const navigate = useNavigate();
@@ -88,6 +97,20 @@ export function History() {
   const actionRef = useRef('');
   const operationRef = useRef(0);
   const removeTriggerRef = useRef<HTMLElement | null>(null);
+  // Include attempts hidden by the Complete filter. A quit mock can expire
+  // while that list is empty. Only the adapter decides what happens next.
+  const nextDeadline = data?.attempts.reduce((earliest, attempt) => {
+    if (tab === 'practice' || attempt.activityType !== tab || attempt.status !== 'active'
+      || attempt.mode !== 'timed' || !attempt.deadline || attempt.bankVersion !== data.bankVersion
+      || removedAttemptIds.has(attempt.id) || !canUseAttempt(data, attempt)) return earliest;
+    return Math.min(earliest, attempt.deadline);
+  }, Infinity) ?? Infinity;
+  useEffect(() => {
+    if (busy || removeId || !Number.isFinite(nextDeadline)) return;
+    const timer = window.setTimeout(() => { void refresh().catch(() => undefined); },
+      Math.max(0, nextDeadline - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [busy, nextDeadline, refresh, removeId]);
   useLayoutEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -191,9 +214,9 @@ export function History() {
       }
     }
   };
-  const retry = async (attempt: { id: string; activityType: ActivityType; definitionId: string | null }) => {
+  const retry = async (attempt: HistoryItem) => {
     const action = `retry:${attempt.id}`;
-    if (actionRef.current) return;
+    if (actionRef.current || !canUseAttempt(data, attempt)) return;
     const operation = ++operationRef.current;
     const isCurrent = () => mountedRef.current && operationRef.current === operation;
     actionRef.current = action;
@@ -202,9 +225,9 @@ export function History() {
       const nextAttempt = attempt.activityType === 'subtest' && attempt.definitionId
         ? await api.start({ activityType: 'subtest', definitionId: attempt.definitionId })
         : await api.retry(attempt.id);
-      if (!isCurrent()) { void refresh().catch(() => undefined); return; }
-      try { await refresh(); } catch { /* The destination loads the created attempt directly. */ }
+      // The timer is already running. Exam fetches the attempt directly.
       if (isCurrent()) navigate(`/attempt/${nextAttempt.id}`);
+      void refresh().catch(() => undefined);
     }
     catch (cause) { if (isCurrent()) setActionError(cause instanceof Error ? cause.message : 'Incorrect questions could not be retried.'); }
     finally {
@@ -214,9 +237,9 @@ export function History() {
       }
     }
   };
-  const restart = async (attempt: { id: string; activityType: ActivityType; definitionId: string | null }) => {
+  const restart = async (attempt: HistoryItem) => {
     const action = `restart:${attempt.id}`;
-    if (actionRef.current) return;
+    if (actionRef.current || !canUseAttempt(data, attempt)) return;
     const operation = ++operationRef.current;
     const isCurrent = () => mountedRef.current && operationRef.current === operation;
     actionRef.current = action;
@@ -232,12 +255,8 @@ export function History() {
         if (isCurrent()) navigate('/ucat/qbank/practice/subtest');
       } else if (attempt.definitionId) {
         const nextAttempt = await api.start({ activityType: attempt.activityType, definitionId: attempt.definitionId });
-        if (!isCurrent()) { void refresh().catch(() => undefined); return; }
-        try { await refresh(); } catch { /* The destination loads the replacement directly. */ }
         if (isCurrent()) navigate(`/attempt/${nextAttempt.id}`);
-      } else {
-        try { await refresh(); } catch { /* The catalogue can recover on its next load. */ }
-        if (isCurrent()) navigate(attempt.activityType === 'full' ? '/ucat/qbank/full-exam-mocks' : '/ucat/qbank/subtest-mocks');
+        void refresh().catch(() => undefined);
       }
     }
     catch (cause) {
@@ -279,6 +298,10 @@ export function History() {
   if (!data) return <Shell><div className="page-card history-page"><h1>History</h1><HistoryBootstrapBoundary loading={loading} error={error} onRetry={() => { void refresh().catch(() => undefined); }} /></div></Shell>;
 
   return <Shell><div className="page-card history-page"><h1>History</h1>{!removeId && actionError && <p className="error-text" role="alert">{actionError}</p>}
+    {error && tab !== 'practice' && <p className="error-text" role="alert">
+      Mock history could not be refreshed.{' '}
+      <button className="text-button" onClick={() => { void refresh().catch(() => undefined); }}>TRY AGAIN</button>
+    </p>}
     {data.pendingExpiry && <p role="alert" className="error-text">
       This browser could not save a mock that ran out of time. You can still review your results.
       {' '}Free up storage, then <button className="text-button" onClick={() => { void refresh().catch(() => undefined); }}>try saving again</button>.
@@ -296,14 +319,36 @@ export function History() {
       {view === 'questions' ? questionsLoading ? <div className="history-loading">Loading question history…</div> : questionHistory.length ? <div className="question-history-list">{questionHistory.map(({ attempt, question, index, attemptNumber }) => <Link className="question-history-row" to={`/review/${attempt.id}/${index + 1}`} aria-label={`Review ${sectionNames[question.section]} question from attempt ${attemptNumber}`} key={`${attempt.id}-${question.id}`}><span className="question-history-icon" aria-hidden="true"><CircleHelp size={22} /></span><span className="question-history-copy"><span className="question-history-heading"><strong>{sectionNames[question.section]}</strong><span className="attempt-pill">Attempt: {attemptNumber}</span></span><span className="question-history-meta">{sectionNames[question.section]} / {question.category} / {formatHistoryDate(attempt.submittedAt)}</span></span></Link>)}</div> : failedAttempts ? null : <EmptyState title="No question history" detail="No completed questions match the selected filters." /> : attempts.length ? <div className="history-list">{attempts.map((attempt) => {
         const count = Object.values(attempt.questionIds).flat().length;
         const displaySection = attempt.section ?? 'VR';
-        const restartRequired = attempt.status !== 'submitted' && Boolean(data && attempt.bankVersion !== data.bankVersion);
+        const available = canUseAttempt(data, attempt);
+        const restartRequired = available && attempt.status !== 'submitted' && attempt.bankVersion !== data.bankVersion;
         const score = attempt.score;
         const validScore = hasValidScore(score, attempt);
         const retryCandidate = attempt.activityType === 'practice' && attempt.status === 'submitted'
           && validScore && score.incorrect + score.partial + score.unanswered > 0;
         const retryUnavailable = retryCandidate && !canPracticeAgain(attempt, error ? null : data);
-        const canRetry = attempt.activityType === 'subtest' || (retryCandidate && !retryUnavailable);
-        return <article className="history-row" key={attempt.id}><span className="section-bubble pink"><SectionIcon section={displaySection} size={22} /></span><div className="history-copy"><strong>{attempt.label}</strong><span>{count} Questions{attempt.submittedAt ? ` / ${formatHistoryTimestamp(attempt.submittedAt)}` : attempt.status === 'submitted' ? ' / Submission date unavailable' : ''}</span>{restartRequired && <span className="stale-attempt-note" role="status">Question bank updated · restart required</span>}{retryUnavailable && <span className="stale-attempt-note" role="status">Retry is unavailable for this saved attempt.</span>}</div><div className="history-actions">{attempt.status !== 'submitted' ? restartRequired ? <><button className="text-button" disabled={busy} onClick={() => restart(attempt)}>CLEAR &amp; RESTART</button><button className="icon-button" disabled={busy} aria-label={`Delete ${attempt.label}`} onClick={(event) => openRemove(event.currentTarget, attempt.id)}><Trash2 size={16} /></button></> : <><button className="text-button" disabled={busy} onClick={() => navigate(`/attempt/${attempt.id}`)}>CONTINUE</button><button className="icon-button" disabled={busy} aria-label={`Delete ${attempt.label}`} onClick={(event) => openRemove(event.currentTarget, attempt.id)}><Trash2 size={16} /></button></> : <><span className="history-score">{validScore ? `${score.earned}/${score.possible}` : 'Score unavailable'}</span><button className="text-button green" disabled={busy} onClick={() => navigate(`/results/${attempt.id}`)}>REVIEW</button>{canRetry && <button className="text-button" disabled={busy} onClick={() => retry(attempt)}>RETRY</button>}</>}</div></article>;
+        const canRetry = (available && attempt.activityType === 'subtest') || (retryCandidate && !retryUnavailable);
+        return <article className="history-row" key={attempt.id}>
+          <span className="section-bubble pink"><SectionIcon section={displaySection} size={22} /></span>
+          <div className="history-copy">
+            <strong>{attempt.label}</strong>
+            <span>{count} Questions{attempt.submittedAt ? ` / ${formatHistoryTimestamp(attempt.submittedAt)}` : attempt.status === 'submitted' ? ' / Submission date unavailable' : ''}</span>
+            {restartRequired && <span className="stale-attempt-note" role="status">Question bank updated · restart required</span>}
+            {!available && attempt.status !== 'submitted' && <span className="stale-attempt-note" role="status">This mock is unavailable.</span>}
+            {retryUnavailable && <span className="stale-attempt-note" role="status">Retry is unavailable for this saved attempt.</span>}
+          </div>
+          <div className="history-actions">
+            {attempt.status === 'submitted' ? <>
+              <span className="history-score">{validScore ? `${score.earned}/${score.possible}` : 'Score unavailable'}</span>
+              <button className="text-button green" disabled={busy} onClick={() => navigate(`/results/${attempt.id}`)}>REVIEW</button>
+              {canRetry && <button className="text-button" disabled={busy} onClick={() => retry(attempt)}>RETRY</button>}
+            </> : available && <>
+              {restartRequired
+                ? <button className="text-button" disabled={busy} onClick={() => restart(attempt)}>CLEAR &amp; RESTART</button>
+                : <button className="text-button" disabled={busy} onClick={() => navigate(`/attempt/${attempt.id}`)}>CONTINUE</button>}
+              <button className="icon-button" disabled={busy} aria-label={`Delete ${attempt.label}`} onClick={(event) => openRemove(event.currentTarget, attempt.id)}><Trash2 size={16} /></button>
+            </>}
+          </div>
+        </article>;
       })}</div> : <EmptyState title="No matching attempts" detail="No attempts match the selected filters." />}
     </section><aside className="history-filter"><h3>Filter</h3><label>Subtest<select value={section} onChange={(event) => { updateFilters(event.target.value as Section | '', '', status); }}><option value="">Select</option>{(['VR', 'DM', 'QR', 'SJT'] as Section[]).map((value) => <option key={value} value={value}>{sectionNames[value]}</option>)}</select></label>
       {categories.size > 0 && <label>Category<select value={category} onChange={(event) => updateFilters(section, event.target.value, status)}>

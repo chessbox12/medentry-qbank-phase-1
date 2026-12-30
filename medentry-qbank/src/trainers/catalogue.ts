@@ -15,7 +15,7 @@ export const catalogue: Record<TrainerId, [string, number, string, string]> = {
     'Read each clear group of words as it moves through the passage. When the passage clears, answer four questions. The timer counts up during the questions.',
     'Keep your gaze near the centre of each group. Follow changes of topic and remember what the author says about each one.'],
   syllogisms: ['Syllogisms', 120,
-    'Decide if each statement must follow from the premises. Every named group contains at least one member. Some means at least one. Choose No if a statement is merely possible.',
+    'Choose Yes only if the statement must follow. Each named group has at least one member. “Some” means more than one but fewer than all. “Only A are B” means every B belongs to A. Choose No if the statement is merely possible.',
     'Try drawing a counterexample. If all desks are flags, a flag could still be outside the group of desks. Ignore what the words mean in everyday life.'],
   'venn-diagram': ['Venn Diagram', 90,
     'Use the shape key to identify each set. Add the numbers in the requested sections. “Or” includes the overlap. Pick one answer and continue to see the worked solutions at the end.',
@@ -46,6 +46,7 @@ export function startRound(id: TrainerId, store: TrainerStore, seed: number, sta
     : id === 'graph-table' ? base * 2 * graphCount(level) : base;
   const round: Round = { id, seed, started, level, pace, limitMs, elapsedMs: 0, data: {} };
   if (id === 'inference') round.inferenceVersion = 2;
+  if (id === 'syllogisms') round.syllogismVersion = 2;
   return round;
 }
 

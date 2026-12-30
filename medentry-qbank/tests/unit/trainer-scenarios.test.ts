@@ -34,7 +34,7 @@ function exercise(id: TrainerId, seed: number, level: number) {
     }
     case 'syllogisms':
     case 'venn-diagram': {
-      const board = id === 'syllogisms' ? syllogism(seed, level) : venn(seed, level);
+      const board = id === 'syllogisms' ? syllogism(seed, level, 2) : venn(seed, level);
       return steps('cells' in board ? board.cells : board.premises,
         board.questions.map((q, i) => ({ ['answer' + i]: q.answer })));
     }

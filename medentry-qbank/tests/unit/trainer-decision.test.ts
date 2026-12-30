@@ -2,6 +2,48 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { scoreDecision, syllogism, venn } from '../../src/trainers/decision.js';
+import { scoreRound, startRound } from '../../src/trainers/catalogue.js';
+import { emptyStore, finishRound, parseStore } from '../../src/trainers/progress.js';
+
+// Independent model checker for the displayed version-two sentences. Count
+// named individuals directly. Two copies of each permitted type suffice:
+// no rule can distinguish a count of two from a larger count.
+function statement(text: string) {
+  const match = /^(All|No|Some|Only) (\w+) are (not )?(\w+)$/.exec(text);
+  if (!match) throw Error(text);
+  const [, quantifier, subject, negative, object] = match;
+  const group = (item: string[]) => item.includes(quantifier === 'Only' ? object : subject);
+  const fits = (item: string[]) => group(item) &&
+    item.includes(quantifier === 'Only' ? subject : object) !== !!negative;
+  const permits = (item: string[]) => quantifier === 'Some' || !group(item) || (quantifier === 'No' ? !fits(item) : fits(item));
+  const holds = (population: string[][]) => quantifier === 'Some'
+    ? population.filter(fits).length >= 2 && population.some(i => group(i) && !fits(i))
+    : population.every(permits);
+  return { group, fits, holds, permits, quantifier };
+}
+
+function checkStatements(labels: string[], premises: string, questions: { text: string; answer: string }[]) {
+  const rules = premises.slice(0, -1).split('. ').map(statement);
+  const types = labels.reduce<string[][]>((sets, label) => [...sets, ...sets.map(s => [...s, label])], [[]])
+    .filter(i => i.length && rules.every(rule => rule.permits(i)));
+  const all = types.concat(types);
+  const valid = (population: string[][]) => labels.every(label => population.some(i => i.includes(label)))
+    && rules.every(rule => rule.holds(population));
+  expect(valid(all), premises).toBe(true);
+  for (const q of questions) {
+    const claim = statement(q.text);
+    const samples = [all];
+    if (claim.quantifier === 'Some') {
+      // To violate "some", either every subject matches, or at most one does.
+      // Keep all unrestricted individuals in each counterexample.
+      samples.push(all.filter(i => !claim.group(i) || claim.fits(i)));
+      const outside = all.filter(i => !claim.fits(i));
+      samples.push(outside, ...types.filter(claim.fits).map(item => [...outside, item]));
+    }
+    const refuted = samples.some(items => valid(items) && !claim.holds(items));
+    expect(q.answer, premises + ' ' + q.text).toBe(refuted ? 'No' : 'Yes');
+  }
+}
 
 // Check the displayed prose directly. An independent satisfiability test
 // constructs a separate item for every existence requirement, then propagates
@@ -65,6 +107,37 @@ function satisfies(prompt: string, groups: string[]) {
 }
 
 describe('Decision Making trainers', () => {
+  it('checks the strict meaning of Some and the direction of Only across all difficulties', () => {
+    const variation = new Set<string>();
+    for (let level = 1; level <= 10; level++) for (let seed = 0; seed < 100; seed++) {
+      const round = startRound('syllogisms', { ...emptyStore(), level }, seed, 1000);
+      expect(round.syllogismVersion).toBe(2);
+      const { labels, questions, premises } = syllogism(seed, level, round.syllogismVersion);
+      checkStatements(labels, premises, questions);
+      expect(new Set(questions.map(q => q.answer))).toEqual(new Set(['Yes', 'No']));
+      expect(new Set(questions.map(q => q.text)).size).toBe(questions.length);
+      for (const q of questions) variation.add(q.text.split(' ')[0] + q.answer);
+    }
+    for (const type of ['SomeYes', 'SomeNo', 'OnlyYes', 'OnlyNo']) expect(variation).toContain(type);
+  });
+
+  it('keeps old syllogism drafts and history on the same rules and rejects foreign versions', () => {
+    for (const version of [undefined, 2] as const) {
+      const store = { ...emptyStore(), level: 8 };
+      const draft = { ...startRound('syllogisms', store, 121, 100), syllogismVersion: version };
+      const { questions } = syllogism(draft.seed, draft.level, version);
+      draft.data = Object.fromEntries(questions.map((q, i) => ['answer' + i, q.answer]));
+      const restored = parseStore(JSON.stringify({ ...store, draft }), 'syllogisms');
+      expect(restored.draft?.syllogismVersion).toBe(version);
+      expect(scoreRound(restored.draft!).correct).toBe(questions.length);
+      const completed = finishRound(restored, restored.draft!, scoreRound(restored.draft!), 200);
+      const saved = parseStore(JSON.stringify(completed), 'syllogisms').history[0];
+      expect(saved.syllogismVersion).toBe(version);
+      expect(scoreRound(saved).correct).toBe(questions.length);
+      expect(parseStore(JSON.stringify({ ...store, draft: { ...draft, syllogismVersion: 3 } }), 'syllogisms').draft).toBeUndefined();
+    }
+  });
+
   it('has satisfiable premises and exactly the conclusions proved by contradiction from the displayed rules', () => {
     for (let level = 1; level <= 10; level++) for (let seed = 0; seed < 80; seed++) {
       const { labels, questions, premises } = syllogism(seed, level);

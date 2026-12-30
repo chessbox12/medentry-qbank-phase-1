@@ -10,7 +10,7 @@ import { historySummary } from './history.js';
 import { databaseIdentity, db, resetForTests } from './db.js';
 import { authorizeAttemptAsset, BANK_VERSION, definitions, isImportedSection, publicQuestion, QUESTION_SOURCE, questionById, questionIds, rehearsalQuestionIds, readImportedAsset, responseScore, scopeImportedAssets } from './question-source.js';
 import { scoreAttempt } from './scoring.js';
-import { activePracticeIds, completePassageGroups, hasRetryReview, readableReview, passageUnitQuestionCounts, practiceAvailability, reachablePassageQuestionCounts, retryInventory, selectExactPassageQuestions, validateDmCategories } from './practice-selection.js';
+import { activePracticeIds, completePassageGroups, hasRetryReview, leastSeenFirst, readableReview, passageUnitQuestionCounts, practiceAvailability, reachablePassageQuestionCounts, retryInventory, selectExactPassageQuestions, validateDmCategories } from './practice-selection.js';
 
 type Row = Record<string, any>;
 const sections: Section[] = ['VR', 'DM', 'QR', 'SJT'];
@@ -58,11 +58,14 @@ function remainingPracticeIds(section: Section) {
   const rows = db.prepare("SELECT question_ids FROM attempts WHERE activity_type='practice' AND status='active' AND practice_reserved=1 AND section=? AND bank_version=?")
     .all(section, BANK_VERSION) as Array<{ question_ids: string }>;
   const ids = questionIds(section);
-  if (!rows.length) return ids;
   const reserved = new Set(rows.flatMap(row => parse(row.question_ids, emptyQuestionMap())[section]));
   const available = ids.filter(id => !reserved.has(id));
-  if (section !== 'VR' || !isImportedSection(section)) return available;
-  return completePassageGroups(ids, available, selectionMetadata).flat();
+  if (!isImportedSection(section)) return available;
+  const completed = db.prepare("SELECT question_ids FROM attempts WHERE activity_type='practice' AND status='submitted' AND section=? AND bank_version=?")
+    .all(section, BANK_VERSION) as Array<{ question_ids: string }>;
+  const eligible = section === 'VR' ? completePassageGroups(ids, available, selectionMetadata).flat() : available;
+  return leastSeenFirst(eligible, completed.map(row => parse(row.question_ids, emptyQuestionMap())?.[section]),
+    id => selectionMetadata(id)?.groupId);
 }
 
 function categoryCounts(section: Section, sectionIds = questionIds(section)) {
@@ -336,7 +339,7 @@ function createAttempt(input: StartInput) {
       : activePracticeIds(questionIds(section), input.retryQuestionIds);
     const filtered = input.categories?.length ? sectionQuestions.filter((id) => input.categories?.includes(selectionMetadata(id)?.category ?? '')) : sectionQuestions;
     const preserveVrPassages = section === 'VR' && isImportedSection(section) && !Array.isArray(input.retryQuestionIds);
-    const passageGroups = preserveVrPassages ? completePassageGroups(questionIds(section), filtered, selectionMetadata) : [];
+    const passageGroups = preserveVrPassages ? completePassageGroups(sectionQuestions, filtered, selectionMetadata) : [];
     const available = preserveVrPassages ? passageGroups.flat() : filtered;
     if (!available.length) throw new Error('No eligible questions are available');
     if (input.questionCount !== undefined && (!Number.isInteger(input.questionCount) || input.questionCount < 1)) throw new Error('Choose a valid question count');

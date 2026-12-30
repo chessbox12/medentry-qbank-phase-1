@@ -31,7 +31,7 @@ function describe({ kind, a, b }: Clause, labels: string[]) {
 }
 
 // Every bit mask describes one possible membership region. All/no rules
-// forbid regions. A 'some' rule requires at least one surviving witness.
+// forbid regions. Existence and multiplicity are handled separately below.
 // Each named class is nonempty, as stated in this exercise's instructions.
 function testRegion({ kind, a, b }: Clause, region: number) {
   const first = Boolean(region & (1 << a));
@@ -41,7 +41,27 @@ function testRegion({ kind, a, b }: Clause, region: number) {
   return first && (kind === 'some' ? second : !second);
 }
 
-export function syllogism(seed: number, level: number) {
+type Requirement = { label: string; regions: number[]; minimum: number };
+
+// Each requirement can be met independently, with as many distinct items as
+// needed. To disprove "at least two", try using a single shared item for all
+// the requirements which cannot be satisfied outside the selected region.
+function assessSome(claim: Clause, labels: string[], needs: Requirement[]) {
+  const matching = needs.filter(w => w.regions.every(r => testRegion(claim, r)));
+  const remainder = needs.some(w => w.regions.every(r =>
+    (r & (1 << claim.a)) && !testRegion(claim, r)));
+  const two = matching.some(w => w.minimum >= 2)
+    || (matching.length > 0 && !matching[0].regions.some(r => matching.every(w => w.regions.includes(r))));
+  const group = labels[claim.a];
+  const property = (claim.kind === 'some' ? 'belong to ' : 'fall outside ') + labels[claim.b];
+  const detail = !matching.length ? 'It is possible that none of the ' + group + ' ' + property + '.'
+    : !two ? 'Just one of the ' + group + ' could meet the condition. “Some” requires at least two.'
+    : !remainder ? 'All of the ' + group + ' could ' + property + '. “Some” requires at least one exception.'
+    : 'At least two of the ' + group + ' must ' + property + ', and at least one other member must do the opposite.';
+  return { answer: two && remainder ? 'Yes' : 'No', detail };
+}
+
+export function syllogism(seed: number, level: number, version?: 2) {
   const { int, shuffle } = random(seed);
   const count = level < 4 ? 3 : level < 8 ? 4 : 5;
   const labels = shuffle(nouns).slice(0, count);
@@ -56,10 +76,14 @@ export function syllogism(seed: number, level: number) {
   const universal = (rule: Clause) => rule.kind === 'all' || rule.kind === 'none';
   const allowed = regions.filter(r => rules.filter(universal).every(rule => testRegion(rule, r)));
   const requires = rules.filter(rule => !universal(rule));
-  const witnesses = [
-    ...labels.map((label, i) => ({ label, regions: allowed.filter(r => r & (1 << i)) })),
-    ...requires.map(rule => ({ label: describe(rule, labels), regions: allowed.filter(r => testRegion(rule, r)) })),
+  const witnesses: Requirement[] = [
+    ...labels.map((label, i) => ({ label, minimum: 1, regions: allowed.filter(r => r & (1 << i)) })),
+    ...requires.map(rule => ({ label: describe(rule, labels), minimum: version ? 2 : 1, regions: allowed.filter(r => testRegion(rule, r)) })),
   ];
+  if (version) for (const rule of requires) {
+    witnesses.push({ label: labels[rule.a], minimum: 1,
+      regions: allowed.filter(r => (r & (1 << rule.a)) && !testRegion(rule, r)) });
+  }
   const choices = [];
   const used = new Set<string>();
   for (let a = 0; a < count; a++) for (let b = 0; b < count; b++) {
@@ -67,9 +91,14 @@ export function syllogism(seed: number, level: number) {
     for (const kind of kinds) {
       const claim = { kind, a, b };
       const text = describe(claim, labels);
-      const key = ['none', 'some'].includes(kind) ? kind + Math.min(a, b) + Math.max(a, b) : text;
+      // The stricter quantifier is directional. B can be entirely inside A.
+      const key = kind === 'none' || (!version && kind === 'some') ? kind + Math.min(a, b) + Math.max(a, b) : text;
       if (used.has(key) || rules.some(rule => describe(rule, labels) === text)) continue;
       used.add(key);
+      if (version && !universal(claim)) {
+        choices.push({ claim, text, ...assessSome(claim, labels, witnesses) });
+        continue;
+      }
       const counter = allowed.find(r => !testRegion(claim, r));
       const forced = witnesses.find(w => w.regions.every(r => testRegion(claim, r)));
       const yes = universal(claim) ? !counter : Boolean(forced);
@@ -79,6 +108,20 @@ export function syllogism(seed: number, level: number) {
         : forced ? 'A required group (' + forced.label + ') guarantees at least one such item.'
           : 'Each required group can be represented without any item that satisfies this statement.';
       choices.push({ claim, text, answer: yes ? 'Yes' : 'No', detail });
+    }
+  }
+  if (version) {
+    // Even a fork of inclusions with no transitive conclusions yields a
+    // useful question about the direction of "only". The first rule is
+    // always universal. A No rule already yields its reversed conclusion.
+    const first = rules[0];
+    if (first.kind === 'all') {
+      choices.push({ claim: first, text: 'Only ' + labels[first.b] + ' are ' + labels[first.a], answer: 'Yes',
+        detail: 'The group after “only” contains the other group. This restates the first premise.' });
+      // Include false “only” statements too, so the wording never gives away the answer.
+      for (const q of choices.filter(q => q.claim.kind === 'all' && q.answer === 'No')) {
+        if (int(2)) q.text = 'Only ' + labels[q.claim.b] + ' are ' + labels[q.claim.a];
+      }
     }
   }
   const pool = shuffle(choices);
@@ -139,8 +182,8 @@ export function venn(seed: number, level: number) {
   return { cells, questions };
 }
 
-export function scoreDecision({ id, seed, level, data }: ScoringProps): Score {
-  const { questions } = id === 'syllogisms' ? syllogism(seed, level) : venn(seed, level);
+export function scoreDecision({ id, seed, level, data, syllogismVersion }: ScoringProps): Score {
+  const { questions } = id === 'syllogisms' ? syllogism(seed, level, syllogismVersion) : venn(seed, level);
   const correct = questions.filter((q, i) => data['answer' + i] === q.answer).length;
   return { correct, total: questions.length, explanation: id === 'syllogisms'
     ? 'A statement follows only when it holds in every arrangement allowed by the premises.'

@@ -1,9 +1,10 @@
-import { BANK_VERSION, definitions, publicQuestion, questionById, questionIds, responseScore } from '../server/fixtures';
-import type { Attempt, Bootstrap, ResponseValue, Section } from './types';
-import { assertValidQuestionResponse, practiceVisits, updatedFlags } from '../server/response-validation';
-import { historySummary } from '../server/history';
-import { practiceClocks } from '../server/practice-clock';
-import { activePracticeIds, hasRetryReview, practiceAvailability, readableQuestion, readableReview, retryInventory, validateDmCategories } from '../server/practice-selection';
+import { BANK_VERSION, definitions, publicQuestion, questionIds as rehearsalIds, responseScore } from '../server/fixtures.js';
+import { practiceIds as questionIds, practiceQuestion as questionById } from './practiceBank.js';
+import type { Attempt, Bootstrap, ResponseValue, Section } from './types.js';
+import { assertValidQuestionResponse, practiceVisits, updatedFlags } from '../server/response-validation.js';
+import { historySummary } from '../server/history.js';
+import { practiceClocks } from '../server/practice-clock.js';
+import { activePracticeIds, completePassageGroups, hasRetryReview, leastSeenFirst, practiceAvailability, readableQuestion, readableReview, retryInventory, validateDmCategories } from '../server/practice-selection.js';
 
 const clocks = practiceClocks();
 function practiceNow(attempt: Attempt) {
@@ -35,7 +36,25 @@ function practiceDurationSeconds(section: Section, questionCount: number) {
 function remainingPracticeIds(section: Section, attempts: Attempt[]) {
   const reserved = new Set(attempts.filter(a => a.activityType === 'practice' && a.status === 'active'
     && a.practiceReserved && a.bankVersion === BANK_VERSION && a.section === section).flatMap(a => a.questionIds[section]));
-  return questionIds(section).filter(id => !reserved.has(id));
+  const available = questionIds(section).filter(id => !reserved.has(id));
+  const completed = attempts.filter(a => a.activityType === 'practice' && a.status === 'submitted'
+    && a.bankVersion === BANK_VERSION && a.section === section);
+  return leastSeenFirst(available, completed.map(a => a.questionIds[section]), id => questionById(id)?.groupId);
+}
+
+function wholePassages(available: string[]) {
+  const eligible = new Set(completePassageGroups(questionIds('VR'), available, questionById).flat());
+  return available.filter(id => eligible.has(id));
+}
+
+function passageSelection(attempts: Attempt[]) {
+  const available = remainingPracticeIds('VR', attempts);
+  const contract = (ids: string[]) => {
+    const counts = Array.from({ length: wholePassages(ids).length / 4 }, (_, i) => 4 * (i + 1));
+    return { counts, unitQuestionCounts: counts };
+  };
+  return { all: contract(available), categories: Object.fromEntries(Object.keys(categoryCounts('VR')).map(category =>
+    [category, contract(available.filter(id => questionById(id)?.category === category))])) };
 }
 
 function categoryCounts(section: Section, ids = questionIds(section)) {
@@ -318,10 +337,14 @@ function createAttempt(input: StartInput) {
     if (section === 'DM') validateDmCategories(input.categories, Object.keys(categoryCounts(section)));
     const sectionQuestions = input.retryQuestionIds === undefined ? remainingPracticeIds(section, attempts)
       : activePracticeIds(questionIds(section), input.retryQuestionIds);
-    const available = input.categories?.length
+    const filtered = input.categories?.length
       ? sectionQuestions.filter((id) => input.categories?.includes(questionById(id)?.category ?? ''))
       : sectionQuestions;
-    if (!available.length) throw new Error('No eligible Phase 1 fixture questions are available');
+    // Practice setup offers four-question passage units. A retry, or an
+    // individual question request, can still target part of a saved unit.
+    const available = section === 'VR' && !input.retryQuestionIds && input.questionCount && input.questionCount % 4 === 0
+      ? wholePassages(filtered) : filtered;
+    if (!available.length) throw new Error('No eligible practice questions are available');
     if (input.questionCount !== undefined && (!Number.isInteger(input.questionCount) || input.questionCount < 1)) throw new Error('Choose a valid question count');
     if (input.questionCount !== undefined && input.questionCount > available.length) {
       throw new Error(`Only ${available.length} eligible ${available.length === 1 ? 'question is' : 'questions are'} available for this selection.`);
@@ -335,14 +358,14 @@ function createAttempt(input: StartInput) {
     const definition = definitions.find((item) => item.id === input.definitionId && item.type === 'subtest');
     if (!definition?.available || !definition.section) throw new Error('This mock definition is unavailable');
     section = definition.section;
-    ids[section] = questionIds(section);
+    ids[section] = rehearsalIds(section);
     label = definition.label;
     durationSeconds = Math.min(definition.durationSeconds, Math.max(120, ids[section].length * 45));
     mode = 'timed';
   } else {
     const definition = definitions.find((item) => item.id === input.definitionId && item.type === 'full');
     if (!definition?.available) throw new Error('This full mock definition is unavailable');
-    for (const value of sections) ids[value] = questionIds(value);
+    for (const value of sections) ids[value] = rehearsalIds(value);
     label = definition.label;
     durationSeconds = sectionDurations.VR;
     mode = 'timed';
@@ -433,6 +456,7 @@ function bootstrap(): Bootstrap {
     ...(pendingExpiry && { pendingExpiry }),
     bankVersion: BANK_VERSION,
     retryAvailability: retry.counts,
+    practiceSelection: { VR: passageSelection(attempts) },
     fixtureCounts: Object.fromEntries(sections.map((section) => [section, questionIds(section).length])) as Record<Section, number>,
     categories: Object.fromEntries(sections.map((section) => [section, [...new Set(questionIds(section).map((id) => questionById(id)?.category).filter((value): value is string => Boolean(value)))] ])) as Record<Section, string[]>,
     categoryCounts: Object.fromEntries(sections.map((section) => [section, categoryCounts(section)])) as Record<Section, Record<string, number>>,

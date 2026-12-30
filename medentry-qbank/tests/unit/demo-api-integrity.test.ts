@@ -104,7 +104,7 @@ describe('static demo attempt integrity', () => {
       await expect(demoApi.start({ ...input, categories: invalid })).rejects.toThrow('categories');
     }
     expect((await demoApi.bootstrap()).attempts).toHaveLength(0);
-    const initial = await demoApi.start(input);
+    const initial = await demoApi.start({ ...input, questionCount: categories.length });
     expect(initial.questions.map(q => q.category)).toEqual(categories);
     const saved = await demoApi.submit(initial.id);
     const data = await demoApi.bootstrap();
@@ -390,7 +390,8 @@ describe('static demo attempt integrity', () => {
     await demoApi.submit(correct.id);
     expect((await demoApi.bootstrap()).retryAvailability?.[section]?.count).toBe(0);
     for (let i = 0; i < 2; i++) {
-      const missed = await demoApi.start(input);
+      const missed = await demoApi.start({ ...input, retryQuestionIds: [id] });
+      expect(missed.questionIds[section]).toEqual([id]);
       if (section === 'DM') await demoApi.save(missed.id, { response: { questionId: id, value: { s1: 'Yes' } } });
       await demoApi.submit(missed.id);
     }

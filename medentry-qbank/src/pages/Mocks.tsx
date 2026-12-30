@@ -26,6 +26,12 @@ function submissionTime(attempt: HistoryItem) {
   return Number.isFinite(time) ? time : Number.NEGATIVE_INFINITY;
 }
 
+function matchesRehearsal(attempt: HistoryItem, definition: Definition) {
+  return definition.available === true && definition.rehearsal === true
+    && attempt.definitionId === definition.id && attempt.activityType === definition.type
+    && (definition.type === 'full' || attempt.section === definition.section);
+}
+
 function catalogDefinitions(kind: 'subtest' | 'full', section: Section): Definition[] {
   if (kind === 'subtest') {
     return subtestReferences[section].map((reference, index) => ({
@@ -115,14 +121,14 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
       if (instructionsTriggerRef.current?.isConnected) instructionsTriggerRef.current.focus();
     });
   };
-  const fixtureDefinitions = useMemo(() => data?.definitions.filter((definition) => definition.type === kind && definition.available && definition.rehearsal === true && (kind === 'full' || definition.section === section)) ?? [], [data, kind, section]);
+  const fixtureDefinitions = useMemo(() => data?.definitions.filter((definition) => definition.type === kind && definition.available === true && definition.rehearsal === true && (kind === 'full' || definition.section === section)) ?? [], [data, kind, section]);
   const definitions = useMemo(() => [...catalogDefinitions(kind, section), ...fixtureDefinitions], [fixtureDefinitions, kind, section]);
   // A quit rehearsal keeps running while the catalogue is open. Let the
   // adapter decide whether the deadline leads to results or a section break.
   const nextDeadline = data?.attempts.reduce((earliest, attempt) => {
     if (attempt.activityType !== kind || attempt.status !== 'active' || attempt.mode !== 'timed'
       || !attempt.deadline || attempt.bankVersion !== data.bankVersion || removedAttemptIds.has(attempt.id)
-      || !fixtureDefinitions.some(definition => definition.id === attempt.definitionId)) return earliest;
+      || !fixtureDefinitions.some(definition => matchesRehearsal(attempt, definition))) return earliest;
     return Math.min(earliest, attempt.deadline);
   }, Infinity) ?? Infinity;
   useEffect(() => {
@@ -157,9 +163,10 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
       }
     }
   };
-  const activeFor = (definition: Definition) => definition.available && definition.rehearsal === true ? data?.attempts.find((attempt) => attempt.activityType === kind && attempt.definitionId === definition.id && attempt.status !== 'submitted' && !removedAttemptIds.has(attempt.id)) : undefined;
+  const activeFor = (definition: Definition) => definition.rehearsal ? data?.attempts.find((attempt) =>
+    matchesRehearsal(attempt, definition) && attempt.status !== 'submitted' && !removedAttemptIds.has(attempt.id)) : undefined;
   const completedFor = (definition: Definition) => definition.available && definition.rehearsal === true ? data?.attempts
-    .filter((attempt) => attempt.activityType === kind && attempt.definitionId === definition.id && attempt.status === 'submitted')
+    .filter((attempt) => matchesRehearsal(attempt, definition) && attempt.status === 'submitted')
     .sort((left, right) => submissionTime(right) - submissionTime(left))[0] : undefined;
   const isStale = (attempt: NonNullable<ReturnType<typeof activeFor>>) => Boolean(data && attempt.bankVersion !== data.bankVersion);
   const restart = async (definition: Definition, attemptId: string) => {
@@ -245,10 +252,8 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   const pendingAttempt = pendingDefinition && activeFor(pendingDefinition);
   const performance = <PerformancePanel
     section={kind === 'subtest' ? section : undefined}
-    attempts={data.attempts.filter(attempt => attempt.activityType === kind
-      && attempt.status === 'submitted'
-      && (kind === 'full' || section === attempt.section)
-      && fixtureDefinitions.some(definition => definition.id === attempt.definitionId))}
+    attempts={data.attempts.filter(attempt => attempt.status === 'submitted'
+      && fixtureDefinitions.some(definition => matchesRehearsal(attempt, definition)))}
     nextMock={nextMock}
     firstMock={kind === 'subtest' && Boolean(nextMock) && !activeFor(nextMock) && !completedFor(nextMock)}
     busy={Boolean(busy)}
@@ -257,6 +262,10 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
 
   return <Shell><div className={`page-card mocks-page ${kind}`}>
     <h1>{title}</h1>
+    {error && <p className="error-text" role="alert">
+      Mock attempts could not be refreshed.{' '}
+      <button className="text-button" onClick={() => { void refresh().catch(() => undefined); }}>TRY AGAIN</button>
+    </p>}
     {data?.pendingExpiry && <p role="alert" className="error-text">
       This browser could not save a mock that ran out of time. Free up storage, then{' '}
       <button className="text-button" onClick={() => { void refresh().catch(() => undefined); }}>try saving again</button>.

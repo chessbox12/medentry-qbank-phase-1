@@ -667,6 +667,7 @@ test('raw performance charts show submitted rehearsal scores for the chosen sect
 });
 
 test('official mock shells stay unavailable under pointer, keyboard and stale client state', async ({ page, request }) => {
+  const completed = await submitAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
   const activeRehearsal = await startAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
   const rewriteBootstrap = async (route: Route) => {
     const response = await route.fetch();
@@ -682,6 +683,9 @@ test('official mock shells stay unavailable under pointer, keyboard and stale cl
       rehearsal: false,
     });
     body.attempts.push({ ...activeRehearsal, id: 'stale-official-attempt', definitionId: 'catalog-VR-1', label: 'VR Subtest Mock 1' });
+    body.attempts.push({ ...activeRehearsal, id: 'retired', definitionId: 'stale-enabled-official', bankVersion: 'old', label: 'Retired mock' });
+    body.attempts.push({ ...activeRehearsal, id: 'wrong-section', definitionId: 'phase1-dm-mock', label: 'Wrong section' });
+    body.attempts.push({ ...completed, id: 'retired-result', definitionId: 'stale-enabled-official', label: 'Retired result' });
     await route.fulfill({ response, json: body });
   };
   let createRequests = 0;
@@ -715,6 +719,7 @@ test('official mock shells stay unavailable under pointer, keyboard and stale cl
     await expect(page.locator('.mock-row.official .catalog-attempt')).toHaveCount(6);
     await expectAllDisabled(page.locator('.mock-row.official .catalog-attempt'));
     await expect(page.locator('.mock-row.rehearsal')).toContainText('ISOLATED REHEARSAL');
+    await expect(page.locator('.mock-row.rehearsal').getByRole('button', { name: 'ATTEMPT' })).toBeVisible();
 
     await page.getByRole('link', { name: 'Full Mocks', exact: true }).click();
     await expect(page.locator('.mock-row.official')).toHaveCount(26);
@@ -727,6 +732,16 @@ test('official mock shells stay unavailable under pointer, keyboard and stale cl
     for (const button of await page.locator('.mock-row.official .catalog-attempt').all()) {
       await button.evaluate((element: HTMLButtonElement) => element.click());
     }
+    await page.goto('/ucat/qbank/history/subtest');
+    for (const label of ['VR Subtest Mock 1', 'Retired mock', 'Wrong section']) {
+      const row = page.locator('.history-row').filter({ has: page.getByText(label, { exact: true }) });
+      await expect(row.getByRole('status')).toHaveText('This mock is unavailable.');
+      await expect(row.getByRole('button')).toHaveCount(0);
+    }
+    const retired = page.locator('.history-row', { hasText: 'Retired result' });
+    await expect(retired.getByRole('button', { name: 'REVIEW' })).toBeEnabled();
+    await expect(retired.getByRole('button', { name: 'RETRY' })).toHaveCount(0);
+    await expect(page.locator('.history-row').getByRole('button', { name: 'CONTINUE' })).toHaveCount(1);
     expect(createRequests).toBe(0);
   } finally {
     await page.unroute('**/api/bootstrap', rewriteBootstrap).catch(() => undefined);
@@ -734,39 +749,115 @@ test('official mock shells stay unavailable under pointer, keyboard and stale cl
   }
 });
 
-test('a delayed mock start cannot replace Full Mocks after a client-side kind change', async ({ page, request }) => {
+test('History refreshes a quit rehearsal behind the Complete filter and recovers from a failed refresh', async ({ page, request }) => {
+  const active = await startAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
+  await page.clock.install();
+  await page.goto('/ucat/qbank/history/subtest?attemptState=complete');
+  await expect(page.getByRole('heading', { name: 'No matching attempts' })).toBeVisible();
+  expect((await request.post(`${apiRoot}/test/expire/${active.id}`)).ok()).toBeTruthy();
+  await page.route('**/api/bootstrap', route => route.fulfill({ status: 503, json: { error: 'offline' } }), { times: 1 });
+  await page.clock.fastForward('01:00:00');
+  const warning = page.getByRole('alert').filter({ hasText: 'Mock history could not be refreshed' });
+  await warning.getByRole('button', { name: 'TRY AGAIN' }).click();
+  await expect(warning).toHaveCount(0);
+  await expect(page.getByRole('radio', { name: 'Complete', exact: true })).toBeChecked();
+  await page.locator('.history-row').getByRole('button', { name: 'REVIEW' }).click();
+  await expect(page).toHaveURL(new RegExp(`/results/${active.id}$`));
+});
+
+test('Full Mocks preserves a stale VUE draft on browsers without Web Locks', async ({ page, context }) => {
+  await context.addInitScript(() => Object.defineProperty(navigator, 'locks', { value: undefined }));
+  // Simulate a suspended tab missing the storage notification. The save
+  // must still compare against the persisted record before writing.
+  await page.addInitScript(() => window.addEventListener('storage', event => event.stopImmediatePropagation()));
+  const other = await context.newPage();
+  const paper = (tab: Page) => tab.getByRole('article', { name: 'Practice Test A' });
+  try {
+    for (const tab of [page, other]) {
+      await tab.goto('/ucat/qbank/full-exam-mocks');
+      await paper(tab).getByRole('button', { name: /Enter Results/i }).click();
+      const fields = tab.getByRole('dialog').getByRole('spinbutton');
+      await expect(fields).toHaveCount(4);
+      for (const field of await fields.all()) await field.fill(tab === page ? '11' : '22');
+    }
+    await other.getByRole('button', { name: /Save Results/i }).click();
+    await expect(paper(other).getByRole('status')).toContainText('VR 22/44');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await dialog.getByRole('button', { name: /Save Results/i }).click();
+    await expect(dialog.getByRole('alert')).toContainText('changed in another tab');
+    for (const field of await dialog.getByRole('spinbutton').all()) await expect(field).toHaveValue('11');
+    await dialog.getByRole('button', { name: /Cancel/i }).click();
+    await page.reload();
+    await expect(paper(page).getByRole('status')).toContainText('VR 22/44 · DM 22/35 · QR 22/36 · SJT 22/69');
+    await expectNoHorizontalOverflow(page);
+  } finally {
+    await other.close();
+  }
+});
+
+async function expectStaleMockRetained(request: APIRequestContext, id: string) {
+  // A stale attempt is retained in the catalogue but cannot be resumed.
+  const bootstrap = await (await request.get(`${apiRoot}/bootstrap`)).json() as Bootstrap;
+  const entry = bootstrap.attempts.find(attempt => attempt.id === id);
+  expect(entry?.status).toBe('active');
+  expect(entry?.bankVersion).not.toBe(bootstrap.bankVersion);
+  const resume = await request.get(`${apiRoot}/attempts/${id}`);
+  expect(resume.status()).toBe(400);
+  expect((await resume.json()).error).toContain('different question-bank version');
+}
+
+async function delayMockCreation(page: Page, request: APIRequestContext) {
   let createdId = '';
+  let starts = 0;
   let releaseCreate!: () => void;
-  let markStarted!: () => void;
-  let markCompleted!: () => void;
   const createGate = new Promise<void>((resolve) => { releaseCreate = resolve; });
-  const createStarted = new Promise<void>((resolve) => { markStarted = resolve; });
-  const createCompleted = new Promise<void>((resolve) => { markCompleted = resolve; });
-  await page.route('**/api/attempts', async (route) => {
+  const delayCreate = async (route: Route) => {
     if (route.request().method() !== 'POST') return route.continue();
-    markStarted();
+    starts++;
     await createGate;
     const response = await route.fetch();
     const attempt = await response.json() as { id: string };
     createdId = attempt.id;
     await route.fulfill({ response });
-    markCompleted();
-  });
+  };
+  await page.route('**/api/attempts', delayCreate);
+  return {
+    waitForStart: () => expect.poll(() => starts, { message: 'Expected one mock creation request' }).toBe(1),
+    async finish() {
+      // Reconciliation follows the delayed create even when the user has
+      // already left the original section. Verify the actual refreshed row.
+      const refreshed = page.waitForResponse('**/api/bootstrap', { timeout: 10_000 });
+      releaseCreate();
+      const bootstrap = await (await refreshed).json() as Bootstrap;
+      expect(starts).toBe(1);
+      expect(createdId).toBeTruthy();
+      expect(bootstrap.attempts.map(attempt => attempt.id)).toContain(createdId);
+      return createdId;
+    },
+    async dispose() {
+      releaseCreate();
+      await page.unroute('**/api/attempts', delayCreate);
+      if (createdId) await request.delete(`${apiRoot}/attempts/${createdId}`);
+    },
+  };
+}
 
+test('a delayed mock start cannot replace Full Mocks after a client-side kind change', async ({ page, request }) => {
+  const creation = await delayMockCreation(page, request);
   try {
     await page.goto('/ucat/qbank/subtest-mocks');
     await page.locator('.mock-row.rehearsal').getByRole('button', { name: 'ATTEMPT' }).click();
-    await createStarted;
+    await creation.waitForStart();
     await page.getByRole('link', { name: 'Full Mocks', exact: true }).click();
     await expect(page).toHaveURL(/\/ucat\/qbank\/full-exam-mocks$/);
-    releaseCreate();
-    await createCompleted;
-    await page.waitForTimeout(150);
+    await creation.finish();
     await expect(page).toHaveURL(/\/ucat\/qbank\/full-exam-mocks$/);
     await page.getByRole('link', { name: 'Subtest Mocks', exact: true }).click();
     await expect(page.locator('.mock-row.rehearsal').getByRole('button', { name: 'CONTINUE' })).toBeVisible();
   } finally {
-    if (createdId) await request.delete(`${apiRoot}/attempts/${createdId}`);
+    await creation.dispose();
   }
 });
 
@@ -793,81 +884,48 @@ test('subtest mock routes preserve all four sections on reload, Back and Forward
 });
 
 test('a delayed mock start cannot replace a newer subtest section selection', async ({ page, request }) => {
-  let createdId = '';
-  let releaseCreate!: () => void;
-  let markStarted!: () => void;
-  let markCompleted!: () => void;
-  const createGate = new Promise<void>((resolve) => { releaseCreate = resolve; });
-  const createStarted = new Promise<void>((resolve) => { markStarted = resolve; });
-  const createCompleted = new Promise<void>((resolve) => { markCompleted = resolve; });
-  const delayCreate = async (route: Route) => {
-    if (route.request().method() !== 'POST') return route.continue();
-    markStarted();
-    await createGate;
-    const response = await route.fetch();
-    createdId = ((await response.json()) as { id: string }).id;
-    await route.fulfill({ response });
-    markCompleted();
-  };
-  await page.route('**/api/attempts', delayCreate);
-
+  const creation = await delayMockCreation(page, request);
   try {
     await page.goto('/ucat/qbank/subtest-mocks');
     await page.locator('.mock-row.rehearsal').getByRole('button', { name: 'ATTEMPT' }).click();
-    await createStarted;
+    await creation.waitForStart();
     const decisionMaking = page.getByRole('button', { name: /Decision Making/ });
     await decisionMaking.click();
     await expect(decisionMaking).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('heading', { name: 'Decision Making' })).toBeVisible();
 
-    releaseCreate();
-    await createCompleted;
-    await page.waitForTimeout(150);
+    await creation.finish();
     await expect(page).toHaveURL(/\/ucat\/qbank\/subtest-mocks\/2$/);
     await expect(decisionMaking).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('heading', { name: 'Decision Making' })).toBeVisible();
   } finally {
-    releaseCreate();
-    await page.unroute('**/api/attempts', delayCreate).catch(() => undefined);
-    if (createdId) await request.delete(`${apiRoot}/attempts/${createdId}`);
+    await creation.dispose();
   }
 });
 
 test('a delayed stale-mock replacement cannot hijack a newer mock kind', async ({ page, request }) => {
   const stale = await startAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
   expect((await request.post(`${apiRoot}/test/stale/${stale.id}`)).ok()).toBeTruthy();
-  let replacementId = '';
-  let releaseCreate!: () => void;
-  let markStarted!: () => void;
-  let markCompleted!: () => void;
-  const createGate = new Promise<void>((resolve) => { releaseCreate = resolve; });
-  const createStarted = new Promise<void>((resolve) => { markStarted = resolve; });
-  const createCompleted = new Promise<void>((resolve) => { markCompleted = resolve; });
-  await page.route('**/api/attempts', async (route) => {
-    if (route.request().method() !== 'POST') return route.continue();
-    markStarted();
-    await createGate;
-    const response = await route.fetch();
-    const attempt = await response.json() as { id: string };
-    replacementId = attempt.id;
-    await route.fulfill({ response });
-    markCompleted();
-  });
-
+  const creation = await delayMockCreation(page, request);
   try {
     await page.goto('/ucat/qbank/subtest-mocks');
     await page.locator('.mock-row.rehearsal').getByRole('button', { name: 'RESTART' }).click();
-    await createStarted;
+    const confirmation = page.getByRole('dialog', { name: 'Restart with the updated question bank?' });
+    await expect(confirmation).toContainText(stale.label);
+    await expectStaleMockRetained(request, stale.id);
+    await confirmation.getByRole('button', { name: 'CLEAR & RESTART', exact: true }).click();
+    await creation.waitForStart();
+    await expect(confirmation).toHaveCount(0);
     await page.getByRole('link', { name: 'Full Mocks', exact: true }).click();
     await expect(page).toHaveURL(/\/ucat\/qbank\/full-exam-mocks$/);
-    releaseCreate();
-    await createCompleted;
-    await page.waitForTimeout(150);
+    const replacementId = await creation.finish();
+    expect(replacementId).not.toBe(stale.id);
+    expect((await request.get(`${apiRoot}/attempts/${stale.id}`)).status()).toBe(404);
     await expect(page).toHaveURL(/\/ucat\/qbank\/full-exam-mocks$/);
     await page.getByRole('link', { name: 'Subtest Mocks', exact: true }).click();
     await expect(page.locator('.mock-row.rehearsal').getByRole('button', { name: 'CONTINUE' })).toBeVisible();
   } finally {
-    if (replacementId) await request.delete(`${apiRoot}/attempts/${replacementId}`);
+    await creation.dispose();
     await request.delete(`${apiRoot}/attempts/${stale.id}`);
   }
 });
@@ -1695,7 +1753,7 @@ test('Launch next mock never silently deletes an unfinished stale rehearsal', as
   await page.keyboard.press('Escape');
   await expect(launch).toBeFocused();
   expect(mutations).toEqual([]);
-  expect((await request.get(`${apiRoot}/attempts/${stale.id}`)).ok()).toBeTruthy();
+  await expectStaleMockRetained(request, stale.id);
   await launch.click();
   await prompt.getByRole('button', { name: 'CLEAR & RESTART' }).click();
   await expect(page).toHaveURL(/\/attempt\//);

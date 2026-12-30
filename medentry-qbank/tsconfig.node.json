@@ -9,5 +9,5 @@
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["vite.config.ts", "vitest.config.ts", "playwright.config.ts", "playwright.static.config.ts", "server", "scripts/question-import", "scripts/visual-state.ts", "tests", "src/types.ts", "src/scoreIntegrity.ts", "src/practiceContinuation.ts", "src/trainers/**/*.ts"]
+  "include": ["vite.config.ts", "vitest.config.ts", "playwright.config.ts", "playwright.static.config.ts", "server", "scripts/question-import", "scripts/visual-state.ts", "tests", "src/types.ts", "src/demoApi.ts", "src/practiceBank.ts", "src/scoreIntegrity.ts", "src/practiceContinuation.ts", "src/trainers/**/*.ts"]
 }
