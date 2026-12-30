@@ -341,17 +341,109 @@ test('signed-in shell uses retained-reference sidebar glyphs without changing na
   await expect(help).toBeFocused();
   await expect(page.getByRole('link', { name: 'Platform Tutorials', exact: true })).toBeHidden();
   await expect(page.getByRole('link', { name: 'My Library' })).toHaveAttribute('href', '/library/bookmarks');
-  for (const name of [
-    'Notifications unavailable in this local evaluation',
-    'Account menu unavailable in this local evaluation',
-  ]) {
-    await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
+  for (const name of ['Notifications', 'Account menu']) {
+    const toggle = page.getByRole('button', { name, exact: true });
+    await expect(toggle).toBeEnabled();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   }
 
   await expect(page.getByRole('link', { name: 'Home', exact: true })).toHaveAttribute('href', '/');
   await expect(page.getByRole('link', { name: 'Calendar', exact: true })).toHaveAttribute('href', '/ucat/calendar');
   await expect(page.getByRole('button', { name: 'Analytics', exact: true })).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByRole('link', { name: 'Community', exact: true })).toHaveAttribute('href', '/community');
+});
+
+test('Account and Notifications match desktop and phone bounds and return keyboard focus', async ({ page }) => {
+  await page.route('**/api/bootstrap', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), attempts: [] } });
+  });
+  await page.goto('/ucat/qbank/practice/subtest');
+  const account = page.getByRole('button', { name: 'Account menu', exact: true });
+  const menu = page.getByRole('menu', { name: 'Account menu', exact: true });
+  const bell = page.getByRole('button', { name: 'Notifications', exact: true });
+  const region = page.getByRole('region', { name: 'Notifications', exact: true });
+  for (const [width, height, x, panelWidth] of [[1280, 720, 784, 384], [390, 844, 102, 288]]) {
+    await page.setViewportSize({ width, height });
+    await account.press('Enter');
+    await expect(account).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(() => menu.boundingBox()).toEqual({ x: width - 272, y: 56, width: 256, height: 269 });
+    for (const [name, path] of [
+      ['Shop', '/profile/my-purchases'], ['My Account', '/profile/personal-info'],
+      ['Orientation', '/orientation'], ['Settings', '/profile/settings'],
+    ]) {
+      const item = menu.getByRole('menuitem', { name, exact: true });
+      await expect(item).toHaveAttribute('href', 'https://masterucat.medentry.edu.au' + path);
+      await expect(item).toHaveAttribute('target', '_blank');
+      await expect(item).toHaveAttribute('rel', /\bnoopener\b/);
+    }
+    await expect(menu.locator('button', { hasText: 'Log out' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(account).toHaveAttribute('aria-expanded', 'false');
+    await expect(account).toBeFocused();
+
+    await bell.press('Space');
+    await expect(bell).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(() => region.boundingBox()).toMatchObject({ x, y: 56, width: panelWidth });
+    await expect(region.getByRole('button', { name: 'Mark all as read' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(region).toBeHidden();
+    await expect(bell).toHaveAttribute('aria-expanded', 'false');
+    await expect(bell).toBeFocused();
+  }
+});
+
+test('Notifications remember read submissions and show a later completion separately', async ({ page }) => {
+  const attempts = [
+    { id: 'finished-1', label: 'Verbal Reasoning #1', activityType: 'practice', section: 'VR', status: 'submitted', submittedAt: '2026-12-29T10:00:00Z' },
+    { id: 'in-progress', label: 'Verbal Reasoning #2', activityType: 'practice', section: 'VR', status: 'active', submittedAt: null },
+  ];
+  await page.route('**/api/bootstrap', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), attempts } });
+  });
+  const bell = page.getByRole('button', { name: 'Notifications', exact: true });
+  const panel = page.getByRole('region', { name: 'Notifications', exact: true });
+  const read = panel.getByRole('button', { name: 'Mark all as read' });
+  const first = panel.getByRole('link', { name: 'Verbal Reasoning #1', exact: true });
+  await page.goto('/');
+  await bell.click();
+  await expect(first).toHaveAttribute('href', '/results/finished-1');
+  await expect(panel).not.toContainText('Verbal Reasoning #2');
+  await expect(read).toBeEnabled();
+  await read.click();
+  await expect(read).toBeDisabled();
+  await page.reload();
+  await bell.click();
+  await expect(first).toBeVisible();
+  await expect(read).toBeDisabled();
+
+  attempts.unshift({ ...attempts[0], id: 'finished-3', label: 'Verbal Reasoning #3', submittedAt: '2026-12-30T10:00:00Z' });
+  await page.reload();
+  await bell.click();
+  await expect(panel.getByRole('link', { name: 'Verbal Reasoning #3', exact: true })).toHaveAttribute('href', '/results/finished-3');
+  await expect(read).toBeEnabled();
+  await expect(first).toBeVisible();
+});
+
+test('Account theme survives a reload and can be switched back to light', async ({ page }) => {
+  await page.goto('/ucat/qbank/practice/subtest');
+  const account = page.getByRole('button', { name: 'Account menu', exact: true });
+  const menu = page.getByRole('menu', { name: 'Account menu', exact: true });
+  const root = page.locator('html');
+  await account.click();
+  await menu.getByRole('button', { name: 'Dark', exact: true }).click();
+  await expect(root).toHaveAttribute('data-theme', 'dark');
+  await page.reload();
+  await expect(account).toBeVisible();
+  await expect(root).toHaveAttribute('data-theme', 'dark');
+  await account.click();
+  await menu.getByRole('button', { name: 'Light', exact: true }).click();
+  await expect(root).not.toHaveAttribute('data-theme', 'dark');
+  await page.reload();
+  await expect(account).toBeVisible();
+  await expect(root).not.toHaveAttribute('data-theme', 'dark');
 });
 
 test('shell typography metrics and disclosure transitions preserve the observed navigation contract', async ({ page }) => {

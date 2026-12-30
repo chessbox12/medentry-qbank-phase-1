@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
-  Bell, Bookmark, ChevronDown, ChevronLeft, Clock3, ExternalLink, Menu, X,
+  Bookmark, ChevronDown, ChevronLeft, Clock3, ExternalLink, Menu, X,
 } from 'lucide-react';
 import { Brand } from './Brand';
 import { HelpMenu } from './HelpMenu';
+import { HeaderMenus } from './HeaderMenus';
 import { admissionsBase, introductionPath, writtenPath } from '../admissions';
 import {
   ShellAnalyticsIcon, ShellCalendarIcon, ShellChatIcon, ShellCommunityIcon,
@@ -271,7 +272,6 @@ export function Shell({ children, review = false }: { children: React.ReactNode;
     if (mobileMenuOpen) setMobileMenuOpen(false);
   };
 
-  const unavailable = review ? 'in review' : 'in this local evaluation';
   const chrome = <>
       <header className={review ? 'review-topbar topbar' : 'topbar'}>
         {review ? <>
@@ -288,14 +288,7 @@ export function Shell({ children, review = false }: { children: React.ReactNode;
           <NavLink to="/library/bookmarks" aria-label="My Library" title="My Library"
             className={'library-shortcut' + (location.pathname.startsWith('/library/') ? ' selected' : '')}
             onClick={() => setMobileMenuOpen(false)}><Bookmark size={16} /></NavLink>
-          <TopbarUnavailableControl label={`Notifications unavailable ${unavailable}`}><Bell size={16} className="red-icon" /></TopbarUnavailableControl>
-          <button
-            type="button"
-            disabled
-            aria-label={`Account menu unavailable ${unavailable}`}
-            title={`Account menu unavailable ${unavailable}`}
-            style={{ border: 0, background: 'transparent', padding: 0, color: 'inherit', display: 'flex', alignItems: 'center', cursor: 'not-allowed' }}
-          ><span className="local-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="8.25" r="3.25" /><path d="M5.75 19c.55-3.35 2.65-5.25 6.25-5.25s5.7 1.9 6.25 5.25" /></svg></span><span className="local-user"><span>Evaluation User</span><small>Student</small></span><ChevronDown size={13} /></button>
+          <HeaderMenus key={location.key} dismissNavigation={() => setMobileMenuOpen(false)} />
         </div>
       </header>
       {mobileMenuOpen ? <>
@@ -313,15 +306,6 @@ export function Shell({ children, review = false }: { children: React.ReactNode;
   );
 }
 
-function TopbarUnavailableControl({ children, label }: { children: React.ReactNode; label: string }) {
-  return <button
-    type="button"
-    disabled
-    aria-label={label}
-    title={label}
-    style={{ border: 0, background: 'transparent', padding: 0, width: 16, height: 16, color: 'inherit', display: 'grid', placeItems: 'center', cursor: 'not-allowed' }}
-  >{children}</button>;
-}
 
 export function SectionIcon({ section, size = 22 }: { section: string; size?: number }) {
   const icons: Record<string, { viewBox: string; path: string }> = {

@@ -1,0 +1,34 @@
+import { expect, test } from '@playwright/test';
+
+test('published header switches visible colours, persists theme and opens only local results', async ({ page }) => {
+  const base = '/medentry-qbank-phase-1';
+  await page.goto(base + '/ucat/qbank/practice/subtest');
+  const account = page.getByRole('button', { name: 'Account menu' });
+  const menu = page.getByRole('menu', { name: 'Account menu' });
+  const header = page.locator('.topbar');
+  await expect(header).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await account.click();
+  await menu.getByRole('button', { name: 'Dark', exact: true }).click();
+  await expect(header).toHaveCSS('background-color', 'rgb(32, 37, 46)');
+  await expect(menu).toHaveCSS('background-color', 'rgb(32, 37, 46)');
+  await expect(menu).toHaveCSS('color', 'rgb(242, 244, 248)');
+  await page.reload();
+  await expect(header).toHaveCSS('background-color', 'rgb(32, 37, 46)');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await account.press('Enter');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('button', { name: 'Light', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(header).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await page.keyboard.press('Escape');
+  await expect(account).toBeFocused();
+  const bell = page.getByRole('button', { name: 'Notifications' });
+  await bell.click();
+  const notices = page.getByRole('region', { name: 'Notifications' });
+  await expect(notices).toContainText('No notifications yet.');
+  await expect(notices.getByRole('link')).toHaveCount(0);
+  await expect(notices.getByRole('button', { name: 'Mark all as read' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(bell).toBeFocused();
+});

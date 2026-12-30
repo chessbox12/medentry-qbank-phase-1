@@ -36,8 +36,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 
-export function useAppState() {
+export function useAppState(): AppState;
+export function useAppState(options: { optional: true }): AppState | null;
+export function useAppState(options?: { optional: true }) {
   const value = useContext(Context);
-  if (!value) throw new Error('App state is unavailable');
+  if (!value && !options?.optional) throw new Error('App state is unavailable');
   return value;
 }

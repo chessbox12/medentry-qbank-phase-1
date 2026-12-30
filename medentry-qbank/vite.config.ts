@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { themedValue } from './src/theme-palette.js';
 import { savedReviewPlugin } from './scripts/question-import/saved-review.js';
 
 function containsFiles(directory: string): boolean {
@@ -19,6 +20,15 @@ export default defineConfig(({ command }) => {
   if (command === 'build') assertNoLegacyPrivateAssets();
   return {
     base: process.env.GITHUB_PAGES === 'true' ? '/medentry-qbank-phase-1/' : '/',
+    css: { postcss: { plugins: [{
+      postcssPlugin: 'practice-theme',
+      Once(root) {
+        root.walkDecls(decl => {
+          const themed = themedValue(decl.prop, decl.value);
+          if (themed !== decl.value) decl.cloneAfter({ value: themed });
+        });
+      },
+    }] } },
     plugins: [react(), command === 'serve' && process.env.VITE_SAVED_REVIEW === 'true'
       && process.env.GITHUB_PAGES !== 'true' && savedReviewPlugin(process.env.MEDENTRY_HUMAN_REVIEW === '1' && process.env.NODE_ENV !== 'production')],
     server: {

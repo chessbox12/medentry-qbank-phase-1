@@ -63,30 +63,39 @@ function catalogDefinitions(kind: 'subtest' | 'full', section: Section): Definit
   ];
 }
 
+// Long controls become horizontally scrollable on phones. Move just the
+// affected row, without scrolling the page or displacing an open VUE form.
+function useSelectionRail<T extends HTMLElement>(selection: string, ready = true) {
+  const ref = useRef<T>(null);
+  useLayoutEffect(() => {
+    const rail = ref.current;
+    if (!ready || !rail) return;
+    const active = rail.querySelector('button[aria-pressed="true"], button[aria-selected="true"]');
+    if (!active) return;
+    const reveal = () => {
+      if (rail.scrollWidth <= rail.clientWidth) return;
+      const item = (rail.querySelector('button:focus') ?? active).getBoundingClientRect();
+      const bounds = rail.getBoundingClientRect();
+      if (item.left < bounds.left) rail.scrollLeft -= Math.ceil(bounds.left - item.left);
+      else if (item.right > bounds.right) rail.scrollLeft += Math.ceil(item.right - bounds.right);
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, [selection, ready]);
+  return ref;
+}
+
 export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   const { data, loading, error, refresh } = useAppState();
   const navigate = useNavigate();
   const { sectionId } = useParams();
   const requestedSection = mockSections.find((_, index) => String(index + 1) === sectionId);
   const section = requestedSection ?? 'VR';
-  const sectionRail = useRef<HTMLElement>(null);
-  const ready = Boolean(data);
-  useLayoutEffect(() => {
-    const rail = sectionRail.current;
-    const active = rail?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
-    if (!rail || !active) return;
-    const reveal = () => {
-      const item = active.getBoundingClientRect();
-      const bounds = rail.getBoundingClientRect();
-      if (item.left < bounds.left) rail.scrollLeft -= bounds.left - item.left;
-      else if (item.right > bounds.right) rail.scrollLeft += item.right - bounds.right;
-    };
-    reveal();
-    const observer = new ResizeObserver(reveal);
-    observer.observe(rail);
-    return () => observer.disconnect();
-  }, [kind, section, ready]);
+  const sectionRail = useSelectionRail<HTMLElement>(section, Boolean(data) && kind === 'subtest');
   const [filter, setFilter] = useState<MockFilter>('all');
+  const filterRail = useSelectionRail<HTMLDivElement>(filter, Boolean(data));
   const filterPanelId = useId();
   const [busy, setBusy] = useState('');
   const [instructionsOpen, setInstructionsOpen] = useState(false);
@@ -287,7 +296,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
       {performance}
     </>}
     <div className={kind === 'subtest' ? 'mock-list offset' : 'mock-list'}>
-      <div className="filter-tabs" role="tablist" aria-label="Mock filter">
+      <div ref={filterRail} className="filter-tabs" role="tablist" aria-label="Mock filter">
         {mockFilters.map((value, index) => <button key={value} type="button" role="tab"
           id={`${filterPanelId}-${value}`} aria-controls={filterPanelId}
           aria-selected={filter === value} tabIndex={filter === value ? 0 : -1}
@@ -455,6 +464,8 @@ function PerformancePanel({ section, attempts, nextMock, firstMock, busy, launch
 }) {
   const [metric, setMetric] = useState<(typeof metrics)[number]>('Scaled Score');
   const [scope, setScope] = useState<(typeof scopes)[number]>('Overall');
+  const metricRail = useSelectionRail<HTMLDivElement>(metric);
+  const scopeRail = useSelectionRail<HTMLDivElement>(scope, !section);
   const activeScope = section ?? scope;
   const label = activeScope === 'Overall' ? activeScope : sectionNames[activeScope];
   const chartLabel = `${label} ${metric} performance chart`;
@@ -468,11 +479,11 @@ function PerformancePanel({ section, attempts, nextMock, firstMock, busy, launch
   return <div className={`performance-panel ${section ? 'subtest' : 'full'}`}>
     <div className="performance-heading">
       <strong>Performance Over Time</strong>
-      <div className="segmented" role="group" aria-label="Performance metric">
+      <div ref={metricRail} className="segmented" role="group" aria-label="Performance metric">
         {metrics.map(value => <button key={value} aria-pressed={metric === value} className={metric === value ? 'selected' : ''} onClick={() => setMetric(value)}>{value}</button>)}
       </div>
     </div>
-    {!section && <div className="performance-subtabs" role="group" aria-label="Performance section">
+    {!section && <div ref={scopeRail} className="performance-subtabs" role="group" aria-label="Performance section">
       {scopes.map(value => <button key={value} aria-pressed={scope === value} className={scope === value ? 'selected' : ''} onClick={() => setScope(value)}>{value === 'Overall' ? value : sectionNames[value]}</button>)}
     </div>}
     {firstMock && nextMock ? <div className="first-mock-panel">

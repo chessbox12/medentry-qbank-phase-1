@@ -286,6 +286,36 @@ test('Full Mocks help remains reachable with no available rehearsal or launch ac
   await expect(page).toHaveURL('/ucat/learn/using-the-practice-section/1');
 });
 
+test('Full Mocks keeps each selected control visible across resize without disturbing a VUE draft', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/full-exam-mocks');
+  await page.getByRole('button', { name: 'Raw Score', exact: true }).click();
+  await page.getByRole('button', { name: 'Situational Judgement', exact: true }).click();
+  await page.getByRole('tab', { name: 'Unattempted', exact: true }).click();
+  const open = page.getByRole('article', { name: 'Practice Test A' }).getByRole('button', { name: 'Enter Results' });
+  await open.click();
+  const dialog = page.getByRole('dialog', { name: 'Enter Results for Practice Test A' });
+  const input = dialog.getByRole('spinbutton').first();
+  await input.fill('28');
+  for (const width of [390, 320, 1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => page.locator('.mocks-page :is(.segmented, .performance-subtabs, .filter-tabs) > button.selected').evaluateAll(selected => selected.map(el => {
+      const item = el.getBoundingClientRect();
+      const rail = el.parentElement!.getBoundingClientRect();
+      return item.left >= rail.left - 1 && item.right <= rail.right + 1;
+    }))).toEqual([true, true, true]);
+    await expect(input).toHaveValue('28');
+    await expect(input).toBeFocused();
+    await expectNoHorizontalOverflow(page);
+  }
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(open).toBeFocused();
+  await expect(page.getByRole('tab', { name: 'Unattempted', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('img', { name: 'Situational Judgement Raw Score performance chart' })).toBeVisible();
+  await open.click();
+  await expect(input).toHaveValue('');
+});
+
 test('mock catalogues match retained desktop geometry and isolate rehearsal actions', async ({ page, request }) => {
   const activeSubtest = await startAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
 

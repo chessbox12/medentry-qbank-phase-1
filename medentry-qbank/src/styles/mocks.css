@@ -237,7 +237,8 @@ dialog.mock-review-choice::backdrop { background: rgba(73, 73, 73, .8); }
   color: #494949;
   transition: none;
 }
-.mock-list .filter-tabs button:focus-visible { outline-offset: -2px; }
+.mock-list .filter-tabs button:focus-visible,
+.performance-panel :is(.segmented, .performance-subtabs) button:focus-visible { outline-offset: -3px; }
 .mock-list .filter-tabs button.selected { color: #000; border-bottom-color: var(--red); }
 .mocks-page .mock-row { padding: 24px; border-color: #e0e0e0; }
 .mocks-page.full .mock-row.official { min-height: 102px; border-color: #e5e7eb; }

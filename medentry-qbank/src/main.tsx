@@ -8,11 +8,14 @@ import './styles/questions.css';
 import './styles/review.css';
 import './styles/mocks.css';
 import './styles/sidebar-pages.css';
+import './styles/header-menus.css';
+import { restoreTheme } from './theme';
 
 // An offline copy has no web server to resolve deep links or route reloads.
 const offline = import.meta.env.VITE_OFFLINE_PREVIEW === 'true';
 const Router = offline ? HashRouter : BrowserRouter;
 
+restoreTheme();
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     {/* Preserve the directory slash for Home on subpath hosts. A slashless

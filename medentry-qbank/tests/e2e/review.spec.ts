@@ -2673,8 +2673,19 @@ test('Review matches retained shell and preserves filters, notes, bookmarks, ans
   await expect(help).toHaveAttribute('aria-expanded', 'false');
   await expect(help).toBeFocused();
   await expect(page.getByRole('link', { name: 'My Library' })).toHaveAttribute('href', '/library/bookmarks');
-  for (const name of ['Notifications unavailable in review', 'Account menu unavailable in review']) {
-    await expect(page.getByRole('button', { name })).toBeDisabled();
+  for (const [name, role] of [['Notifications', 'region'], ['Account menu', 'menu']] as const) {
+    const trigger = page.getByRole('button', { name, exact: true });
+    const panel = page.getByRole(role, { name, exact: true });
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await trigger.click();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(panel).toBeVisible();
+    await expect(help).toHaveAttribute('aria-expanded', 'false');
+    await expect(choices).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(trigger).toBeFocused();
   }
 
   const retainedContentStyling = await page.locator('.review-content').evaluate((content) => {
