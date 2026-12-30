@@ -28,9 +28,11 @@
 .teach-row > svg { color: #999; flex: none; }
 .interview-destination-grid { padding-bottom: 6px; }
 .interview-destination-grid .teach-card { min-height: 210px; }
+.interview-destination-grid .teach-resource { gap: 46px; }
+.interview-destination-grid .teach-resource span { min-width: 20px; text-align: right; }
 .interview-destination-grid p { margin: 16px 0 20px; }
 .interview-destination-grid small {
-  display: inline-block; padding: 0 8px; color: #ba372e; background: #fbe0dc;
+  display: block; width: fit-content; padding: 0 8px; color: #ba372e; background: #fbe0dc;
   border-radius: 4px; font-size: 12px; font-weight: 600;
 }
 .teach-page:has(.teach-events) { padding-top: 36px; }
@@ -49,10 +51,10 @@
 .teach-resource { display: flex; gap: 20px; align-items: center; margin-top: auto; color: #777; height: 20px; }
 .teach-resource::before { content: ""; flex: 1; height: 2px; background: #e1e1e1; }
 .teach-directory { justify-content: space-between; flex-wrap: wrap; }
-.teach-directory h2 { font-size: 24px; line-height: 32px; }
+.teach-directory :is(h1,h2) { padding: 0; font-size: 24px; line-height: 32px; }
 .teach-directory a { display: inline-flex; align-items: center; gap: 6px; }
 .teach-tutors { background: #f9f9f9; margin: -24px; padding: 24px 24px 120px; }
-.teach-crumb ~ .teach-tutors { margin-top: 0; }
+.teach-crumb ~ .teach-tutors { margin-top: -8px; }
 .teach-unlock {
   margin: 8px auto 0; padding: 32px; text-align: center; background: #fff;
   width: min(448px, 100%); border: 1px solid #e5e5e5; border-radius: 10px;
@@ -63,7 +65,7 @@
 .teach-unlock .button { min-height: 42px; }
 .teach-bookings { width: 50%; margin: 72px auto 64px; text-align: center; }
 .teach-bookings .teach-badge { background: #f2f2f2; color: #909090; margin: 0 auto 16px; }
-.teach-bookings h2 { margin-bottom: 8px; }
+.teach-bookings h2 { display: grid; place-items: center; min-height: 56px; margin-bottom: 8px; text-wrap: balance; }
 .teach-exam { padding: 24px; border: 1px solid #dedede; border-radius: 6px; align-items: flex-start; margin-bottom: 24px; }
 .teach-exam .teach-badge { width: 48px; height: 48px; color: #202020; }
 .teach-exam > div { flex: 1; }
@@ -83,6 +85,9 @@
   .teach-directory { justify-content: center; text-align: center; }
   .teach-unlock { padding: 24px 16px; margin-top: 24px; }
   .teach-unlock .button { padding: 0 6px; }
+}
+@container teaching (max-width: 340px) {
+  .teach-bookings h2 { min-height: 112px; }
 }
 @container teaching (max-width: 284px) {
   .teach-row,.teach-events .teach-card { flex-wrap: wrap; }

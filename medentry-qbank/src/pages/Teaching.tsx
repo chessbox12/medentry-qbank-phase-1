@@ -8,7 +8,7 @@ const platform = 'https://masterucat.medentry.edu.au';
 const packages = 'https://www.medentry.edu.au/interviews';
 const external = { target: '_blank', rel: 'noopener noreferrer', title: 'Open on MedEntry in a new tab' };
 const home = [
-  [BookOpen, 'Learn', 'Interview Curriculum', 'interview-curriculum', 'Learn how interviewers assess your answers, then practise techniques for different question types.'],
+  [BookOpen, 'Learn', 'Interview Curriculum', 'interview-curriculum', 'Find out what interviewers listen for in an answer and practise responding to different types of questions.'],
   [Archive, 'Practice', 'Interview Practice Bank', 'interview-practice-bank', 'Choose themes and timing, record a mock interview and review your responses on MedEntry.'],
   [CalendarPlus, 'Develop', 'Live Teaching', 'live-events', 'Explore interview strategy sessions, university mock interviews, Bond training and Casper webinars.'],
   [UsersRound, 'Calibrate', 'Interview Tutoring', 'interview-tutoring', 'Work through your responses and get individual feedback from an interview tutor.'],
@@ -45,6 +45,10 @@ function InterviewHome() {
             {connected ? <ExternalLink size={14} aria-hidden /> : <ChevronRight size={16} aria-hidden />}
           </div>
           <p>{description}</p>
+          {(connected || slug === 'interview-curriculum') &&
+            <div className="teach-resource" title="Progress is available on MedEntry">
+              <span aria-label="Progress unavailable">—</span>
+            </div>}
           {slug === 'live-events' && <small>View sessions</small>}
         </>;
         return connected ? <a className="teach-card" key={slug} href={platform + path} {...external}>{content}</a>
@@ -94,7 +98,7 @@ function Tutoring({ interview }: { interview: boolean }) {
       <h1>Interview Tutoring</h1></>}
     <div className="teach-tutors">
       <div className="teach-directory">
-        <h2>Find Your Perfect Tutor</h2>
+        {interview ? <h2>Find Your Perfect Tutor</h2> : <h1>Find Your Perfect Tutor</h1>}
         <a href={platform + (interview ? '/interviews/interview-tutoring' : '/tutoring')} {...external}>
           Open tutor directory <ExternalLink size={14} aria-hidden />
         </a>
