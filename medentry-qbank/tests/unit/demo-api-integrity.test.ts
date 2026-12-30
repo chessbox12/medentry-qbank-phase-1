@@ -94,6 +94,17 @@ describe('static demo attempt integrity', () => {
     expect((await demoApi.bootstrap()).attempts).toHaveLength(1);
   });
 
+  it('does not resume a different section with a damaged mock definition', async () => {
+    const dm = await demoApi.start({ activityType: 'subtest', definitionId: 'phase1-dm-mock' });
+    const input = { activityType: 'subtest', definitionId: 'phase1-vr-mock' };
+    localStorage.setItem(storageKey, JSON.stringify([{ ...dm, definitionId: input.definitionId }]));
+    const vr = await demoApi.start(input);
+    expect(vr.section).toBe('VR');
+    expect(vr.id).not.toBe(dm.id);
+    expect((await demoApi.start(input)).id).toBe(vr.id);
+    expect((await demoApi.attempt(dm.id)).section).toBe('DM');
+  });
+
   it('retains a DM multi-selection through submission, retry and Keep Practicing', async () => {
     const storage = new MemoryStorage();
     vi.stubGlobal('sessionStorage', storage);

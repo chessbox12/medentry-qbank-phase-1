@@ -317,7 +317,9 @@ function assertValidStartInput(input: StartInput) {
 function createAttempt(input: StartInput) {
   assertValidStartInput(input);
   if (input.activityType !== 'practice' && input.definitionId) {
-    const existingRow = db.prepare("SELECT * FROM attempts WHERE definition_id=? AND activity_type=? AND bank_version=? AND status!='submitted' ORDER BY datetime(updated_at) DESC LIMIT 1").get(input.definitionId, input.activityType, BANK_VERSION) as Row | undefined;
+    const expectedSection = definitions.find(d => d.id === input.definitionId && d.type === input.activityType)?.section ?? null;
+    const existingRow = db.prepare("SELECT * FROM attempts WHERE definition_id=? AND activity_type=? AND section IS ? AND bank_version=? AND status!='submitted' ORDER BY datetime(updated_at) DESC LIMIT 1")
+      .get(input.definitionId, input.activityType, expectedSection, BANK_VERSION) as Row | undefined;
     if (existingRow) {
       const current = expireIfNeeded(existingRow);
       if (current.status !== 'submitted') return attemptFromRow(current);

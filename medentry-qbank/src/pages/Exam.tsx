@@ -785,7 +785,7 @@ function QuestionView({ attemptId, question, response, onChange }: { attemptId: 
     setLeftWidth(Math.max(35, Math.min(75, next)));
   };
   return <div ref={layoutRef} className={`question-layout question-${question.section.toLowerCase()} renderer-${question.renderer} ${split ? 'split' : ''}`} style={split ? { gridTemplateColumns: `calc(${leftWidth}% - 4px) 8px minmax(0, 1fr)` } : undefined}>
-    {split && <section className="stimulus-pane">{question.stimulus?.split('\n').map((paragraph, index) => <p key={index}>{paragraph}</p>)}</section>}
+    {split && <section className="stimulus-pane" key={question.stimulus}>{question.stimulus?.split('\n').map((paragraph, index) => <p key={index}>{paragraph}</p>)}</section>}
     {split && <button className="question-divider" role="separator" aria-label="Resize question panels" aria-orientation="vertical" aria-valuemin={35} aria-valuemax={75} aria-valuenow={Math.round(leftWidth)} aria-valuetext={`${Math.round(leftWidth)}% stimulus panel`} onKeyDown={resizeWithKeyboard} onPointerDown={startResize}>Ⅱ</button>}
     <section className="answer-pane">
       {!split && question.stimulus && <div className="question-stem">{question.stimulus.split('\n').map((paragraph, index) => <p key={index}>{paragraph}</p>)}</div>}

@@ -318,7 +318,9 @@ function createAttempt(input: StartInput) {
   const store = readAttempts();
   const { attempts } = store;
   if (input.activityType !== 'practice' && input.definitionId) {
-    const index = attempts.findIndex((attempt) => attempt.activityType === input.activityType && attempt.definitionId === input.definitionId && attempt.bankVersion === BANK_VERSION && attempt.status !== 'submitted');
+    const expectedSection = definitions.find(d => d.id === input.definitionId && d.type === input.activityType)?.section ?? null;
+    const index = attempts.findIndex(attempt => attempt.activityType === input.activityType && attempt.definitionId === input.definitionId
+      && attempt.section === expectedSection && attempt.bankVersion === BANK_VERSION && attempt.status !== 'submitted');
     if (index >= 0) {
       const current = expire(attempts[index]);
       if (current !== attempts[index]) saveAttempt(store, index, current);
