@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { QuestionAsset, ReviewQuestion, Section } from '../src/types.js';
-import { conflictsWithView, parseImportJson } from '../scripts/question-import/contract.js';
+import { conflictsWithView, hasConflictingAssetRoles, parseImportJson } from '../scripts/question-import/contract.js';
 import { displayText, vrPassageIssues } from '../scripts/question-import/validate.js';
 import {
   BANK_VERSION as FIXTURE_BANK_VERSION,
@@ -109,7 +109,7 @@ function assets(value: unknown, section: ImportSection, importedRoot: string, tr
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) throw new Error('Imported question assets must be an array');
   const sectionPath = section.toLowerCase();
-  return value.map((entry) => {
+  const loaded = value.map((entry) => {
     const role = object(entry) ? text(entry.role) : '';
     if (!['source-capture', 'question', 'explanation'].includes(role)) throw new Error('Imported question asset is invalid');
     if ((entry.view !== undefined && typeof entry.view !== 'string') || conflictsWithView(entry.view, role as QuestionAsset['role'])) {
@@ -124,6 +124,11 @@ function assets(value: unknown, section: ImportSection, importedRoot: string, tr
     if (fileDigest(verifiedPath) !== contentDigest) throw new Error('Imported question asset bytes do not match their digest');
     return { path: `/api/imported-assets/${sectionPath}/${match[1]}`, role: role as QuestionAsset['role'], view: text(entry.view) || undefined };
   });
+  // Check all roles before a public question can filter out the restricted ones.
+  if (reviewedMedia({ section, assets: loaded }).length !== loaded.length) {
+    throw new Error('Imported question contains conflicting asset roles');
+  }
+  return loaded;
 }
 
 function semanticQuestion(questionValue: ReviewQuestion, sourceValue: unknown, section: ImportSection) {
@@ -292,14 +297,18 @@ const privateAssetFile = /^[a-z0-9-]+-([a-f0-9]{64})\.(?:png|jpe?g|gif|webp)$/;
 
 function reviewedMedia(row: { section?: string; assets?: QuestionAsset[] }): QuestionAsset[] {
   const list = row?.assets;
-  if (!Array.isArray(list) || !list.every(asset => {
-    if (!asset || typeof asset.path !== 'string' || !['question', 'explanation', 'source-capture'].includes(asset.role)) return false;
+  if (!Array.isArray(list)) return [];
+  const approvals: { contentDigest: string; role: QuestionAsset['role'] }[] = [];
+  for (const asset of list) {
+    if (!asset || typeof asset.path !== 'string' || !['question', 'explanation', 'source-capture'].includes(asset.role)) return [];
     const match = asset.path.match(privateAssetPath);
-    return match !== null && match[1].toUpperCase() === row.section
-      && (asset.view === undefined || typeof asset.view === 'string')
-      && !conflictsWithView(asset.view, asset.role);
-  })) return [];
-  return list;
+    if (!match || match[1].toUpperCase() !== row.section
+      || (asset.view !== undefined && typeof asset.view !== 'string')
+      || conflictsWithView(asset.view, asset.role)) return [];
+    // Saved attempts keep the verified digest in the filename, not a separate field.
+    approvals.push({ contentDigest: match[3], role: asset.role });
+  }
+  return hasConflictingAssetRoles(approvals) ? [] : list;
 }
 
 export function scopeImportedAssets<T extends { section?: string; assets?: QuestionAsset[] }>(question: T, attemptId: string, roles: RenderAssetRole[]): T {

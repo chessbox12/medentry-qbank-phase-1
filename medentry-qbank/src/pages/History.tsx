@@ -9,7 +9,7 @@ import { EmptyState, SectionIcon, Shell, activityNames, sectionNames } from '../
 import { useAppState } from '../context';
 import { canPracticeAgain } from '../practiceContinuation';
 import { hasValidScore } from '../scoreIntegrity';
-import { AttemptCompleted, historyCategoryId, historySearch, sectionForHistory } from '../../server/history';
+import { AttemptCompleted, AttemptMissing, historyCategoryId, historySearch, sectionForHistory } from '../../server/history';
 import type { ActivityType, Bootstrap, HistoryItem, Section } from '../types';
 import { historyQuestions, type HistoryQuestion } from '../historyQuestions';
 import { historySelection, rememberHistory } from '../historyReturn';
@@ -243,7 +243,7 @@ export function History() {
     });
   };
   const attempts = useMemo(() => (data?.attempts ?? []).filter((attempt) => {
-    if (removedAttemptIds.has(attempt.id)) return false;
+    if (attempt.status !== 'submitted' && removedAttemptIds.has(attempt.id)) return false;
     const attemptDate = historyDateKey(attempt.status === 'submitted' ? attempt.submittedAt : attempt.updatedAt);
     const containsSection = !section || attempt.activityType === 'full' || attempt.section === section;
     const statusMatches = view === 'questions'
@@ -337,9 +337,11 @@ export function History() {
       catch { if (isCurrent()) setActionError('The attempt was cleared, but History could not be refreshed. Reload History to synchronise it.'); }
     }
     catch (cause) {
-      if (!isCurrent()) return;
-      if (cause instanceof AttemptCompleted) {
-        setClearTarget(undefined);
+      if (cause instanceof AttemptCompleted || cause instanceof AttemptMissing) {
+        if (isCurrent()) {
+          setRemovedAttemptIds(current => new Set(current).add(attemptId));
+          setClearTarget(undefined);
+        }
         await refresh().catch(() => undefined);
       }
       if (isCurrent()) setActionError(cause instanceof Error ? cause.message : 'Attempt could not be cleared.');
@@ -395,8 +397,13 @@ export function History() {
       }
     }
     catch (cause) {
-      if ((removed || cause instanceof AttemptCompleted) && isCurrent()) {
-        setClearTarget(undefined);
+      // Keep other screens in sync with a completed clear or submission.
+      // Only the originating view owns the dialog and its error message.
+      if (removed || cause instanceof AttemptCompleted || cause instanceof AttemptMissing) {
+        if (isCurrent()) {
+          if (!removed) setRemovedAttemptIds(current => new Set(current).add(attempt.id));
+          setClearTarget(undefined);
+        }
         await refresh().catch(() => undefined);
       }
       if (isCurrent()) setActionError(cause instanceof Error ? cause.message : 'The outdated attempt could not be restarted.');

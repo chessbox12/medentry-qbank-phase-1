@@ -1963,6 +1963,91 @@ test('Practice confirmation contains focus and scroll on phones and closes on Ba
   await expect(page.locator('.incomplete-banner')).toContainText('1 incomplete');
 });
 
+for (const partial of [false, true]) {
+  test(`Practice reconciles peer clears and submissions ${partial ? 'before a scoped retry' : 'without a retry'}`, async ({ page, request }) => {
+    const root = 'http://127.0.0.1:4173/api/attempts';
+    const create = async (section: 'VR' | 'DM' | 'SJT') => {
+      const response = await request.post(root, { data: {
+        activityType: 'practice', section, questionCount: section === 'VR' ? 4 : 1, mode: 'untimed',
+      } });
+      expect(response.status()).toBe(201);
+      return (await response.json() as { id: string }).id;
+    };
+    const cleared = await create('VR');
+    const submitted = await create('DM');
+    const retry = partial ? await create('SJT') : null;
+    await page.goto('/ucat/qbank/practice/subtest');
+    const banner = page.locator('.incomplete-banner');
+    await banner.getByRole('button', { name: 'CLEAR', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Clear unfinished attempts?' });
+    const confirm = dialog.getByRole('button', { name: 'CLEAR', exact: true });
+    await expect(dialog).toContainText(`This removes ${partial ? 3 : 2} unfinished attempts.`);
+    expect((await request.delete(root + '/' + cleared)).status()).toBe(204);
+    expect((await request.post(root + '/' + submitted + '/submit')).ok()).toBeTruthy();
+    const later = await create('VR');
+    const deletes: string[] = [];
+    await page.route('**/api/attempts/*', async route => {
+      if (route.request().method() !== 'DELETE') return route.continue();
+      const id = route.request().url().split('/').at(-1)!;
+      if (id === retry && !deletes.includes(id)) {
+        deletes.push(id);
+        return route.fulfill({ status: 503, json: { error: 'Temporary clear failure' } });
+      }
+      deletes.push(id);
+      await route.continue();
+    });
+    await confirm.click();
+    const notice = partial ? dialog.getByRole('alert') : page.locator('.setup-content').getByRole('alert');
+    await expect(notice).toContainText('Your result has been kept');
+    await expect(notice).toContainText('cleared in another tab');
+    if (retry) {
+      await expect(notice).toContainText('Temporary clear failure');
+      await expect(dialog).toContainText('This removes 1 unfinished attempt.');
+      await expect(dialog.getByRole('button', { name: 'CANCEL' })).toBeFocused();
+      await confirm.click();
+    }
+    await expect(dialog).toHaveCount(0);
+    await expect(banner).toContainText('1 incomplete QBank practice attempt.');
+    expect(deletes.sort()).toEqual([cleared, submitted, ...(retry ? [retry, retry] : [])].sort());
+    expect(await (await request.get(root + '/' + submitted)).json()).toMatchObject({ status: 'submitted' });
+    expect(await (await request.get(root + '/' + later)).json()).toMatchObject({ status: 'active' });
+    await removeAttempt(request, later);
+  });
+}
+
+test('a peer clear still refreshes History after leaving the pending Practice dialog', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const created = await request.post(root, { data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' } });
+  expect(created.status()).toBe(201);
+  const { id } = await created.json() as { id: string };
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/history');
+  const rows = page.locator('.history-row');
+  await expect(rows).toHaveCount(1);
+  await page.getByRole('link', { name: 'Practice', exact: true }).click();
+  await page.locator('.incomplete-banner').getByRole('button', { name: 'CLEAR', exact: true }).click();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/attempts/' + id, async route => {
+    if (route.request().method() !== 'DELETE') return route.continue();
+    await gate;
+    await route.continue();
+  });
+  try {
+    const deleting = page.waitForRequest(req => req.method() === 'DELETE' && req.url().endsWith('/' + id));
+    await page.getByRole('dialog').getByRole('button', { name: 'CLEAR', exact: true }).click();
+    await deleting;
+    await page.goBack();
+    await expect(rows).toHaveCount(1);
+    await removeAttempt(request, id);
+    release();
+    await expect(rows).toHaveCount(0);
+    await expect(page).toHaveURL('/ucat/qbank/history');
+  } finally {
+    release();
+  }
+});
+
 test('batch clear reconciles successful deletions before retrying a partial failure', async ({ page, request }) => {
   const createAttempt = async () => {
     const response = await request.post('http://127.0.0.1:4173/api/attempts', {

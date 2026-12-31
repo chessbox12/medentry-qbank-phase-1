@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ImportBundle, ImportedAsset, ImportedAssetRole, ImportedQuestion, ImportSection, SourceRecord, ValidationEntry, ValidationManifest } from './contract.js';
-import { conflictsWithView, parseImportJson } from './contract.js';
+import { conflictsWithView, hasConflictingAssetRoles, parseImportJson } from './contract.js';
 import { assertOutputWithin, auditSource, choiceEntries, hasExplanationVisual, hasQuestionVisual, questionTable, recordsFromRoot, rendererFor, resolveSourceAsset, singleChoiceMatches, sourceImages, supportedAssetType, unsupportedExplanationSource } from './validate.js';
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -98,6 +98,7 @@ function reviewedAssets(record: SourceRecord, validation: ValidationEntry, asset
     }
     approved.set(image.reviewKey, { role, contentDigest: currentContentDigest, source, bytes });
   }
+  if (hasConflictingAssetRoles(approved.values())) reasons.push('conflicting-asset-role');
   return { approved, reasons: [...new Set(reasons)] };
 }
 

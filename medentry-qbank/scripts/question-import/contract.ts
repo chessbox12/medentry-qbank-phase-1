@@ -85,6 +85,18 @@ export type ImportedAsset = {
   view?: string;
 };
 
+// Check one question at a time. Copying a capture or solution to a
+// different filename cannot make those same bytes safe to show in the stem.
+export function hasConflictingAssetRoles(assets: Iterable<Pick<ImportedAsset, 'role' | 'contentDigest'>>): boolean {
+  const roles = new Map<string, ImportedAssetRole>();
+  for (const { contentDigest, role } of assets) {
+    const previous = roles.get(contentDigest);
+    if (previous !== undefined && previous !== role) return true;
+    roles.set(contentDigest, role);
+  }
+  return false;
+}
+
 export type ImportedQuestion = {
   id: string;
   section: ImportSection;

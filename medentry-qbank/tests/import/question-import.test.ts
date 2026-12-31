@@ -1037,6 +1037,54 @@ describe('private question import boundary', () => {
     }
   });
 
+  it.each(['DM', 'QR'] as const)('keeps malformed %s view labels out of candidate and approved media', section => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-view-label-'));
+    const output = join(directory, 'synthetic', 'private');
+    const assets = join(output, 'assets', section.toLowerCase());
+    writeFileSync(join(directory, 'capture.png'), 'synthetic labelled evidence');
+    for (const view of [['stem-capture'], { label: 'explanation diagram' }, null, false, 123]) {
+      const record = { ...cleanRecord(), section, images: [{ path: 'capture.png', view }] };
+      const [audit] = auditSource([record], section, directory);
+      const approval = { ...approvedManifest(audit, 'question'), section };
+      const bundle = importSource([record], section, approval, directory, assets, output);
+      expect(bundle.summary.exclusionReasons).toEqual({ 'malformed-image-reference': 1 });
+      expect(candidateManifest([audit], section).entries).toEqual({});
+      expect(existsSync(assets)).toBe(false);
+    }
+  });
+
+  it.each(['DM', 'QR'] as const)('prevents an alias from displaying the same %s capture or solution as a question', section => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-image-alias-'));
+    const output = join(directory, 'synthetic', 'private');
+    const assets = join(output, 'assets', section.toLowerCase());
+    writeFileSync(join(directory, 'capture.png'), 'synthetic evidence');
+    writeFileSync(join(directory, 'copy.png'), 'synthetic evidence');
+    function run(role: 'source-capture' | 'explanation' | 'question', reverse = false) {
+      const images = [
+        { path: 'capture.png', view: role === 'source-capture' ? 'stem-capture' : role + ' diagram' },
+        { path: 'copy.png' },
+      ];
+      const record = { ...cleanRecord(), section, images: reverse ? images.reverse() : images };
+      const [audit] = auditSource([record], section, directory);
+      const approval = { ...approvedManifest(audit), section };
+      approval.entries[audit.sourceRef].assetReviews = Object.fromEntries(audit.assets.map(asset => [
+        asset.reviewKey, { sourcePath: asset.sourcePath, contentDigest: asset.contentDigest, mediaReviewed: true,
+          role: asset.sourcePath === 'capture.png' ? role : 'question' as const },
+      ]));
+      return importSource([record], section, approval, directory, assets, output);
+    }
+    for (const role of ['source-capture', 'explanation'] as const) {
+      for (const reverse of [true, false]) {
+        expect(run(role, reverse).summary.exclusionReasons).toEqual({ 'conflicting-asset-role': 1 });
+        expect(existsSync(assets)).toBe(false);
+      }
+    }
+    expect(run('question').summary.imported).toBe(1);
+    writeFileSync(join(directory, 'copy.png'), 'distinct synthetic diagram');
+    expect(run('source-capture').summary.imported).toBe(1);
+    expect(run('explanation').summary.imported).toBe(1);
+  });
+
   it('excludes question visuals until an approved question render asset is mapped', () => {
     const directory = mkdtempSync(join(tmpdir(), 'medentry-import-'));
     writeFileSync(join(directory, 'capture.png'), 'synthetic image bytes');

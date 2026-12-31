@@ -72,6 +72,9 @@ test('VUE practice results are bounded, persisted independently and editable', a
   await expect(dialog).toHaveAccessibleName('Enter Results for Practice Test A');
   const inputs = dialog.getByRole('spinbutton');
   const submit = dialog.getByRole('button', { name: /save results/i });
+  await expect(inputs.first()).toHaveCSS('line-height', '24px');
+  await expect(inputs.first()).toHaveCSS('color', 'rgb(32, 32, 32)');
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveCSS('color', 'rgb(0, 0, 0)');
   for (const [i, value] of ['0', '35', '36', '70'].entries()) await inputs.nth(i).fill(value);
   await submit.click();
   await expect(dialog).toBeVisible();
@@ -94,4 +97,70 @@ test('VUE practice results are bounded, persisted independently and editable', a
   expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
   await dialog.getByRole('button', { name: /cancel/i }).click();
   await expect(dialog).not.toBeVisible();
+});
+
+for (const existing of [false, true]) {
+  test(`VUE recovers a failed first read without overwriting ${existing ? 'saved results' : 'the draft'}`, async ({ page }) => {
+    await page.goto('/ucat/qbank/full-exam-mocks');
+    const paper = page.getByRole('article', { name: 'Practice Test B' });
+    const enter = paper.getByRole('button', { name: 'Enter Results' });
+    const storageKey = 'qbank-vue-results-v1-B';
+    const previous = { VR: 41, DM: 28, QR: 26, SJT: 63 };
+    await expect(enter).toBeVisible();
+    await page.evaluate(({ storageKey, existing, previous }) => {
+      if (existing) localStorage.setItem(storageKey, JSON.stringify(previous));
+      const read = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (name) {
+        if (this === localStorage && name === storageKey) {
+          Storage.prototype.getItem = read;
+          throw new DOMException('Storage temporarily unavailable', 'SecurityError');
+        }
+        return read.call(this, name);
+      };
+    }, { storageKey, existing, previous });
+    await enter.click();
+    const dialog = page.getByRole('dialog');
+    const fields = dialog.getByRole('spinbutton');
+    await expect(dialog.getByRole('alert')).toContainText('Unable to read');
+    const draft = ['21', '31', '30', '40'];
+    for (const [i, value] of draft.entries()) await fields.nth(i).fill(value);
+    await dialog.getByRole('button', { name: 'Save Results' }).click();
+    if (existing) {
+      await expect(dialog.getByRole('alert')).toContainText('Saved results found');
+      for (const [i, value] of draft.entries()) await expect(fields.nth(i)).toHaveValue(value);
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect(paper.getByRole('status')).toContainText('VR 41/44');
+      expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), storageKey)).toEqual(previous);
+    }
+    await expect(dialog).toHaveCount(0);
+    await expect(enter).toBeFocused();
+    await page.reload();
+    await enter.click();
+    const expected = existing ? Object.values(previous).map(String) : draft;
+    for (const [i, value] of expected.entries()) await expect(fields.nth(i)).toHaveValue(value);
+  });
+}
+
+test('VUE guidance stays readable in short landscape after rotation and keyboard focus', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/ucat/qbank/full-exam-mocks');
+  await page.getByRole('button', { name: 'Enter Results' }).first().click();
+  const dialog = page.getByRole('dialog');
+  const first = dialog.getByRole('spinbutton').first();
+  const help = dialog.getByRole('button', { name: 'Decision Making score guidance' });
+  const tip = dialog.getByRole('tooltip');
+  await first.fill('18');
+  await page.setViewportSize({ width: 568, height: 320 });
+  await first.press('Tab');
+  await expect(help).toBeFocused();
+  await expect(tip).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await expect(tip).toHaveCount(0);
+  await help.click();
+  await expect(tip).toBeInViewport({ ratio: 1 });
+  await page.mouse.move(1, 1);
+  await expect(tip).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(tip).toHaveCount(0);
+  await expect(first).toHaveValue('18');
 });

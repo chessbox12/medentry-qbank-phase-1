@@ -445,7 +445,8 @@ export function auditRecord(record: SourceRecord, section: ImportSection, index:
   const explanationVisual = hasExplanationVisual(record);
   const hasQuestionMedia = images.length > 0 || questionVisual || explanationVisual;
   const malformedImages = record.images !== undefined && record.images !== null
-    && (!Array.isArray(record.images) || record.images.some((image) => !object(image) || !text(image.path)));
+    && (!Array.isArray(record.images) || record.images.some((image) => !object(image) || !text(image.path)
+      || (image.view !== undefined && typeof image.view !== 'string')));
   const malformedTables = record.tables !== undefined && record.tables !== null
     && (!Array.isArray(record.tables) || record.tables.some((table) => !object(table)));
   const unsupportedVisuals = record.visuals !== undefined && record.visuals !== null

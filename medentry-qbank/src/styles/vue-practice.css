@@ -53,10 +53,10 @@
 .vue-mark-help [role="tooltip"] span { display: block; margin-top: 20px; }
 .vue-dialog input {
   box-sizing: border-box; width: 100%; min-width: 0; border: 1px solid #a0a0a0; padding: 12px 16px;
-  height: 50px; border-radius: 6px; font-size: 16px;
+  height: 50px; border-radius: 6px; font-size: 16px; line-height: 24px; color: #202020;
 }
 .vue-practice .vue-dialog .vue-actions { gap: 12px; }
-.vue-practice .vue-dialog .vue-actions button { width: 88.52px; }
+.vue-practice .vue-dialog .vue-actions button:not(.vue-primary) { width: 88.5234375px; color: #000; }
 .vue-practice .vue-dialog .vue-actions .vue-primary { width: 129.8125px; }
 .vue-dialog [role="alert"] { color: #b02319; }
 @media (max-width: 768px) {

@@ -909,6 +909,29 @@ test('History keeps the result if a rehearsal expires while confirming deletion'
   await expect(page).toHaveURL(new RegExp(`/results/${active.id}$`));
 });
 
+test('History withdraws an unfinished row after peer submission and restores Review on refresh retry', async ({ page, request }) => {
+  const active = await startAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
+  await page.goto('/ucat/qbank/history/subtest');
+  const row = page.locator('.history-row');
+  await row.getByRole('button', { name: `Delete ${active.label}` }).click();
+  const dialog = page.getByRole('dialog', { name: 'Clear this unfinished attempt?' });
+  await expect(dialog).toBeVisible();
+  expect((await request.post(`${apiRoot}/attempts/${active.id}/submit`)).ok()).toBeTruthy();
+  await page.route('**/api/bootstrap', route =>
+    route.fulfill({ status: 503, json: { error: 'Temporary History outage' } }), { times: 1 });
+  await dialog.getByRole('button', { name: 'CLEAR', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('alert').filter({ hasText: 'Your result has been kept' })).toBeVisible();
+  const outage = page.getByRole('alert').filter({ hasText: 'Mock history could not be refreshed' });
+  await expect(outage).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await outage.getByRole('button', { name: 'TRY AGAIN' }).click();
+  await expect(outage).toHaveCount(0);
+  await expect(row.getByRole('button', { name: 'CONTINUE' })).toHaveCount(0);
+  await row.getByRole('button', { name: 'REVIEW' }).click();
+  await expect(page).toHaveURL('/results/' + active.id);
+});
+
 test('History refreshes a quit rehearsal behind the Complete filter and recovers from a failed refresh', async ({ page, request }) => {
   const active = await startAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
   await page.clock.install();
@@ -1178,6 +1201,137 @@ function historyRestartDialog(page: Page) {
 
 async function confirmHistoryRestart(page: Page) {
   await historyRestartDialog(page).getByRole('button', { name: 'CLEAR & RESTART', exact: true }).click();
+}
+
+test('Mock restart switches to Review when another tab has submitted the rehearsal', async ({ page, request }) => {
+  const active = await startAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
+  const snapshot = await (await request.get(apiRoot + '/bootstrap')).json() as Bootstrap;
+  // Only the first tab has an outdated view of this rehearsal.
+  snapshot.attempts[0].bankVersion = 'old-bank';
+  await page.route('**/api/bootstrap', route => route.fulfill({ json: snapshot }));
+  await page.goto('/ucat/qbank/subtest-mocks');
+  const row = page.locator('.mock-row.rehearsal');
+  await row.getByRole('button', { name: 'RESTART' }).click();
+  await expect(historyRestartDialog(page)).toBeVisible();
+  await page.unroute('**/api/bootstrap');
+  expect((await request.post(`${apiRoot}/attempts/${active.id}/submit`)).ok()).toBeTruthy();
+  await confirmHistoryRestart(page);
+  await expect(page.getByRole('alert')).toContainText('Your result has been kept');
+  await expect(row.getByRole('button', { name: 'RESTART' })).toHaveCount(0);
+  await row.getByRole('button', { name: 'REVIEW' }).click();
+  await page.getByRole('dialog', { name: 'Review Attempt' }).getByRole('button', { name: 'REVIEW' }).click();
+  await expect(page).toHaveURL('/results/' + active.id);
+});
+
+for (const action of ['History clear', 'History restart', 'catalogue restart', 'History restart with failed refresh'] as const) {
+  test(`Full Mock ${action} refreshes after another tab clears the unfinished rehearsal`, async ({ page, request }) => {
+    const paper = { activityType: 'full', definitionId: 'phase1-full-rehearsal' };
+    const saved = await submitAttempt(request, paper);
+    const active = await startAttempt(request, paper);
+    const url = `${apiRoot}/attempts/${active.id}`;
+    const catalogue = action === 'catalogue restart';
+    const clear = action === 'History clear';
+    if (!clear) expect((await request.post(`${apiRoot}/test/stale/${active.id}`)).ok()).toBeTruthy();
+    const path = catalogue ? '/ucat/qbank/full-exam-mocks' : '/ucat/qbank/history/full-exam';
+    await page.goto(path);
+    const row = page.locator('.mock-row.rehearsal');
+    const rows = page.locator('.history-row');
+    if (catalogue) await row.getByRole('button', { name: 'RESTART' }).click();
+    else await rows.getByRole('button', { name: clear ? `Delete ${active.label}` : 'CLEAR & RESTART' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    expect((await request.delete(url)).status()).toBe(204);
+    const failRefresh = action === 'History restart with failed refresh';
+    if (failRefresh) await page.route('**/api/bootstrap', route =>
+      route.fulfill({ status: 503, json: { error: 'Temporary History outage' } }), { times: 1 });
+    const writes: string[] = [];
+    page.on('request', req => {
+      if (['DELETE', 'POST'].includes(req.method())) writes.push(req.method());
+    });
+    const missing = page.waitForResponse(response =>
+      new URL(response.url()).pathname === `/api/attempts/${active.id}` && response.request().method() === 'DELETE');
+    const refreshed = page.waitForResponse('**/api/bootstrap');
+    await dialog.getByRole('button', { name: clear ? 'CLEAR' : 'CLEAR & RESTART', exact: true }).click();
+    expect((await missing).status()).toBe(404);
+    expect((await refreshed).status()).toBe(failRefresh ? 503 : 200);
+    await expect(dialog).toHaveCount(0);
+    const notice = 'Attempt not found. It may have been cleared in another tab.';
+    if (failRefresh) {
+      await expect(page.getByRole('alert').filter({ hasText: notice })).toHaveText(notice);
+      await expect(page.getByRole('alert').filter({ hasText: 'Mock history could not be refreshed' })).toBeVisible();
+    } else await expect(page.getByRole('alert')).toHaveText(notice);
+    await expect(page).toHaveURL(path);
+    if (catalogue) {
+      await expect(row.getByRole('button', { name: 'RESTART' })).toHaveCount(0);
+      await expect(row.getByRole('button', { name: 'RETAKE' })).toBeEnabled();
+    } else {
+      await expect(rows).toHaveCount(1);
+      await expect(rows.getByRole('button', { name: 'REVIEW' })).toHaveAttribute('data-history-entry', saved.id);
+      if (failRefresh) {
+        const retry = page.getByRole('button', { name: 'TRY AGAIN', exact: true });
+        await retry.click();
+        await expect(retry).toHaveCount(0);
+        await expect(rows).toHaveCount(1);
+        await expect(rows.getByRole('button', { name: 'REVIEW' })).toHaveAttribute('data-history-entry', saved.id);
+      }
+    }
+    expect(writes).toEqual(['DELETE']);
+    const latest = await (await request.get(apiRoot + '/bootstrap')).json() as Bootstrap;
+    expect(latest.attempts.map(attempt => attempt.id)).toEqual([saved.id]);
+  });
+}
+
+for (const from of ['History', 'catalogue'] as const) {
+  test(`Full Mock clears stay reconciled after leaving ${from} while the replacement fails`, async ({ page, request }) => {
+    const paper = { activityType: 'full', definitionId: 'phase1-full-rehearsal' };
+    const saved = await submitAttempt(request, paper);
+    const stale = await startAttempt(request, paper);
+    expect((await request.post(`${apiRoot}/test/stale/${stale.id}`)).ok()).toBeTruthy();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let starts = 0;
+    await page.route('**/api/attempts', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      starts++;
+      await gate;
+      await route.fulfill({ status: 503, json: { error: 'Replacement unavailable' } });
+    });
+    const history = '/ucat/qbank/history/full-exam';
+    const catalogue = '/ucat/qbank/full-exam-mocks';
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto(from === 'History' ? history : catalogue);
+    const row = page.locator('.mock-row.rehearsal');
+    const rows = page.locator('.history-row');
+    try {
+      if (from === 'History') await rows.getByRole('button', { name: 'CLEAR & RESTART' }).click();
+      else await row.getByRole('button', { name: 'RESTART' }).click();
+      await confirmHistoryRestart(page);
+      await expect.poll(() => starts).toBe(1);
+      if (from === 'History') {
+        await page.getByRole('link', { name: 'Full Mocks', exact: true }).click();
+        await expect(row).toBeVisible();
+      } else {
+        await page.getByRole('link', { name: 'History', exact: true }).click();
+        await page.getByRole('tab', { name: 'Full Mocks' }).click();
+        await expect(page.locator('.history-mock-list h3')).toHaveText('Full Mocks');
+      }
+      release();
+      if (from === 'History') {
+        await expect(row.getByRole('button', { name: 'RETAKE' })).toBeEnabled();
+        await expect(row.getByRole('button', { name: 'RESTART' })).toHaveCount(0);
+      } else {
+        await expect(rows).toHaveCount(1);
+        await expect(rows.getByRole('button', { name: 'REVIEW' })).toHaveAttribute('data-history-entry', saved.id);
+      }
+      await expect(page).toHaveURL(from === 'History' ? catalogue : history);
+      await expect(page.getByText('Replacement unavailable')).toHaveCount(0);
+      expect(starts).toBe(1);
+      expect((await request.get(`${apiRoot}/attempts/${stale.id}`)).status()).toBe(404);
+      expect((await (await request.get(`${apiRoot}/attempts/${saved.id}`)).json()).status).toBe('submitted');
+    } finally {
+      release();
+    }
+  });
 }
 
 test('Full Mock History keeps a stale attempt until confirmed and lets a failed clear be retried on mobile', async ({ page, request }) => {
@@ -2403,6 +2557,48 @@ test('a failed stale replacement removes the dead identity and leaves a recovera
   const replacementId = page.url().split('/').at(-1) ?? '';
   expect(replacementId).not.toBe(stale.id);
   expect((await request.delete(`${apiRoot}/attempts/${replacementId}`)).ok()).toBeTruthy();
+});
+
+test('Full Mock Past attempts opens earlier results without moving the current section break', async ({ page, request }) => {
+  const paper = { activityType: 'full', definitionId: 'phase1-full-rehearsal' };
+  const first = await submitAttempt(request, paper);
+  const latest = await submitAttempt(request, paper);
+  const active = await startAttempt(request, paper);
+  const ended = await request.post(`${apiRoot}/attempts/${active.id}/section/submit`);
+  expect(await ended.json()).toMatchObject({ status: 'transition' });
+  const posts: string[] = [];
+  page.on('request', req => { if (req.method() === 'POST') posts.push(new URL(req.url()).pathname); });
+  const path = '/ucat/qbank/full-exam-mocks';
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(path);
+  const row = page.locator('.mock-row.rehearsal');
+  const trigger = row.getByRole('button', { name: 'Past attempts (1)' });
+  const earlier = row.getByRole('button', { name: /^Attempt 1 · / });
+  const dialog = page.getByRole('dialog', { name: 'Review Attempt' });
+  const review = dialog.getByRole('button', { name: 'REVIEW' });
+  await trigger.click();
+  await expectInsideViewport(page, earlier);
+  await expectNoHorizontalOverflow(page);
+  await earlier.click();
+  await expect(review).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'RETRY' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await trigger.press('Enter');
+  await earlier.click();
+  await review.click();
+  await expect(page).toHaveURL('/results/' + first.id);
+  await page.goto(path);
+  await row.getByRole('button', { name: 'REVIEW', exact: true }).click();
+  await review.click();
+  await expect(page).toHaveURL('/results/' + latest.id);
+  await page.goto(path);
+  await row.getByRole('button', { name: 'CONTINUE' }).click();
+  await expect(page).toHaveURL('/attempt/' + active.id);
+  await expect(page.getByRole('button', { name: 'START NEXT SECTION' })).toBeFocused();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Verbal Reasoning' })).toBeVisible();
+  expect(posts).toEqual([]);
 });
 
 test('Subtest Past attempts keeps each saved result distinct from the latest and active rehearsal', async ({ page, request }) => {

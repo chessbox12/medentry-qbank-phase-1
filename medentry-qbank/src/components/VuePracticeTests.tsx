@@ -44,11 +44,13 @@ function sameScores(left: ReturnType<typeof loadScores>, right: ReturnType<typeo
 }
 
 const conflict = 'These results changed in another tab. Your draft is still here. Cancel and reopen to see the latest scores.';
+const recovered = 'Saved results found. Your draft is still here. Cancel and reopen to see the saved scores.';
 const unavailable = 'Unable to read saved results on this device. Check browser storage before trying again.';
 
 function DecisionMarkHelp() {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const tooltip = useRef<HTMLSpanElement>(null);
   const [placement, setPlacement] = useState<{ left: string; width: string } | null>(null);
   const show = (button: HTMLButtonElement) => {
     const dialog = button.closest('dialog');
@@ -68,6 +70,18 @@ function DecisionMarkHelp() {
     });
   };
   const open = placement !== null;
+  useLayoutEffect(() => {
+    const tip = tooltip.current;
+    const dialog = tip?.closest('dialog');
+    if (!tip || !dialog || !placement || trigger.current !== document.activeElement) return;
+    // A short landscape viewport can fit the guidance but not the form above it.
+    // Scroll the dialog only for focused help so a hover cannot move the target.
+    const bounds = dialog.getBoundingClientRect();
+    const rect = tip.getBoundingClientRect();
+    if (rect.bottom > bounds.bottom) {
+      dialog.scrollTop += Math.ceil(Math.min(rect.bottom - bounds.bottom + 8, rect.top - bounds.top));
+    }
+  }, [placement]);
   useEffect(() => {
     if (!open) return;
     const dialog = trigger.current?.closest('dialog');
@@ -85,30 +99,33 @@ function DecisionMarkHelp() {
       window.removeEventListener('resize', dismiss);
     };
   }, [open]);
-  return <span className="vue-mark-help" onMouseLeave={() => setPlacement(null)}>
+  return <span className="vue-mark-help" onMouseLeave={() => {
+    if (trigger.current !== document.activeElement) setPlacement(null);
+  }}>
     <button ref={trigger} type="button" aria-label="Decision Making score guidance"
       aria-describedby={open ? id : undefined}
       onMouseEnter={event => show(event.currentTarget)}
       onFocus={event => show(event.currentTarget)}
       onClick={event => show(event.currentTarget)}
       onBlur={() => setPlacement(null)}><Info size={14} aria-hidden="true" /></button>
-    {placement && <span role="tooltip" id={id} style={placement}>
+    {placement && <span ref={tooltip} role="tooltip" id={id} style={placement}>
       Use the Decision Making score out of 35 shown on the official UCAT practice test review screen.
       <span>MedEntry and the live UCAT mark each Yes/No conclusion question out of two, giving a total of 47. Enter the original score out of 35 here.</span>
     </span>}
   </span>;
 }
 
-function ResultsDialog({ paper, scores, close, saved }: {
-  paper: Paper; scores: ReturnType<typeof loadScores>; close: () => void; saved: (scores: Scores) => void;
+function ResultsDialog({ paper, scores, close, update }: {
+  paper: Paper; scores: ReturnType<typeof loadScores>; close: () => void; update: (scores: ReturnType<typeof loadScores>) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const [error, setError] = useState('');
   const [original] = useState(scores);
   const [saving, setSaving] = useState(false);
-  const warning = original === undefined || scores === undefined ? unavailable
-    : !sameScores(original, scores) ? conflict : error;
+  const warning = scores === undefined ? unavailable
+    : original === undefined && scores ? recovered
+    : !sameScores(original ?? null, scores) ? conflict : error;
   useLayoutEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
@@ -130,10 +147,16 @@ function ResultsDialog({ paper, scores, close, saved }: {
       const persist = () => {
         if (!ref.current?.open) return;
         const current = loadScores(paper);
-        if (original === undefined || current === undefined) return setError(unavailable);
-        if (!sameScores(original, current)) return setError(conflict);
+        // Only a fresh, successful read of an empty paper can authorise a
+        // blank draft opened during a storage outage. Keep recovered scores.
+        if (current === undefined || !sameScores(original ?? null, current)) {
+          update(current);
+          return;
+        }
+        if (scores !== current) update(current);
         localStorage.setItem(key(paper), JSON.stringify(values));
-        saved(values);
+        update(values);
+        close();
       };
       setSaving(true);
       try {
@@ -213,8 +236,7 @@ function PracticeTest({ paper }: { paper: Paper }) {
         setOpen(true);
       }}>Enter Results</button>
     </div>
-    {open && <ResultsDialog paper={paper} scores={scores} close={close}
-      saved={values => { setScores(values); close(); }} />}
+    {open && <ResultsDialog paper={paper} scores={scores} close={close} update={setScores} />}
   </article>;
 }
 

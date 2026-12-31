@@ -653,6 +653,49 @@ describe('local imported question provider', () => {
     }
   });
 
+  it.each(['DM', 'QR'] as const)('checks the approved role of each distinct image within a %s question', section => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-provider-'));
+    const path = join(directory, 'synthetic.json');
+    const folder = section === 'DM' ? 'dm' : 'qr';
+    mkdirSync(join(directory, 'assets', folder), { recursive: true });
+    const original = assetEntry(folder, 'original', 'shared synthetic artwork', 'question');
+    const renamed = assetEntry(folder, 'renamed', original.bytes, 'question');
+    for (const item of [original, renamed]) writeFileSync(join(directory, item.entry.path), item.bytes);
+    const load = (assets: typeof original.entry[]) => {
+      const document = bundle(section, 'synthetic-artwork');
+      Object.assign(document.questions[0], { assets });
+      writeFileSync(path, JSON.stringify(seal(document)));
+      return createQuestionSource([path], directory, [trustedBundleDigest(document)]);
+    };
+    expect(load([original.entry, renamed.entry]).questionById('synthetic-artwork')?.assets).toHaveLength(2);
+    for (const role of ['source-capture', 'explanation'] as const) {
+      const restricted = { ...renamed.entry, role };
+      expect(() => load([original.entry, restricted])).toThrow(/conflicting asset roles/);
+      expect(() => load([restricted, original.entry])).toThrow(/conflicting asset roles/);
+    }
+  });
+
+  it.each([
+    ['source-capture', 'question'], ['source-capture', 'explanation'], ['explanation', 'question'],
+  ] as const)('keeps %s bytes out of %s URLs in saved and current questions', (restricted, role) => {
+    const digest = hash('shared synthetic artwork');
+    const request = { attemptId: 'synthetic-only', section: 'qr', role, file: `renamed-${digest}.png` };
+    const original = { role: restricted, path: `/api/imported-assets/qr/original-${digest}.png` };
+    const alias = { role, path: '/api/imported-assets/qr/' + request.file };
+    const submitted = { id: request.attemptId, status: 'submitted', bankVersion: 'retired' };
+    const valid = { section: 'QR', assets: [alias, { ...original, role }] };
+    expect(scopeImportedAssets(valid, request.attemptId, ['question', 'explanation']).assets).toHaveLength(2);
+    expect(authorizeAttemptAsset(submitted, 'current', request, [valid])).toEqual({ section: 'QR', file: request.file });
+    for (const assets of [[original, alias], [alias, original]]) {
+      const row = { section: 'QR', assets };
+      expect(scopeImportedAssets(row, request.attemptId, ['question', 'explanation']).assets).toBeUndefined();
+      expect(authorizeAttemptAsset(submitted, 'current', request, [row])).toBeNull();
+      for (const status of ['active', 'transition']) {
+        expect(authorizeAttemptAsset({ ...submitted, status, bankVersion: 'current' }, 'current', request, [row])).toBeNull();
+      }
+    }
+  });
+
   it('fails closed if an imported asset changes after the provider has loaded', () => {
     const directory = mkdtempSync(join(tmpdir(), 'medentry-provider-'));
     const dm = join(directory, 'dm-assets.bundle.json');

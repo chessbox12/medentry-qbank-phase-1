@@ -9,7 +9,7 @@ import { assertMockSection, MockSectionConflict } from './mock-section.js';
 import { assertValidQuestionResponse, practiceVisits, updatedFlags } from './response-validation.js';
 import { practiceClocks } from './practice-clock.js';
 import { practiceFilter, rankCompletePassages } from './practice-selection.js';
-import { AttemptCompleted, historySummary, practiceCoverage } from './history.js';
+import { AttemptCompleted, AttemptMissing, historySummary, practiceCoverage } from './history.js';
 import { databaseIdentity, db, resetForTests } from './db.js';
 import { authorizeAttemptAsset, BANK_VERSION, definitions, isImportedSection, publicQuestion, QUESTION_SOURCE, questionById, questionIds, rehearsalQuestionIds, readImportedAsset, scopeImportedAssets } from './question-source.js';
 import { scoreAttempt } from './scoring.js';
@@ -703,7 +703,7 @@ app.post('/api/attempts/:id/retry', (req, res, next) => {
 app.delete('/api/attempts/:id', (req, res, next) => {
   try {
     const row = getRow(req.params.id);
-    if (!row) return res.status(404).json({ error: 'Attempt not found' });
+    if (!row) return res.status(404).json({ error: new AttemptMissing().message, code: 'ATTEMPT_MISSING' });
     // A timer can end while History has the confirmation dialog open.
     if (expireIfNeeded(row).status === 'submitted') {
       return res.status(409).json({ error: new AttemptCompleted().message, code: 'ATTEMPT_COMPLETED' });

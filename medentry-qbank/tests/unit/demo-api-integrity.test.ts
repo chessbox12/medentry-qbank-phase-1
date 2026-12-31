@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { questionById } from '../../server/fixtures.js';
 import { activePracticeQuestion } from '../../src/practiceBank.js';
-import { historySearch, historySummary, sectionForHistory } from '../../server/history.js';
+import { AttemptMissing, historySearch, historySummary, sectionForHistory } from '../../server/history.js';
 import { canPracticeAgain, continuationPath } from '../../src/practiceContinuation.js';
 import type { Attempt, Bootstrap, ResponseValue, Section } from '../../src/types.js';
 
@@ -70,6 +70,18 @@ describe('static demo attempt integrity', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it('distinguishes a peer clear from a damaged record without rewriting either history', async () => {
+    const a = await demoApi.start({ activityType: 'practice', section: 'DM', mode: 'untimed', questionCount: 1 });
+    await demoApi.remove(a.id);
+    const afterClear = localStorage.getItem(storageKey);
+    await expect(demoApi.remove(a.id)).rejects.toBeInstanceOf(AttemptMissing);
+    expect(localStorage.getItem(storageKey)).toBe(afterClear);
+    const damaged = JSON.stringify([{ id: a.id }]);
+    localStorage.setItem(storageKey, damaged);
+    await expect(demoApi.remove(a.id)).rejects.toThrow(/unreadable/i);
+    expect(localStorage.getItem(storageKey)).toBe(damaged);
   });
 
   it('preserves complete VR groups and applies extra time only to the selected practice set', async()=>{

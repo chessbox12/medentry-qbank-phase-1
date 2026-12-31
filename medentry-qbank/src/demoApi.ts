@@ -5,7 +5,7 @@ import type { Attempt, Bootstrap, ResponseValue, Section } from './types.js';
 import { assertMockSection } from '../server/mock-section.js';
 import { isUnanswered } from './scoreIntegrity.js';
 import { assertValidQuestionResponse, isValidQuestionResponse, practiceVisits, SavedAnswerError, updatedFlags } from '../server/response-validation.js';
-import { AttemptCompleted, historySummary, practiceCoverage } from '../server/history.js';
+import { AttemptCompleted, AttemptMissing, historySummary, practiceCoverage } from '../server/history.js';
 import { practiceClocks } from '../server/practice-clock.js';
 import { practiceFilter } from '../server/practice-selection.js';
 import { activePracticeIds, completePassageGroups, retrySelection, leastSeenFirst, practiceAvailability, readableQuestion, readableReview, retryInventory, validateDmCategories, validatePracticeCount } from '../server/practice-selection.js';
@@ -218,10 +218,16 @@ function writeAttempts(store: AttemptStore, allowPendingExpiry = false) {
   return true;
 }
 
-function findAttempt(id: string) {
+function findAttempt(id: string, operation?: 'remove') {
   const store = readAttempts();
   const { attempts } = store;
   const index = attempts.findIndex((attempt) => attempt.id === id);
+  if (index < 0 && operation === 'remove') {
+    if (store.unreadable.some(value => value && typeof value === 'object' && 'id' in value && value.id === id)) {
+      throw new Error('Attempt not found in readable history. The unreadable entry has been kept.');
+    }
+    throw new AttemptMissing();
+  }
   if (index < 0) throw new Error('Attempt not found');
   return { store, index, attempt: attempts[index] };
 }
@@ -673,7 +679,7 @@ export const demoApi = {
     return createAttempt({ activityType: 'practice', mode: 'untimed', ...selection });
   },
   remove: async (id: string) => {
-    const record = findAttempt(id);
+    const record = findAttempt(id, 'remove');
     // Unlike withExpiry, allow an unfinished attempt from an older bank to
     // be cleared. Commit a newly expired result before rejecting deletion.
     const current = expire(record.attempt);

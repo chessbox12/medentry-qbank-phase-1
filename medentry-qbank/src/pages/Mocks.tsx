@@ -10,6 +10,7 @@ import { useAppState } from '../context';
 import { ReviewAttempt } from '../components/HistoryRetry';
 import { mockSections, subtestReferences } from '../mockCatalog';
 import { hasValidScore } from '../scoreIntegrity';
+import { AttemptCompleted, AttemptMissing } from '../../server/history';
 import type { Definition, HistoryItem, Section } from '../types';
 
 const mockFilters = ['all', 'continue', 'attempted', 'unattempted'] as const;
@@ -207,8 +208,11 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
       enterStartedMock(attempt.id, isCurrent);
     }
     catch (cause) {
-      if (removed && isCurrent()) {
-        try { await refresh(); } catch { /* Keep the successfully removed row hidden locally. */ }
+      // A new route still needs the result of the clear even when the
+      // replacement failed after this catalogue closed.
+      if (removed || cause instanceof AttemptCompleted || cause instanceof AttemptMissing) {
+        if (isCurrent() && !removed) setRemovedAttemptIds(current => new Set(current).add(attemptId));
+        try { await refresh(); } catch { /* Keep the obsolete unfinished row hidden locally. */ }
       }
       if (isCurrent()) setActionError(cause instanceof Error ? cause.message : 'The mock could not be restarted.');
     }
@@ -331,7 +335,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
                   setInstructionsOpen(true);
                 }}><Info size={14} aria-hidden="true"/></button>}
               {definition.rehearsal && <em className="rehearsal-badge">ISOLATED REHEARSAL</em>}</span>
-            {kind === 'subtest' && submissions.length > 1 &&
+            {submissions.length > 1 &&
               <PastAttempts attempts={submissions.slice(1)} busy={Boolean(busy)} onReview={setReviewId} />}
             {kind === 'full' && definition.available && definition.rehearsal === true &&
               <button type="button" className="rehearsal-guide" aria-haspopup="dialog" onClick={event => {

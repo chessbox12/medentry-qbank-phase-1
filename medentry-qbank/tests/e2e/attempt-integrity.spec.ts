@@ -464,6 +464,9 @@ test('A partial VR reservation leaves one complete passage and clearing it resto
   expect(new Set(next.questions.map((q: { stimulus: string }) => q.stimulus)).size).toBe(1);
   expect(next.questions[0].stimulus).not.toBe(first.questions[0].stimulus);
   expect((await request.delete(address)).ok()).toBeTruthy();
+  const cleared = await request.delete(address);
+  expect(cleared.status()).toBe(404);
+  expect(await cleared.json()).toMatchObject({ code: 'ATTEMPT_MISSING' });
   expect((await (await request.post(`${api}/attempts`, { data })).json()).questions).toHaveLength(8);
 });
 

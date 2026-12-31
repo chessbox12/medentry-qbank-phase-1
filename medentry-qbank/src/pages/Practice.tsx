@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useProfile } from '../profile';
 import { practiceLevel } from '../adaptivePractice';
 import { dmMaximumCategories } from '../../server/practice-selection';
+import { AttemptCompleted, AttemptMissing } from '../../server/history';
 import { api } from '../api';
 import { ClearAttemptDialog } from '../components/ClearAttemptDialog';
 import { useAppState } from '../context';
@@ -171,7 +172,7 @@ export function Practice() {
   const [count, setCount] = useState(() => timedChoices[activeSection][0].questions);
   const [unitsInput, setUnitsInput] = useState('1');
   const [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<'all' | 'stale' | null>(null);
+  const [dialog, setDialog] = useState<{ stale: boolean; ids: string[] } | null>(null);
   const [retryIncorrect, setRetryIncorrect] = useState(false);
   const [adaptive,setAdaptive] = useState(false);
   const [hint,setHint] = useState<'adaptive'|'retry'>();
@@ -182,7 +183,7 @@ export function Practice() {
   const extraTime = [7/6, 1.25].includes(profile.extraTime) ? profile.extraTime : 1;
   const recommendation = useMemo(()=>practiceLevel(data,activeSection),[data,activeSection]);
   const [actionError, setActionError] = useState('');
-  const [removedAttemptIds, setRemovedAttemptIds] = useState<Set<string>>(() => new Set());
+  const [resolvedAttemptIds, setResolvedAttemptIds] = useState<Set<string>>(() => new Set());
   const clearTriggerRef = useRef<HTMLButtonElement>(null);
   const timedTabRef = useRef<HTMLButtonElement>(null);
   const untimedTabRef = useRef<HTMLButtonElement>(null);
@@ -193,7 +194,7 @@ export function Practice() {
   const clearPendingRef = useRef(false);
   // Keep only the outstanding delete targets available while a partial clear is retried.
   const clearData = dialog ? cachedData : data;
-  const incomplete = useMemo(() => clearData?.attempts.filter((attempt) => attempt.activityType === 'practice' && attempt.status !== 'submitted' && !removedAttemptIds.has(attempt.id)) ?? [], [clearData, removedAttemptIds]);
+  const incomplete = useMemo(() => clearData?.attempts.filter((attempt) => attempt.activityType === 'practice' && attempt.status !== 'submitted' && !resolvedAttemptIds.has(attempt.id)) ?? [], [clearData, resolvedAttemptIds]);
   const staleIncomplete = useMemo(() => incomplete.filter((attempt) => attempt.bankVersion !== clearData?.bankVersion), [clearData, incomplete]);
   const resumableIncomplete = useMemo(() => incomplete.filter((attempt) => data && attempt.bankVersion === data.bankVersion), [data, incomplete]);
   const completedPractice = useMemo(() => data?.attempts.filter((attempt) =>
@@ -388,38 +389,49 @@ export function Practice() {
     }
   };
   const clear = async () => {
-    if (clearPendingRef.current || startPendingRef.current) return;
-    const restartRequired = dialog === 'stale';
-    const targets = restartRequired ? staleIncomplete : incomplete;
+    if (!dialog || clearPendingRef.current || startPendingRef.current) return;
+    // Refreshing a partial batch can reveal another tab's new attempts.
+    // Only the attempts covered by this confirmation may be cleared.
+    const targets = (dialog.stale ? staleIncomplete : incomplete).filter(attempt => dialog.ids.includes(attempt.id));
     const operation = ++clearOperationRef.current;
     clearPendingRef.current = true;
     const isCurrent = () => mountedRef.current && clearOperationRef.current === operation;
     setBusy(true); setActionError('');
     try {
       const results = await Promise.allSettled(targets.map((attempt) => api.remove(attempt.id)));
-      const removedIds = results.flatMap((result, index) => result.status === 'fulfilled' ? [targets[index].id] : []);
-      const removed = removedIds.length;
-      const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+      const resolved: string[] = [];
+      const failures: { id: string; reason: unknown }[] = [];
+      const notices = new Set<string>();
+      let removed = 0;
+      results.forEach((result, index) => {
+        const id = targets[index].id;
+        if (result.status === 'fulfilled') removed++;
+        else if (result.reason instanceof AttemptMissing || result.reason instanceof AttemptCompleted) {
+          notices.add(result.reason.message);
+        } else {
+          failures.push({ id, reason: result.reason });
+          return;
+        }
+        resolved.push(id);
+      });
       if (!isCurrent()) {
-        if (removed > 0) void refresh().catch(() => undefined);
+        if (resolved.length) void refresh().catch(() => undefined);
         return;
       }
-      if (removed > 0) setRemovedAttemptIds((current) => new Set([...current, ...removedIds]));
-      if (!failures.length) setDialog(null);
-      let refreshFailure: unknown;
-      if (removed > 0) {
-        try { await refresh(); } catch (cause) { refreshFailure = cause; }
+      if (resolved.length) setResolvedAttemptIds(current => new Set([...current, ...resolved]));
+      setDialog(failures.length ? { ...dialog, ids: failures.map(failure => failure.id) } : null);
+      if (resolved.length) {
+        try { await refresh(); }
+        catch { notices.add('QBank refresh also failed. Try again to see the latest attempts.'); }
       }
       if (!isCurrent()) return;
       if (failures.length > 0) {
         const cause = failures[0].reason;
-        const message = cause instanceof Error ? cause.message : 'Some unfinished attempts could not be cleared.';
-        const refreshMessage = refreshFailure ? ' The cleared attempts are hidden locally because QBank refresh also failed.' : '';
-        setActionError(removed > 0 ? `${message} ${removed} ${removed === 1 ? 'attempt was' : 'attempts were'} cleared; retry to clear the remaining ${failures.length}.${refreshMessage}` : message);
-        return;
+        notices.add(cause instanceof Error ? cause.message : 'Some unfinished attempts could not be cleared.');
+        if (removed) notices.add(`${removed} ${removed === 1 ? 'attempt was' : 'attempts were'} cleared; retry to clear the remaining ${failures.length}.`);
       }
-      if (refreshFailure) setActionError(refreshFailure instanceof Error ? `Attempts were cleared, but QBank could not refresh: ${refreshFailure.message}` : 'Attempts were cleared, but QBank could not refresh.');
-      if (restartRequired) navigate(`${practiceRoot}/subtest`);
+      if (notices.size) setActionError([...notices].join(' '));
+      else if (dialog.stale) navigate(`${practiceRoot}/subtest`);
     }
     catch (cause) { if (isCurrent()) setActionError(cause instanceof Error ? cause.message : 'Unfinished attempts could not be cleared.'); }
     finally {
@@ -532,7 +544,8 @@ export function Practice() {
               {resumableIncomplete[0] && <button className="button primary" onClick={() => navigate(incomplete.length > 1 ? '/ucat/qbank/history?attemptState=inprogress' : `/attempt/${resumableIncomplete[0].id}`)}>CONTINUE</button>}
               <button ref={clearTriggerRef} className="button outline" disabled={busy} onClick={() => {
                 setActionError('');
-                setDialog(staleIncomplete.length > 0 ? 'stale' : 'all');
+                const stale = staleIncomplete.length > 0;
+                setDialog({ stale, ids: (stale ? staleIncomplete : incomplete).map(attempt => attempt.id) });
               }}>{staleIncomplete.length > 0 ? 'CLEAR & RESTART' : 'CLEAR'}</button>
             </div>
           </div>}
@@ -648,12 +661,12 @@ export function Practice() {
         </div>
       </div>
       {dialog && <ClearAttemptDialog
-        title={dialog === 'stale' ? 'Restart with the updated question bank?' : 'Clear unfinished attempts?'}
-        confirmLabel={dialog === 'stale' ? 'CLEAR & RESTART' : 'CLEAR'}
+        title={dialog.stale ? 'Restart with the updated question bank?' : 'Clear unfinished attempts?'}
+        confirmLabel={dialog.stale ? 'CLEAR & RESTART' : 'CLEAR'}
         error={actionError} busy={busy} onConfirm={clear} onCancel={closeDialog}>
-        {dialog === 'stale'
-          ? `This removes ${staleIncomplete.length} incompatible unfinished attempt${staleIncomplete.length === 1 ? '' : 's'} and returns you to Practice setup. Completed results are not affected.`
-          : `This removes ${incomplete.length} unfinished attempt${incomplete.length === 1 ? '' : 's'}. Completed results are not affected.`}
+        {dialog.stale
+          ? `This removes ${dialog.ids.length} incompatible unfinished attempt${dialog.ids.length === 1 ? '' : 's'} and returns you to Practice setup. Completed results are not affected.`
+          : `This removes ${dialog.ids.length} unfinished attempt${dialog.ids.length === 1 ? '' : 's'}. Completed results are not affected.`}
       </ClearAttemptDialog>}
     </Shell>
   );

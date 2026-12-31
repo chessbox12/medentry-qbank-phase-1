@@ -7,6 +7,12 @@ export class AttemptCompleted extends Error {
   }
 }
 
+export class AttemptMissing extends Error {
+  constructor() {
+    super('Attempt not found. It may have been cleared in another tab.');
+  }
+}
+
 // Intersect with the current Practice pool before counting. A retry can
 // include a single question or a retired item, and a mock can share its ID.
 export function practiceCoverage(sections: readonly Section[], history: HistoryItem[], bankVersion: string,
