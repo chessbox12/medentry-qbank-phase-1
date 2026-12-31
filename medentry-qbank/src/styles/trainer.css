@@ -27,6 +27,7 @@
 .tr-info { min-height: 32px; margin-bottom: 20px; }
 .tr-info button, .tr-skip, .tr-modal header button { background: none; border: 0; padding: 4px 0; }
 .tr-info button { gap: 8px; font-weight: 700; }
+.tr-info button[aria-controls="tr-instructions"] { font-size: 16px; line-height: 24px; padding-block: 0; }
 .tr-info button[aria-expanded=true] svg { transform: rotate(180deg); }
 .tr-info .tr-tips { gap: 16px; margin-right: 4px; text-transform: uppercase; font-size: 12px; line-height: 16px; letter-spacing: 1.2px; color: var(--red-dark); }
 .tr-tips svg { color: #222; }
@@ -194,6 +195,13 @@
   .tr-actions { flex-wrap: wrap; }
 }
 
+@media (min-width: 640px) {
+  .tr-page > .tr-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+  .tr-page > .tr-stats > * { padding: 16px; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  .tr-page > .tr-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 639px) {
   .tr-page > .tr-stats { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .tr-page > .tr-stats > * { min-height: 78px; padding: 16px; font-size: 12px; line-height: 16px; }
@@ -208,6 +216,27 @@
   .tr-heading .tr-crumb { min-height: 20px; }
   .tr-heading .tr-tools { top: -8px; }
   .tr-info button.tr-tips { font-size: 12px; letter-spacing: 1.2px; gap: 16px; }
+}
+@container training (min-width: 236px) and (max-width: 289px) {
+  .tr-heading .tr-crumb { min-height: 20px; }
+  .tr-heading .tr-tools { top: -8px; }
+  .tr-info { flex-wrap: nowrap; gap: 8px; }
+  .tr-info button.tr-tips { flex: 1; justify-content: flex-end; padding: 0; }
+  .tr-info button svg { flex: none; }
+}
+
+/* These two previews grow with the space left below the setup cards. Keep
+   room for a usable Start button even on a short landscape screen. */
+.tr-page:is([data-trainer="inference"], [data-trainer="speed-reading"]):has(> .tr-stats + .tr-preview) {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - 100px);
+}
+.tr-page[data-trainer="speed-reading"]:has(> .tr-stats + .tr-preview) { min-height: calc(100dvh - 120px); }
+.tr-page:is([data-trainer="inference"], [data-trainer="speed-reading"]) > .tr-stats + .tr-preview {
+  flex: 1 0 auto;
+  height: auto;
+  min-height: 112px;
 }
 
 .tr-modal.tr-performance, .tr-modal.tr-leaderboard, .tr-modal.tr-guide {
