@@ -3270,6 +3270,59 @@ test('Five-statement Practice Review reserves the answer gutter and keeps divide
   await expect(list.locator('b')).toHaveCount(5);
 });
 
+test('Grouped DM Results open the exact saved statements and keep choices when feedback is hidden', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const created = await request.post(root, {
+    data: { activityType: 'practice', section: 'DM', questionCount: 5, mode: 'untimed' },
+  });
+  expect(created.ok()).toBeTruthy();
+  const attempt = await created.json() as Attempt;
+  const question = attempt.questions[4];
+  const answers = ['No', 'Yes', 'No', 'Yes', 'Yes'];
+  const value = Object.fromEntries(question.statements!.map((s, i) => [s.id, answers[i]]));
+  expect((await request.patch(`${root}/${attempt.id}`, {
+    data: { response: { questionId: question.id, value } },
+  })).ok()).toBeTruthy();
+  expect((await request.post(`${root}/${attempt.id}/submit`)).ok()).toBeTruthy();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`/results/${attempt.id}`);
+  await page.getByRole('button', { name: 'GROUP BY UNIT' }).click();
+  await page.locator('.unit-breakdown a[data-review-link="unit-5"]').press('Enter');
+  await expect(page).toHaveURL(`/review/${attempt.id}/5`);
+  const rows = page.locator('.review-statement');
+  const selected = rows.locator('.chosen');
+  const badges = rows.locator('b');
+  await expect(rows.locator('strong')).toHaveText(question.statements!.map(s => s.text));
+  await expect(badges).toHaveCount(5);
+  for (const width of [1280, 1024, 1023, 640, 639, 390, 1280]) {
+    await page.setViewportSize({ width, height: width === 1280 ? 720 : 844 });
+    const positions = await badges.evaluateAll(elements => elements.map(el => {
+      const badge = el.getBoundingClientRect();
+      const icon = el.parentElement!.querySelector('i')!.getBoundingClientRect();
+      const pair = el.closest('[role="group"]')!.getBoundingClientRect();
+      return [pair.height, badge.left - pair.left, badge.top - (icon.top + icon.height / 2)];
+    }));
+    expect(positions).toEqual(Array(5).fill([125, width < 640 ? 24 : 36, 20]));
+  }
+  await page.getByRole('button', { name: 'Hide Answers' }).click();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(selected).toHaveText(answers);
+    await expect(rows.locator('b, p, h4')).toHaveCount(0);
+    await expect(selected.getByRole('img', { name: 'Your answer' })).toHaveCount(5);
+    const measures = await rows.getByRole('group').evaluateAll(pairs => pairs.map(pair => {
+      const [yes, no] = Array.from(pair.querySelectorAll('i'), icon => icon.getBoundingClientRect());
+      return [pair.getBoundingClientRect().height, no.y - yes.y];
+    }));
+    expect(measures).toEqual(Array(5).fill([85, 49]));
+  }
+  await page.reload();
+  await expect(badges).toHaveCount(5);
+  await expect(rows.locator('.correct-feedback')).toHaveCount(3);
+  await expect(rows.locator('.incorrect-feedback')).toHaveCount(2);
+  await expect(selected.getByRole('img', { name: 'Your answer' })).toHaveCount(5);
+});
+
 test('Review matches the measured unanswered five-statement DM state responsively', async ({ page, request }) => {
   const created = await request.post('http://127.0.0.1:4173/api/attempts', {
     data: { activityType: 'practice', section: 'DM', questionCount: 1, mode: 'untimed' },

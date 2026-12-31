@@ -9,7 +9,7 @@ import { MockSectionConflict } from '../../server/mock-section';
 import { Brand } from '../components/Brand';
 import { CalculatorPanel } from '../components/CalculatorPanel';
 import { PracticeChart } from '../components/PracticeChart';
-import { ExamArrowLeftIcon, ExamArrowRightIcon, ExamCalculatorIcon, ExamFlagIcon, ExamMaiIcon, ExamNavigatorIcon, ExamPositionIcon, ExamQuitIcon } from '../components/ExamIcons';
+import { ExamArrowLeftIcon, ExamArrowRightIcon, ExamCalculatorIcon, ExamFlagIcon, ExamNavigatorIcon, ExamPositionIcon, ExamQuitIcon } from '../components/ExamIcons';
 import { sectionNames } from '../components/Shell';
 import { useAppState } from '../context';
 import { validResponseMap } from '../scoreIntegrity';
@@ -143,7 +143,7 @@ export function Exam() {
     if (calculatorRef.current) calculatorRef.current.focus();
     else setCalculatorOpen(true);
   };
-  const [maiOpen, setMaiOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [seenQuestionIds, setSeenQuestionIds] = useState<Set<string>>(() => new Set());
   const [transitionBusy, setTransitionBusy] = useState(false);
   const [submissionBusy, setSubmissionBusy] = useState(false);
@@ -188,7 +188,7 @@ export function Exam() {
     setPrescoreOpen(false);
     setQuitOpen(false);
     setCalculatorOpen(false);
-    setMaiOpen(false);
+    setReportOpen(false);
     setSeenQuestionIds(new Set());
     setRemaining(0);
     setOvertime(0);
@@ -242,7 +242,7 @@ export function Exam() {
   const attemptStatus = attempt?.status;
   const attemptDeadline = attempt?.deadline;
   const timing = useQuestionTiming(attemptId, question?.id, attemptDeadline ?? null,
-    attemptId === id && attemptStatus === 'active' && !prescoreOpen && !navigatorOpen && !maiOpen
+    attemptId === id && attemptStatus === 'active' && !prescoreOpen && !navigatorOpen && !reportOpen
       && !quitOpen && !confirmOpen && !timeExpiredOpen && !submissionBusy && !quitBusy && !timeDecisionBusy, practiceNowRef);
 
   // Answers and flags are absolute. Practice moves also record distinct visits.
@@ -352,7 +352,7 @@ export function Exam() {
         setAttempt(value);
         setNavigatorOpen(false);
         setConfirmOpen(false);
-        setMaiOpen(false);
+        setReportOpen(false);
         setCalculatorOpen(false);
         setTimeExpiredOpen(false);
         setError('');
@@ -496,7 +496,7 @@ export function Exam() {
       setPrescoreOpen(false);
       setQuitOpen(false);
       setCalculatorOpen(false);
-      setMaiOpen(false);
+      setReportOpen(false);
       setTimeExpiredOpen(true);
       if (!practice) void completeSection();
     };
@@ -604,12 +604,12 @@ export function Exam() {
   };
 
   useEffect(() => {
-    if (!navigatorOpen && !confirmOpen && !quitOpen && !maiOpen && !timeExpiredOpen) return;
+    if (!navigatorOpen && !confirmOpen && !quitOpen && !reportOpen && !timeExpiredOpen) return;
     const closeOverlay = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       if (timeExpiredOpen) return;
-      if (maiOpen) setMaiOpen(false);
+      if (reportOpen) setReportOpen(false);
       else if (quitOpen && quitAttemptRef.current) return;
       else if (quitOpen) setQuitOpen(false);
       else if (confirmOpen && submissionAttemptRef.current) return;
@@ -619,13 +619,12 @@ export function Exam() {
     };
     window.addEventListener('keydown', closeOverlay);
     return () => window.removeEventListener('keydown', closeOverlay);
-  }, [confirmOpen, maiOpen, navigatorOpen, quitOpen, timeExpiredOpen]);
+  }, [confirmOpen, reportOpen, navigatorOpen, quitOpen, timeExpiredOpen]);
 
   useDialogFocus(navigatorOpen, '.navigator-overlay[role="dialog"]',
     navigatorReturnToEnd ? '.navigator-panel footer button:last-child' : undefined);
   useDialogFocus(confirmOpen, '.modal-backdrop[aria-labelledby="finish-attempt-title"]');
   useDialogFocus(quitOpen, '.modal-backdrop[aria-labelledby="quit-attempt-title"]');
-  useDialogFocus(maiOpen, '.modal-backdrop[aria-labelledby="mai-dialog-title"]');
   useDialogFocus(timeExpiredOpen, '.time-expired-backdrop[aria-labelledby="time-expired-title"]');
   // Expiry can replace a confirmed Quit or End Review while its final save
   // is still pending. Neither expiry action can run until that write settles.
@@ -730,7 +729,7 @@ export function Exam() {
 
   // A correction may still be in flight when Next opens Prescore. Keep
   // the same recovery action there without making the user submit or quit.
-  const saveFeedback = error && !confirmOpen && !quitOpen && !timeExpiredOpen && !navigatorOpen && !maiOpen && (
+  const saveFeedback = error && !confirmOpen && !quitOpen && !timeExpiredOpen && !navigatorOpen && !reportOpen && (
     <div className={prescoreOpen ? 'prescore-error error-text' : 'save-error'}>
       <span role="alert">{error}</span>
       {saveError && <button type="button" className="text-button" disabled={retryingSave || submissionBusy || quitBusy} onClick={retrySave}>{retryingSave ? 'SAVING…' : 'RETRY SAVE'}</button>}
@@ -751,7 +750,8 @@ export function Exam() {
     </div>
     {saveFeedback}
     <main className="exam-body"><QuestionView attemptId={attempt.id} question={question} response={attempt.responses[question.id]} onChange={saveResponse} /></main>
-    <button className="exam-mai" aria-label="Question timing" title="Question timing" aria-haspopup="dialog" onClick={() => { timing.current(); setMaiOpen(true); }}><ExamMaiIcon className="exam-glyph exam-mai-icon" /></button>
+    <QuestionTiming key={attempt.id} id={attempt.id} question={question.id} section={currentSection}
+      current={attempt.currentIndex} checkpoint={timing} reportOpen={reportOpen} setReportOpen={setReportOpen} />
     <footer className="exam-footer">
       <button className="exit-button" onClick={() => setQuitOpen(true)}><ExamQuitIcon className="exam-glyph exam-quit-icon" />Quit Question Bank</button>
       <div>
@@ -767,7 +767,6 @@ export function Exam() {
     {finishDialog}
     {isPractice ? timeExpiredDialog : expiredRehearsal}
     {calculatorOpen && <CalculatorPanel ref={calculatorRef} onClose={() => setCalculatorOpen(false)} />}
-    {maiOpen && <QuestionTiming id={attempt.id} ids={ids} current={attempt.currentIndex} close={() => setMaiOpen(false)} />}
   </div>;
 }
 
@@ -816,12 +815,102 @@ function statementAnswers(question: PublicQuestion, response?: ResponseValue) {
   return values;
 }
 
+type Conclusion = 'Yes' | 'No';
+
+function ConclusionBank({ statements, values, onChange }: {
+  statements: NonNullable<PublicQuestion['statements']>;
+  values: Record<string, string>;
+  onChange: (answer: Conclusion, statementId: string) => void;
+}) {
+  const prefix = useId();
+  const [choice, setChoice] = useState<Conclusion>();
+  const [target, setTarget] = useState<string>();
+  const [hovered, setHovered] = useState<string>();
+  // Keep the source inside this mounted question. Neither a text drop from
+  // another tab nor a stale drag after navigation can change a response.
+  const drag = useRef<Conclusion | null>(null);
+  const touchMoved = useRef(false);
+  const clear = () => {
+    drag.current = null;
+    setHovered(undefined);
+    setTarget(undefined);
+    setChoice(undefined);
+  };
+  const assign = (value: Conclusion, id: string) => {
+    clear();
+    onChange(value, id);
+  };
+  const touchTarget = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const element = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('.yesno-target');
+    if (!element || !event.currentTarget.closest('.dm-statement-workspace')?.contains(element)) return;
+    return element.dataset.statement;
+  };
+  return <div className="dm-statement-workspace" role="group" aria-label="Conclusions"
+    aria-describedby={prefix} onKeyDown={event => { if (event.key === 'Escape') clear(); }}>
+    <span className="visually-hidden" id={prefix}>Drag Yes or No to a box, select a box and an answer in either order, or press Y or N while a box is focused. Repeat to replace an answer.</span>
+    <div className="statement-list">{statements.map(({ id, text }, index) =>
+      <div className="statement-row" key={id}>
+        <div className="statement-copy" id={prefix + index}>{text}</div>
+        <button type="button" className="yesno-target" data-statement={id} data-over={hovered === id || undefined}
+          aria-labelledby={prefix + index} aria-description={values[id] ?? 'Unanswered'} aria-pressed={target === id}
+          aria-keyshortcuts="Y N" title="Drop an answer here, select a choice, or press Y or N"
+          onClick={() => choice ? assign(choice, id) : setTarget(target === id ? undefined : id)}
+          onKeyDown={event => {
+            if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.nativeEvent.isComposing) return;
+            const key = event.key.toLowerCase();
+            if (key !== 'y' && key !== 'n' && key !== 'arrowup' && key !== 'arrowdown') return;
+            event.preventDefault();
+            if (!event.repeat) assign(key === 'y' || key === 'arrowup' ? 'Yes' : 'No', id);
+          }}
+          onDragOver={event => {
+            if (!drag.current) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'copy';
+            setHovered(id);
+          }}
+          onDragLeave={() => setHovered(undefined)}
+          onDrop={event => {
+            event.preventDefault();
+            if (drag.current) assign(drag.current, id);
+          }}>{values[id]}</button>
+      </div>)}</div>
+    <div className="yesno-bank" role="group" aria-label="Answer bank">{(['Yes', 'No'] as const).map(value =>
+      <button type="button" draggable key={value} aria-pressed={choice === value}
+        onClick={event => {
+          // Some browsers synthesize a click on the source after touch
+          // capture ends. Do not arm a second answer after a drag.
+          if (event.detail && touchMoved.current) return;
+          if (target) assign(value, target);
+          else setChoice(choice === value ? undefined : value);
+        }}
+        onPointerDown={() => { touchMoved.current = false; }}
+        onDragStart={event => {
+          drag.current = value;
+          event.dataTransfer.effectAllowed = 'copy';
+          event.dataTransfer.setData('text/plain', value);
+        }}
+        onDragEnd={clear}
+        onPointerMove={event => {
+          if (event.pointerType !== 'touch' || !event.isPrimary || !event.buttons) return;
+          setHovered(touchTarget(event));
+        }}
+        onPointerCancel={() => setHovered(undefined)}
+        onPointerUp={event => {
+          if (event.pointerType !== 'touch' || !event.isPrimary) return;
+          const id = touchTarget(event);
+          setHovered(undefined);
+          const underFinger = document.elementFromPoint(event.clientX, event.clientY);
+          touchMoved.current = !event.currentTarget.contains(underFinger);
+          if (id) assign(value, id);
+        }}>{value}</button>)}</div>
+  </div>;
+}
+
 function QuestionView({ attemptId, question, response, onChange }: { attemptId: string; question: PublicQuestion; response?: ResponseValue; onChange: (answer: string, statementId?: string) => void }) {
   const split = Boolean(question.stimulus) && question.section !== 'DM' && question.section !== 'QR';
   const damaged = response !== undefined && response !== '' && !isValidQuestionResponse(question, response);
   const values = statementAnswers(question, response);
   const [leftWidth, setLeftWidth] = useState(60);
-  const statementPrefix = useId();
   const layoutRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const layout = layoutRef.current!;
@@ -848,8 +937,8 @@ function QuestionView({ attemptId, question, response, onChange }: { attemptId: 
       const bottom = box.bottom + answers.scrollTop + layout.scrollTop + body.scrollTop;
       body.toggleAttribute('data-compact-mai', box.right > bounds.right - 66 && bottom > bounds.bottom - 65);
       const focused = document.activeElement;
-      if (focused instanceof HTMLInputElement && choices.contains(focused)) {
-        const label = focused.closest('label')!;
+      if (focused instanceof HTMLElement && choices.contains(focused)) {
+        const label = focused.closest('label') ?? focused;
         const rect = label.getBoundingClientRect();
         if (rect.top < bounds.top || rect.bottom > bounds.bottom) {
           label.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -927,22 +1016,8 @@ function QuestionView({ attemptId, question, response, onChange }: { attemptId: 
       <PracticeChart question={question} />
       {question.table && <QuestionTable table={question.table} />}<h2>{question.prompt}</h2>
       {damaged && <p role="alert" className="error-text">Part of this saved answer is invalid. Check your choices and correct the answer.</p>}
-      {question.renderer === 'yesno' && question.statements ? <div className="dm-statement-workspace"><div className="statement-list">{question.statements.map((statement, index) => {
-        const statementLabelId = `${statementPrefix}-${index}`;
-        return <div className="statement-row" key={statement.id}>
-          <div className="statement-copy" id={statementLabelId}>{statement.text}</div>
-          <div className="yesno-options" role="radiogroup" aria-labelledby={statementLabelId}>
-            {['Yes', 'No'].map(value => {
-              const checked = values[statement.id] === value;
-              const choose = () => onChange(value, statement.id);
-              // A stale extra key can invalidate an otherwise finished answer.
-              // Reconfirming a checked radio does not fire a change event.
-              return <label key={value}><input type="radio" name={statement.id} checked={checked}
-                onChange={choose} onClick={damaged && checked ? choose : undefined} /><i />{value}</label>;
-            })}
-          </div>
-        </div>;
-      })}</div></div> : <div className="option-list">{question.options?.map((option, index) => {
+      {question.renderer === 'yesno' && question.statements ? <ConclusionBank key={attemptId + question.id}
+        statements={question.statements} values={values} onChange={onChange} /> : <div className="option-list">{question.options?.map((option, index) => {
         // TFCT records store the full answer text as the response ID.
         // The displayed letter is only a shortcut, never the saved answer.
         const letter = question.renderer === 'tfct' ? 'ABC'[index] : option.id;

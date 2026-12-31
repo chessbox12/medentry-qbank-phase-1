@@ -980,27 +980,25 @@
   width: 100%;
 }
 
-/*
- * The unanswered DM archive shows a 510/82/16 statement grid. The separate
- * shared answer bank is not reproduced because its input semantics remain
- * unverified; the existing per-row fixture controls stay visible and usable.
- */
+/* 510px statement, 16px gutter, 82px target, 22px gutter, 102px bank. */
 .dm-statement-workspace {
-  width: 608px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 102px;
+  align-items: start;
+  gap: 22px;
+  width: 732px;
   max-width: 100%;
 }
 
 .dm-statement-workspace .statement-list {
   gap: 16px;
-  width: 608px;
-  max-width: 100%;
+  min-width: 0;
 }
 
 .dm-statement-workspace .statement-row {
   display: grid;
-  grid-template-columns: 510px 82px;
+  grid-template-columns: minmax(0, 1fr) 82px;
   gap: 16px;
-  width: 608px;
   min-height: 45px;
   padding: 0;
   border: 0;
@@ -1017,46 +1015,54 @@
   line-height: 22.5px;
 }
 
-.dm-statement-workspace .yesno-options {
+.yesno-target {
+  min-width: 0;
   min-height: 45px;
   border: 1px solid #222;
+  color: #111;
+  padding: 0;
   background: #bab1b1;
+  cursor: pointer;
+  scroll-margin-block: 8px;
+}
+
+.yesno-target:not(:empty) {
+  background: white;
+}
+
+.yesno-bank {
+  position: sticky;
+  top: 8px;
+  margin-top: 46px;
   display: grid;
-  grid-template-rows: 1fr 1fr;
-  gap: 0;
-  overflow: hidden;
+  gap: 14px;
+  background: #dfdfdf;
+  border: 1px solid #222;
+  padding: 10px;
 }
 
-.dm-statement-workspace .yesno-options label {
-  position: relative;
-  min-width: 0;
-  min-height: 0;
-  justify-content: center;
+.yesno-bank button {
+  background: white;
+  border: 1px solid #222;
   color: #111;
-  gap: 5px;
-  font-size: 12px;
+  height: 50px;
+  padding: 0;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
 }
 
-/* Anchor the native target to its visible label. Otherwise the fixed exam
- * body positions the transparent radio independently of the scrolling pane. */
-.dm-statement-workspace .yesno-options input {
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  cursor: inherit;
+.yesno-bank button:active {
+  cursor: grabbing;
 }
 
-.dm-statement-workspace .yesno-options label:hover,
-.dm-statement-workspace .yesno-options label:focus-within,
-.dm-statement-workspace .yesno-options label:has(input:checked) {
-  color: #111;
-  background: rgba(255, 255, 255, .86);
+.dm-statement-workspace button:is(:focus-visible, [aria-pressed="true"], [data-over]) {
+  outline: 2px solid #006daa;
+  outline-offset: 1px;
 }
 
-.dm-statement-workspace .yesno-options i {
-  width: 14px;
-  height: 14px;
+.dm-statement-workspace button:is([aria-pressed="true"], [data-over]) {
+  background: #e0f1ff;
 }
 
 .navigator-grid .navigator-empty {
@@ -1131,18 +1137,24 @@
   }
 
   .dm-statement-workspace {
-    display: block;
-    width: 100%;
-  }
-
-  .dm-statement-workspace .statement-list,
-  .dm-statement-workspace .statement-row {
+    grid-template-columns: minmax(0, 1fr) 68px;
+    gap: 10px;
     width: 100%;
   }
 
   .dm-statement-workspace .statement-row {
-    grid-template-columns: minmax(0, 1fr) 72px;
+    grid-template-columns: minmax(0, 1fr) 56px;
     gap: 8px;
+  }
+
+  .dm-statement-workspace .statement-row .statement-copy {
+    padding-inline: 6px;
+  }
+
+  .yesno-bank {
+    padding: 5px;
+    gap: 8px;
+    margin-top: 0;
   }
 
   .question-status-table th,

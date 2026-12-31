@@ -1,6 +1,9 @@
-import { useLayoutEffect, useRef } from 'react';
-import { X } from 'lucide-react';
-import { displayDuration, readDurations, timingIsTemporary, visitTimer } from '../questionTiming';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Info, X } from 'lucide-react';
+import type { Section } from '../types';
+import { ExamMaiIcon } from './ExamIcons';
+import { ReviewReport } from './ReviewReport';
+import { pace, readDurations, timingIsTemporary, visitTimer } from '../questionTiming';
 import '../styles/question-timing.css';
 
 export function useQuestionTiming(attempt: string | undefined, question: string | undefined, deadline: number | null,
@@ -31,29 +34,103 @@ export function useQuestionTiming(attempt: string | undefined, question: string 
   return checkpoint;
 }
 
-export function QuestionTiming({ id, ids, current, close }: { id: string; ids: string[]; current: number; close: () => void }) {
-  const list = useRef<HTMLOListElement>(null);
-  // The parent flushes the last interval before mounting this component.
-  const values = readDurations(id);
-  const times = ids.map(q => values[q]);
-  const peak = Math.max(1, ...times.map(t => t ?? 0));
-  const total = times.reduce((sum, t) => sum + (t ?? 0), 0);
+type Props = {
+  id: string;
+  question: string;
+  section: Section;
+  current: number;
+  checkpoint: { current: () => void };
+  reportOpen: boolean;
+  setReportOpen: (open: boolean) => void;
+};
+
+const hints = [
+  ['Answer questions', 'Select an option or drag Yes or No from the bank onto a statement. You can change your answers before you finish.'],
+  ['Navigate', 'Use Alt+N and Alt+P to move between questions. Alt+V opens the navigator. Flag a question with Alt+F.'],
+  ['Use your time', 'Choose Timing Trainer to follow the seconds spent on the current question. The number turns red past the suggested pace.'],
+  ['Review', 'Use Next on the last question to check questions you skipped or flagged before submitting.'],
+];
+
+function PaceBar({ id, question, section, current, checkpoint, close }: Props & { close: () => void }) {
+  const seconds = () => Math.floor((readDurations(id)[question] ?? 0) / 1000);
+  const [elapsed, setElapsed] = useState(seconds);
   useLayoutEffect(() => {
-    list.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
-  }, []);
-  return <div className="modal-backdrop timing-backdrop" role="dialog" aria-modal="true" aria-labelledby="mai-dialog-title" tabIndex={-1}>
-    <section className="question-times">
-      <header><h2 id="mai-dialog-title">Question timing</h2>
-        <button aria-label="Close" onClick={close}><X size={22}/></button>
-      </header>
-      <div className="time-summary"><span>Time on questions</span><strong>{displayDuration(total)}</strong></div>
-      <ol ref={list}>{ids.map((q, i) => <li key={q} aria-current={i === current ? 'step' : undefined}>
-        <span>Question {i + 1}</span>
-        <div aria-hidden="true"><i style={{ width: ((times[i] ?? 0) / peak) * 100 + '%' }} /></div>
-        <strong>{displayDuration(times[i])}</strong>
-      </li>)}</ol>
-      <p>Includes time on return visits. Time in menus and hidden tabs is excluded. The exam clock continues.</p>
-      {timingIsTemporary(id) && <p role="alert">Storage is full or blocked. New timings are available in this tab only.</p>}
-    </section>
+    // Flush the fractional visit before the first paint. The shared visit
+    // clock continues to own all storage writes while the strip is visible.
+    checkpoint.current();
+    const refresh = () => setElapsed(Math.floor((readDurations(id)[question] ?? 0) / 1000));
+    refresh();
+    const interval = window.setInterval(refresh, 250);
+    return () => window.clearInterval(interval);
+  }, [id, question, checkpoint]);
+  const target = pace[section];
+  return <div className="pace-widget" role="group" aria-label="Timing Trainer">
+    <button className="pace-info" aria-label="Suggested pace" aria-describedby="pace-explanation">
+      <Info size={14} aria-hidden />
+    </button>
+    <span id="pace-explanation" role="tooltip">Suggested max time to spend on this Subtest divided by questions</span>
+    <div className="pace-track" aria-live="off" aria-label="Question timing" role="group">
+      <i aria-hidden style={{ width: Math.min(100, elapsed * 100 / target) + '%' }} />
+      <strong>Q{current + 1}</strong><span className={elapsed > target ? 'over-pace' : undefined}>{elapsed} sec</span>
+    </div>
+    <button aria-label="Close Timing Trainer" onClick={close}><X size={14} aria-hidden /></button>
+    {timingIsTemporary(id) && <span className="pace-warning" role="status">Timing is saved in this tab only.</span>}
   </div>;
+}
+
+export function QuestionTiming(props: Props) {
+  const [open, setOpen] = useState(false);
+  const [trainer, setTrainer] = useState(false);
+  const [tour, setTour] = useState<number | null>(null);
+  const launcher = useRef<HTMLButtonElement>(null);
+  const first = useRef<HTMLButtonElement>(null);
+  const rail = useRef<HTMLDivElement>(null);
+  const toggled = useRef(false);
+  const toggle = () => {
+    toggled.current = true;
+    setOpen(value => !value);
+    setTour(null);
+  };
+  useLayoutEffect(() => {
+    if (!toggled.current) return;
+    toggled.current = false;
+    (open ? first : launcher).current?.focus({ preventScroll: true });
+  }, [open]);
+  useEffect(() => {
+    if (!open || props.reportOpen) return;
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented ||
+          document.querySelector('dialog[open], [aria-modal="true"], .calculator')) return;
+      if (tour !== null) { setTour(null); first.current?.focus(); }
+      else { toggled.current = true; setOpen(false); }
+    }
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [open, tour, props.reportOpen]);
+  const switchTrainer = () => {
+    setTrainer(!trainer);
+    setTour(null);
+    requestAnimationFrame(() => rail.current?.querySelector<HTMLButtonElement>(trainer ? '.trainer-toggle' : '.pace-info')?.focus({ preventScroll: true }));
+  };
+  if (!open) return <button ref={launcher} className="exam-mai" aria-label="Question timing" title="Question tools" aria-expanded="false"
+    onClick={toggle}><ExamMaiIcon className="exam-glyph exam-mai-icon" /></button>;
+  return <>
+    <div className="exam-tools" ref={rail} role="group" aria-label="Question tools">
+      <button ref={first} aria-expanded={tour !== null} onClick={() => setTour(tour === null ? 0 : null)}>TOUR</button>
+      {trainer ? <PaceBar key={props.question} {...props} close={switchTrainer} />
+        : <button className="trainer-toggle" onClick={switchTrainer}>TIMING TRAINER</button>}
+      <button onClick={() => props.setReportOpen(true)}>REPORT ERROR</button>
+      <button aria-label="Close question tools" onClick={toggle}><X size={16} aria-hidden /></button>
+      {tour !== null && <section className="exam-tour" aria-label="Question tour">
+        <strong>{tour + 1} / {hints.length} · {hints[tour][0]}</strong>
+        <p>{hints[tour][1]}</p>
+        <button onClick={() => { setTour(null); first.current?.focus(); }}>Close tour</button>
+        <button onClick={() => {
+          if (tour === hints.length - 1) { setTour(null); first.current?.focus(); }
+          else setTour(tour + 1);
+        }}>{tour === hints.length - 1 ? 'Finish' : 'Next tip'}</button>
+      </section>}
+    </div>
+    {props.reportOpen && <ReviewReport onClose={() => props.setReportOpen(false)} />}
+  </>;
 }

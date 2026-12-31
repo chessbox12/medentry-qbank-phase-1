@@ -380,6 +380,13 @@
 
 .review-option > .review-poll-unavailable::before { content: none; }
 
+/* The 24px badge starts 32px below its choice label. Keep the combined
+   height at 125px when answers are visible and 85px when hidden. */
+.review-statement > div span:has(b) {
+  row-gap: 8px;
+  padding-bottom: 12px;
+}
+
 /* An unanswered five-statement DM review repeats the observed feedback for
    each statement, inset 24px from the answer edge. */
 .review-statement > .unanswered-statement-feedback {

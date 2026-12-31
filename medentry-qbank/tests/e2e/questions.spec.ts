@@ -26,11 +26,11 @@ test('DM unanswered renderers use the retained 1800 by 1100 canvas and statement
     await expect(page.locator('.question-layout')).not.toHaveClass(/split/);
     await expect(page.locator('.question-divider')).toHaveCount(0);
     await expect(page.getByText('All red tokens are wooden.')).toBeVisible();
-    const firstStatementGroup = page.getByRole('radiogroup', { name: 'No red token is transparent.' });
-    await expect(firstStatementGroup).toBeVisible();
-    await expect(firstStatementGroup.getByRole('radio')).toHaveCount(2);
-    await expect(firstStatementGroup.getByRole('radio', { name: 'Yes', exact: true })).toBeVisible();
-    await expect(firstStatementGroup.getByRole('radio', { name: 'No', exact: true })).toBeVisible();
+    const bank = page.getByRole('group', { name: 'Answer bank' });
+    await expect(bank.getByRole('button')).toHaveText(['Yes', 'No']);
+    await expect(page.locator('.yesno-target')).toHaveText(['', '', '', '', '']);
+    await expect(page.locator('.yesno-target').first()).toHaveAccessibleName('No red token is transparent.');
+    await expect(page.getByRole('radio')).toHaveCount(0);
 
     const geometry = await page.evaluate(() => {
       const box = (selector: string) => {
@@ -42,11 +42,15 @@ test('DM unanswered renderers use the retained 1800 by 1100 canvas and statement
         return { x: Math.round(bounds.x), y: Math.round(bounds.y), width: Math.round(bounds.width), height: Math.round(bounds.height) };
       });
       const copyStyle = getComputedStyle(document.querySelector<HTMLElement>('.statement-copy')!);
-      const targetStyle = getComputedStyle(document.querySelector<HTMLElement>('.yesno-options')!);
+      const targetStyle = getComputedStyle(document.querySelector<HTMLElement>('.yesno-target')!);
       return {
         answer: box('.answer-pane'),
         firstCopy: box('.statement-copy'),
-        firstTarget: box('.yesno-options'),
+        firstTarget: box('.yesno-target'),
+        bank: box('.yesno-bank'),
+        yes: box('.yesno-bank button:first-child'),
+        no: box('.yesno-bank button:last-child'),
+        bankFill: getComputedStyle(document.querySelector('.yesno-bank')!).backgroundColor,
         copyLineHeight: copyStyle.lineHeight,
         copyPaddingBlock: `${copyStyle.paddingTop} ${copyStyle.paddingBottom}`,
         targetFill: targetStyle.backgroundColor,
@@ -65,6 +69,10 @@ test('DM unanswered renderers use the retained 1800 by 1100 canvas and statement
     expect(geometry.copyLineHeight).toBe('22.5px');
     expect(geometry.copyPaddingBlock).toBe('10px 10px');
     expect(geometry.targetFill).toBe('rgb(186, 177, 177)');
+    expect(geometry.bankFill).toBe('rgb(223, 223, 223)');
+    expect(geometry.bank).toEqual({ x: 650, y: geometry.firstTarget.y + 46, width: 102, height: 136 });
+    expect(geometry.yes).toEqual({ x: 661, y: geometry.bank.y + 11, width: 80, height: 50 });
+    expect(geometry.no).toEqual({ x: 661, y: geometry.bank.y + 75, width: 80, height: 50 });
     expect(geometry.rows[1].y - geometry.rows[0].y).toBe(61);
     expect(geometry.overflow).toBeLessThanOrEqual(1);
     await captureVisualAudit(page, 'local-dm-five-statement-1800.png');
@@ -154,11 +162,17 @@ test('DM response correction remains functional and narrow resizing contains con
   try {
     await page.setViewportSize({ width: 1800, height: 1100 });
     await page.goto(`/attempt/${attempt.id}`);
-    const first = page.locator('.statement-row').first();
-    await first.getByText('Yes', { exact: true }).click();
-    await first.getByText('No', { exact: true }).click();
-    await page.locator('.statement-row').nth(1).getByText('Yes', { exact: true }).click();
-    await expect(first.locator('input').nth(1)).toBeChecked();
+    const bank = page.locator('.yesno-bank');
+    const targets = page.locator('.yesno-target');
+    const yes = bank.getByText('Yes', { exact: true });
+    const no = bank.getByText('No', { exact: true });
+    await yes.dragTo(targets.first());
+    await expect(targets.first()).toHaveText('Yes');
+    await no.dragTo(targets.first());
+    await expect(targets.first()).toHaveText('No');
+    await targets.nth(1).click();
+    await yes.click();
+    await expect(targets.nth(1)).toHaveText('Yes');
     await page.getByRole('button', { name: /Navigator/i }).click();
     const navigator = page.getByRole('dialog', { name: 'Navigator' });
     await expect(navigator.locator('tbody tr').first()).toContainText('Incomplete');
@@ -168,7 +182,12 @@ test('DM response correction remains functional and narrow resizing contains con
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
     await expect(page.locator('.statement-row').first()).toBeVisible();
     await page.reload();
-    await expect(first.locator('input').nth(1)).toBeChecked();
+    await expect(targets).toHaveText(['No', 'Yes', '', '', '']);
+    await no.click();
+    await expect(no).toHaveAttribute('aria-pressed', 'true');
+    await targets.last().click();
+    await expect(targets.last()).toHaveText('No');
+    await expect(no).toHaveAttribute('aria-pressed', 'false');
   } finally {
     expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).ok()).toBeTruthy();
   }
@@ -198,10 +217,11 @@ for (const section of ['VR', 'DM'] as const) {
       responses = { [question.id]: null };
       await page.getByRole('button', { name: 'TRY AGAIN' }).click();
       await expect(page.locator('.answer-pane [role="alert"]')).toContainText('saved answer is invalid');
-      await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+      const selected = section === 'VR' ? page.getByRole('radio', { checked: true }) : page.locator('.yesno-target:not(:empty)');
+      await expect(selected).toHaveCount(0);
       responses = { [question.id]: invalid };
       await page.reload();
-      await expect(page.getByRole('radio', { checked: true })).toHaveCount(section === 'VR' ? 0 : ids.length - 1);
+      await expect(selected).toHaveCount(section === 'VR' ? 0 : ids.length - 1);
       await page.getByRole('button', { name: 'Navigator', exact: true }).click();
       const status = page.locator('.question-status-table tbody tr').first().locator('td').nth(1);
       await expect(status).toHaveText('Incomplete');
@@ -210,12 +230,12 @@ for (const section of ['VR', 'DM'] as const) {
       const saved = page.waitForResponse(r => new URL(r.url()).pathname === endpoint && r.request().method() === 'PATCH'
         && Boolean(r.request().postDataJSON().response));
       if (section === 'VR') await page.locator('.option-row').last().click();
-      else await page.locator('.statement-row').first().getByText('No', { exact: true }).click();
+      else await page.locator('.yesno-target').first().press('n');
       expect((await saved).ok()).toBeTruthy();
       const expected = section === 'VR' ? question.options!.at(-1)!.id : { ...retained, [ids[0]]: 'No' };
       expect((await (await request.get(url)).json()).responses[question.id]).toEqual(expected);
       await page.reload();
-      await expect(page.getByRole('radio', { checked: true })).toHaveCount(section === 'VR' ? 1 : ids.length);
+      await expect(selected).toHaveCount(section === 'VR' ? 1 : ids.length);
       await expect(page.getByRole('alert')).toHaveCount(0);
       await page.getByRole('button', { name: 'Navigator', exact: true }).click();
       await expect(status).toHaveText('Complete');
@@ -246,23 +266,22 @@ test('DM reconfirms a damaged complete answer and preserves consecutive edits on
     const alert = page.locator('.answer-pane [role="alert"]');
     await expect(alert).toBeVisible();
     await page.unroute('**' + endpoint);
-    const groups = page.getByRole('radiogroup');
+    const groups = page.locator('.yesno-target');
     for (const [i, statement] of statements.entries()) await expect(groups.nth(i)).toHaveAccessibleName(statement.text);
     const persisted = async () => ((await (await request.get(url)).json()) as Attempt).responses[question.id];
-    await groups.first().getByRole('radio', { name: 'Yes' }).click();
+    await groups.first().press('y');
     await expect(alert).toHaveCount(0);
     await expect.poll(persisted).toEqual(initial);
     // Do not wait for rendering or a previous PATCH between changes.
     await groups.evaluateAll(rows => {
-      const pick = (row: number, choice: number) => rows[row].querySelectorAll('input')[choice].click();
-      pick(0, 1);
-      pick(1, 1);
-      pick(0, 0);
+      const pick = (row: number, key: string) => rows[row].dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      pick(0, 'n');
+      pick(1, 'n');
+      pick(0, 'y');
     });
     await expect.poll(persisted).toEqual({ ...initial, [statements[1].id]: 'No' });
     await page.reload();
-    await expect(groups.nth(1).getByRole('radio', { name: 'No' })).toBeChecked();
-    await expect(page.getByRole('radio', { name: 'Yes', checked: true })).toHaveCount(4);
+    await expect(groups).toHaveText(['Yes', 'No', 'Yes', 'Yes', 'Yes']);
     await expect(alert).toHaveCount(0);
   } finally {
     await page.unroute('**' + endpoint);
@@ -275,7 +294,7 @@ test('DM reconfirms a damaged complete answer and preserves consecutive edits on
 async function expectAnswerReachable(control: Locator) {
   await expect(control).toBeFocused();
   await expect.poll(() => control.evaluate(input => {
-    const label = input.closest('label')!;
+    const label = input.closest('label') ?? input;
     const rect = label.getBoundingClientRect();
     const native = input.getBoundingClientRect();
     const container = document.querySelector('.exam-body')!;
@@ -302,44 +321,45 @@ test('compact DM corrections keep every keyboard choice and toolbar control reac
   try {
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto(`/attempt/${id}`);
-    const yes = page.getByRole('radio', { name: 'Yes', exact: true });
-    const no = page.getByRole('radio', { name: 'No', exact: true });
-    await expect(no).toHaveCount(5);
-    for (const row of await page.locator('.yesno-options').all()) await row.getByText('No', { exact: true }).click();
-    await expect(page.locator('.yesno-options input:checked')).toHaveCount(5);
+    const targets = page.locator('.yesno-target');
+    const no = page.locator('.yesno-bank').getByText('No', { exact: true });
+    await expect(targets).toHaveCount(5);
+    for (const row of await targets.all()) {
+      await no.click();
+      await row.click();
+    }
+    await expect(targets).toHaveText(['No', 'No', 'No', 'No', 'No']);
     const timing = page.getByRole('button', { name: 'Question timing' });
-    await expect(timing).toHaveCSS('width', '50px');
+    await expect(timing).toHaveCSS('width', '48px');
     await page.setViewportSize({ width: 568, height: 320 });
-    await page.locator('.yesno-options').first().getByText('No', { exact: true }).click();
+    await targets.first().click();
     for (let i = 0; i < 5; i++) {
       if (i) await page.keyboard.press('Tab');
-      await expectAnswerReachable(no.nth(i));
+      await expectAnswerReachable(targets.nth(i));
       await page.keyboard.press('ArrowUp');
-      await expect(yes.nth(i)).toBeChecked();
-      await expectAnswerReachable(yes.nth(i));
+      await expect(targets.nth(i)).toHaveText('Yes');
+      await expectAnswerReachable(targets.nth(i));
       await page.keyboard.press('ArrowDown');
-      await expect(no.nth(i)).toBeChecked();
-      await expectAnswerReachable(no.nth(i));
+      await expect(targets.nth(i)).toHaveText('No');
+      await expectAnswerReachable(targets.nth(i));
     }
     for (const [width, height] of [[390, 844], [320, 320], [568, 320], [768, 320], [769, 320], [1280, 720], [1024, 320], [568, 320]]) {
       await page.setViewportSize({ width, height });
-      await expectAnswerReachable(no.last());
-      await expect(page.locator('.yesno-options input:checked')).toHaveCount(5);
-      await expect.poll(() => page.locator('.yesno-options input').evaluateAll(controls =>
-        controls.length === 10 && controls.every(control => {
-          const label = control.closest('label')!;
-          const a = label.getBoundingClientRect();
-          const b = control.getBoundingClientRect();
-          return getComputedStyle(label).position === 'relative'
-            && (['x', 'y', 'width', 'height'] as const).every(key => Math.abs(a[key] - b[key]) < 0.1);
+      await expectAnswerReachable(targets.last());
+      await expect(targets).toHaveText(['No', 'No', 'No', 'No', 'No']);
+      await expect.poll(() => page.locator('.yesno-bank button').evaluateAll(controls =>
+        controls.length === 2 && controls.every(control => {
+          const rect = control.getBoundingClientRect();
+          return rect.width >= 44 && rect.height >= 44 && rect.right <= innerWidth
+            && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === control;
         }))).toBe(true);
       if (width > 768 && height === 320) {
         await expect(page.locator('.exam-body')).toHaveCSS('overflow-y', 'clip');
-        await no.first().click();
+        await targets.first().click();
         for (let i = 0; i < 5; i++) {
           if (i) await page.keyboard.press('Tab');
-          await expectAnswerReachable(no.nth(i));
-          await expect(no.nth(i)).toBeChecked();
+          await expectAnswerReachable(targets.nth(i));
+          await expect(targets.nth(i)).toHaveText('No');
         }
         await expect.poll(() => page.locator('.answer-pane').evaluate(e => e.scrollTop)).toBeGreaterThan(0);
       }
@@ -353,12 +373,13 @@ test('compact DM corrections keep every keyboard choice and toolbar control reac
         })).toBe(true);
       }
     }
-    await page.locator('.yesno-options').last().getByText('Yes', { exact: true }).click();
-    await expect(yes.last()).toBeChecked();
+    await targets.last().press('y');
+    await expect(targets.last()).toHaveText('Yes');
     await timing.click();
-    const dialog = page.getByRole('dialog', { name: 'Question timing' });
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'TIMING TRAINER' }).click();
+    await expect(page.locator('.pace-track strong')).toHaveText('Q1');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Close question tools' }).click();
     await expect(timing).toBeFocused();
     await page.getByRole('button', { name: 'Navigator', exact: true }).click();
     const navigator = page.getByRole('dialog', { name: 'Navigator' });
@@ -368,16 +389,15 @@ test('compact DM corrections keep every keyboard choice and toolbar control reac
     await expect(page.locator('.option-row')).toHaveCount(4);
     await expect.poll(() => page.locator('.exam-body').evaluate(e => e.scrollTop)).toBe(0);
     await page.getByRole('button', { name: 'Previous', exact: true }).click();
-    await expect(yes.last()).toBeChecked();
-    await expect(no.first()).toBeChecked();
+    await expect(targets.last()).toHaveText('Yes');
+    await expect(targets.first()).toHaveText('No');
     await expect.poll(async () => {
       const saved = await (await request.get(`${root}/${id}`)).json() as Attempt;
       return { index: saved.currentIndex, values: saved.questions[0].statements!.map(s =>
         (saved.responses[saved.questionIds.DM[0]] as Record<string, string>)?.[s.id]) };
     }).toEqual({ index: 0, values: ['No', 'No', 'No', 'No', 'Yes'] });
     await page.reload();
-    await expect(yes.last()).toBeChecked();
-    for (let i = 0; i < 4; i++) await expect(no.nth(i)).toBeChecked();
+    await expect(targets).toHaveText(['No', 'No', 'No', 'No', 'Yes']);
   } finally {
     expect((await request.delete(`${root}/${id}`)).ok()).toBeTruthy();
   }
@@ -721,8 +741,7 @@ test('DM Prescore retries a late correction independently of the previous five-r
   const [first, , , , last] = attempt.questionIds.DM;
   // Both synthetic questions use the same five row keys.
   const keys = attempt.questions.find(q => q.id === last)!.statements!.map(s => s.id);
-  const yes = page.getByRole('radio', { name: 'Yes', exact: true });
-  const no = page.getByRole('radio', { name: 'No', exact: true });
+  const targets = page.locator('.yesno-target');
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   let corrections = 0;
@@ -738,16 +757,16 @@ test('DM Prescore retries a late correction independently of the previous five-r
       return route.continue();
     });
     await page.goto('/attempt/' + attempt.id);
-    await no.first().click();
+    await targets.first().press('n');
     await page.keyboard.press('Alt+v');
     const navigator = page.getByRole('dialog', { name: 'Navigator' });
     await expect(navigator.locator('tbody tr').first()).toContainText('Incomplete');
     await navigator.getByRole('button', { name: 'Question 5', exact: true }).click();
     await expect(page.locator('.exam-status')).toContainText('5 of 5');
-    await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
-    for (let i = 0; i < 5; i++) await yes.nth(i).click();
+    await expect(targets).toHaveText(['', '', '', '', '']);
+    for (let i = 0; i < 5; i++) await targets.nth(i).press('y');
     await page.keyboard.press('ArrowDown');
-    await expect(no.last()).toBeChecked();
+    await expect(targets.last()).toHaveText('No');
     await page.keyboard.press('Alt+n');
     await expect(page.locator('.prescore-main tbody tr').last()).toContainText('Complete');
     await page.setViewportSize({ width: 390, height: 844 });
@@ -766,13 +785,11 @@ test('DM Prescore retries a late correction independently of the previous five-r
       [last]: Object.fromEntries(keys.map((key, i) => [key, i === 4 ? 'No' : 'Yes'])),
     });
     await page.reload();
-    await expect(no.last()).toBeChecked();
-    await expect(page.getByRole('radio', { name: 'Yes', checked: true })).toHaveCount(4);
+    await expect(targets).toHaveText(['Yes', 'Yes', 'Yes', 'Yes', 'No']);
     await page.keyboard.press('Alt+v');
     await expect(navigator.locator('tbody tr').last()).toContainText('Complete');
     await navigator.getByRole('button', { name: 'Question 1', exact: true }).click();
-    await expect(no.first()).toBeChecked();
-    await expect(page.getByRole('radio', { checked: true })).toHaveCount(1);
+    await expect(targets).toHaveText(['No', '', '', '', '']);
   } finally {
     release();
     await page.unroute('**/api/attempts/' + attempt.id);

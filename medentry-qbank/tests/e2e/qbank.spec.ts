@@ -215,8 +215,10 @@ test('Practice preserves answers, flags, position and score across reload', asyn
   await page.mouse.up();
   await expect.poll(async () => (await page.locator('.stimulus-pane').boundingBox())?.width ?? 0).toBeLessThan(activeStimulus!.width);
   await page.getByRole('button', { name: 'Question timing' }).click();
-  await expect(page.getByRole('dialog', { name: 'Question timing' }).getByRole('listitem')).toHaveCount(8);
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'TIMING TRAINER' }).click();
+  await expect(page.locator('.pace-track strong')).toHaveText('Q1');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close question tools' }).click();
   await page.locator('.option-row', { hasText: 'A foundation pays part of the annual cost.' }).locator('input').check();
   await page.getByRole('button', { name: 'Flag for review' }).click();
   await page.getByRole('button', { name: /Next/i }).click();
@@ -413,10 +415,13 @@ test('Practice category and Retry Incorrect controls constrain the fixture query
 
 test('DM supports two five-statement renderers, correction, partial completion and single choice', async ({ page }) => {
   await startPractice(page, 'Decision Making', 5, true);
-  const first = page.locator('.statement-row').first();
-  await first.getByText('Yes', { exact: true }).click();
-  await first.getByText('No', { exact: true }).click();
-  await page.locator('.statement-row').nth(1).getByText('Yes', { exact: true }).click();
+  const first = page.locator('.yesno-target').first();
+  const bank = page.locator('.yesno-bank');
+  await bank.getByText('Yes', { exact: true }).dragTo(first);
+  await expect(first).toHaveText('Yes');
+  await bank.getByText('No', { exact: true }).click();
+  await first.click();
+  await page.locator('.yesno-target').nth(1).press('y');
   await page.getByRole('button', { name: /Navigator/i }).click();
   let navigator = page.getByRole('dialog', { name: 'Navigator' });
   await expect(navigator.locator('tbody tr').first()).toContainText('Incomplete');
@@ -424,7 +429,7 @@ test('DM supports two five-statement renderers, correction, partial completion a
   await page.getByRole('button', { name: /Next/i }).click();
   await page.locator('.option-row', { hasText: 'Ali, Bea, Chen, Dia' }).locator('input').check();
   await page.getByRole('button', { name: /Prev/i }).click();
-  await expect(first.locator('input').nth(1)).toBeChecked();
+  await expect(first).toHaveText('No');
   await page.getByRole('button', { name: /Navigator/i }).click();
   navigator = page.getByRole('dialog', { name: 'Navigator' });
   await navigator.getByRole('button', { name: 'Question 5', exact: true }).click();

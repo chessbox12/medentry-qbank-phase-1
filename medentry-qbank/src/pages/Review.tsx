@@ -789,14 +789,23 @@ function mergeAttemptUpdate(current: Attempt | null, updated: Attempt, bookmarkI
 function AnswerReview({ question, response, outcome, hideAnswers }: {
   question: ReviewQuestion; response?: ResponseValue; outcome: ReviewOutcome; hideAnswers: boolean;
 }) {
+  const statementPrefix = useId();
   if (question.renderer === 'yesno' && question.statements) {
     const values = response && typeof response === 'object' ? response : {};
     const correct = question.correct && typeof question.correct === 'object' ? question.correct : {};
-    return <div className="review-statements">{question.statements.map((statement) => {
+    return <div className="review-statements">{question.statements.map((statement, index) => {
+      const label = statementPrefix + '-' + index;
       const statementExplanation = question.statementExplanations?.[statement.id]?.trim();
       return <div className="review-statement" key={statement.id}>
-        <strong>{statement.text}</strong>
-        <div>{['Yes', 'No'].map((value) => <span className={values[statement.id] === value ? 'chosen' : ''} key={value}><i />{value}{!hideAnswers && correct[statement.id] === value && <b>Correct Answer</b>}</span>)}</div>
+        <strong id={label}>{statement.text}</strong>
+        <div role="group" aria-labelledby={label}>{['Yes', 'No'].map((value) => {
+          const chosen = values[statement.id] === value;
+          return <span className={chosen ? 'chosen' : ''} key={value}>
+            {chosen ? <i role="img" aria-label="Your answer" /> : <i aria-hidden="true" />}
+            {value}
+            {!hideAnswers && correct[statement.id] === value && <b>Correct Answer</b>}
+          </span>;
+        })}</div>
         {!hideAnswers && <>
           {outcome === 'unavailable' ? <p className="unavailable-feedback">Your saved answer is unavailable.</p> : values[statement.id]
             ? <p className={values[statement.id] === correct[statement.id] ? 'correct-feedback' : 'incorrect-feedback'}>{values[statement.id] === correct[statement.id] ? 'You answered correctly' : `You selected ${values[statement.id]}`}</p>

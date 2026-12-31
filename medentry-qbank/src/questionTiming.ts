@@ -50,5 +50,5 @@ export function displayDuration(ms?: number) {
 }
 
 // Pacing thresholds use the same section rates as Practice setup.
-const pace: Record<Section, number> = { VR: 1320 / 44, DM: 2220 / 35, QR: 1560 / 36, SJT: 791 / 35 };
+export const pace: Record<Section, number> = { VR: 1320 / 44, DM: 2220 / 35, QR: 1560 / 36, SJT: 791 / 35 };
 export const overPace = (section: Section, ms: number | undefined) => ms !== undefined && ms > pace[section] * 1000;
