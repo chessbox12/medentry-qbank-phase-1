@@ -56,7 +56,16 @@ test('shell and all four QBank destinations render at desktop and mobile sizes',
   await page.getByRole('button', { name: 'Scaled Score' }).click();
   await expect(page.getByRole('heading', { name: 'Official VUE Practice Tests' })).toBeVisible();
   await expect(page.locator('.vue-row')).toHaveCount(4);
-  await expect(page.locator('.vue-row').first().getByRole('link', { name: /attempt/i })).toHaveAttribute('href', /\/launch\/PT_A$/);
+  const paperA = page.getByRole('article', { name: 'Practice Test A' });
+  await expect(paperA.getByRole('link')).toHaveCount(0);
+  const attempt = paperA.getByRole('button', { name: 'Attempt', exact: true });
+  const catalogue = page.url();
+  await attempt.click();
+  await expect(paperA).toContainText('This official paper is unavailable here.');
+  await expect(paperA.getByRole('button', { name: 'View full mock' })).toBeVisible();
+  await expect(page).toHaveURL(catalogue);
+  await attempt.click();
+  await expect(attempt).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('.vue-row').first().getByRole('button', { name: /enter results/i })).toBeEnabled();
   await page.waitForTimeout(350);
   await page.screenshot({ path: resolve(evidence, 'full-mocks-desktop.png'), fullPage: true });

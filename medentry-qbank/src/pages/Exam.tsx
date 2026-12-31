@@ -956,6 +956,19 @@ function QuestionView({ attemptId, question, response, onChange }: { attemptId: 
         pendingReset.delete(pane);
       }
     };
+    const revealChoice = () => {
+      const focused = document.activeElement;
+      if (!(focused instanceof HTMLElement) || !choices.contains(focused)) return;
+      const label = focused.closest('label') ?? focused;
+      const bounds = body.getBoundingClientRect();
+      const rect = label.getBoundingClientRect();
+      const tools = body.nextElementSibling;
+      const obscured = focused.matches(':focus-visible') && tools?.matches('.exam-tools')
+        && rect.bottom > tools.getBoundingClientRect().top - 4;
+      if (obscured || rect.top < bounds.top || rect.bottom > bounds.bottom) {
+        label.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    };
     const fitAnswers = () => {
       resetPendingScroll();
       const bounds = body.getBoundingClientRect();
@@ -964,20 +977,16 @@ function QuestionView({ attemptId, question, response, onChange }: { attemptId: 
       // The 48px launcher sits 16px from the right and 17px above the footer.
       const bottom = box.bottom + answers.scrollTop + layout.scrollTop + body.scrollTop;
       body.toggleAttribute('data-compact-mai', box.right > bounds.right - 66 && bottom > bounds.bottom - 65);
-      const focused = document.activeElement;
-      if (focused instanceof HTMLElement && choices.contains(focused)) {
-        const label = focused.closest('label') ?? focused;
-        const rect = label.getBoundingClientRect();
-        if (rect.top < bounds.top || rect.bottom > bounds.bottom) {
-          label.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-        }
-      }
+      revealChoice();
     };
     fitAnswers();
     // At a breakpoint, input can reach the new scroller before ResizeObserver.
     // Clear its old offset first so the observer keeps the user's first scroll.
     const listeners = new AbortController();
     const { signal } = listeners;
+    choices.addEventListener('focusin', () => {
+      if (body.nextElementSibling?.matches('.exam-tools')) revealChoice();
+    }, { signal });
     window.addEventListener('keydown', event => examShortcut(event, resetPendingScroll), { signal });
     body.addEventListener('wheel', resetPendingScroll, { passive: true, signal });
     body.addEventListener('pointerdown', resetPendingScroll, { passive: true, signal });

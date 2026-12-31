@@ -96,16 +96,23 @@
   .exam-tools { gap: 4px; }
   .exam-tour { bottom: 0; max-height: calc(100dvh - 64px); overflow: auto; }
 }
-/* Keep the last answer reachable under an expanded tool strip. */
-.exam-body:has(+ .exam-tools) .answer-pane { padding-bottom: 96px; }
+/* Leave room to scroll past the tools. The answer pane scrolls on desktop,
+ * the split layout or the exam body on smaller displays. Tell the current
+ * scroller which part is usable for keyboard focus as well. */
+.exam-body:has(+ .exam-tools) { --tools-clearance: 96px; }
+.exam-body:has(+ .exam-tools),
+.exam-body:has(+ .exam-tools) :is(.question-layout.split, .answer-pane) {
+  scroll-padding-bottom: min(var(--tools-clearance), 60%);
+}
+.exam-body:has(+ .exam-tools) .answer-pane { padding-bottom: var(--tools-clearance); }
 @media (max-width: 700px) {
-  .exam-body:has(+ .exam-tools) .answer-pane { padding-bottom: 286px; }
+  .exam-body:has(+ .exam-tools) { --tools-clearance: 286px; }
 }
 @media (max-width: 700px) and (max-height: 560px) {
   .exam-tools { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; max-width: calc(100% - 32px); }
   .exam-tools > button { padding: 8px; height: 36px; }
   .exam-tools .pace-widget { margin: 0; width: min(310px, 100%); }
-  .exam-body:has(+ .exam-tools) .answer-pane { padding-bottom: 164px; }
+  .exam-body:has(+ .exam-tools) { --tools-clearance: 164px; }
 }
 .result-detail .timing-chart[data-measured] > a { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; padding: 0 0 23px; position: relative; }
 .result-detail .timing-chart[data-measured] > a > span { margin: 0; }

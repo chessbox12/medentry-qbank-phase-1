@@ -97,8 +97,11 @@ test('admissions filters, shortlist, reflections and experience journal stay loc
   await panel.locator('input[type=file]').setInputFiles({name:'invalid.txt', mimeType:'text/plain', buffer:Buffer.from('test')});
   await expect(panel.getByRole('alert')).toContainText('JPG or PNG');
   await button('CREATE').click();
-  await expect(panel.getByText('Volunteer training')).toBeVisible();
+  // The textarea also contains the draft while the transaction is pending.
+  // Only the saved article confirms it is safe to reload.
+  await expect(panel.getByRole('article').getByText('Volunteer training')).toBeVisible();
   await page.reload();
+  await expect(panel.getByRole('article').getByText('Volunteer training')).toBeVisible();
   await button('Edit').click();
   await panel.getByLabel('Description').fill('Training was helpful');
   await button('SAVE').click();

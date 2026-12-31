@@ -56,6 +56,23 @@ test('Yes and No stay usable on a phone with Timing Trainer open', async ({ page
   const clock = page.locator('.pace-track');
   await expect(clock).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  // A target can be inside the viewport but underneath the fixed timer.
+  // Tab from the first row without Playwright scrolling the others for us.
+  for (const height of [844, 720]) {
+    await page.setViewportSize({ width: 390, height });
+    await targets.first().focus();
+    for (let i = 0; i < 5; i++) {
+      if (i) await page.keyboard.press('Tab');
+      const target = targets.nth(i);
+      await expect(target).toBeFocused();
+      await expect.poll(() => target.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return [r.top + 2, r.top + r.height / 2, r.bottom - 2].every(y =>
+          document.elementFromPoint(r.left + r.width / 2, y) === el);
+      })).toBe(true);
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   await bank.getByText('No', { exact: true }).click();
   await page.mouse.move(105, 340);
   await page.mouse.wheel(0, 760);
