@@ -53,6 +53,33 @@
 .visit-list button:hover { background: #f1f7fb; }
 .visit-timing button:focus-visible { outline: 2px solid #006daa; outline-offset: -3px; }
 .visit-summary p { font-size: 14px; color: #47556a; margin: 12px 20px; }
+.pace-widget:has(.visit-live) .pace-info { display: none; }
+.pace-widget .visit-live { flex: 1; min-width: 0; }
+.visit-live .visit-list {
+  position: relative;
+  height: 48px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+}
+.visit-live .visit-list button {
+  display: flex;
+  justify-content: space-between;
+  height: 48px;
+  padding: 0 8px;
+  font-size: 13px;
+  letter-spacing: 0;
+  scroll-margin-bottom: 0;
+  scroll-snap-align: start;
+}
+.exam-tools .pace-track {
+  display: flex;
+  padding: 0;
+  font-weight: 400;
+  letter-spacing: 0;
+  border-inline: 1px solid #e0e0e0;
+}
+.exam-tools .pace-track[aria-expanded="true"] { flex: 0 0 38px; font-size: 18px; }
 .exam-tools button:focus-visible { outline: 2px solid #006daa; outline-offset: -2px; }
 .pace-widget {
   display: flex;
@@ -62,7 +89,7 @@
   margin-right: 10px;
 }
 .pace-widget button { background: transparent; }
-.pace-widget button:last-of-type { width: 48px; margin-left: 8px; }
+.pace-widget > button:last-of-type { width: 48px; margin-left: 8px; }
 .pace-track {
   position: relative;
   flex: 1;

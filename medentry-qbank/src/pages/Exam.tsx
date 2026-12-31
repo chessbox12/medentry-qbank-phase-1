@@ -777,7 +777,7 @@ export function Exam() {
     </div>
     {saveFeedback}
     <main className="exam-body" style={profile.zoom && zoom!==100 ? {zoom:zoom/100,top:87*100/zoom,bottom:35*100/zoom} : undefined}><QuestionView attemptId={attempt.id} question={question} response={attempt.responses[question.id]} onChange={saveResponse} /></main>
-    <QuestionTiming key={attempt.id} id={attempt.id} question={question.id} section={currentSection}
+    <QuestionTiming key={attempt.id} id={attempt.id} question={question.id} section={currentSection} ids={ids} jump={move}
       current={attempt.currentIndex} checkpoint={timing} reportOpen={reportOpen} setReportOpen={setReportOpen} />
     <footer className="exam-footer">
       <button className="exit-button" onClick={() => setQuitOpen(true)}><ExamQuitIcon className="exam-glyph exam-quit-icon" />Quit Question Bank</button>
