@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page, type Route } from '@playwright/test';
 import type { Bootstrap } from '../../src/types.js';
+import { checkPearsonPopup, expectPearsonLink } from '../pearson-check.js';
 
 const apiRoot = 'http://127.0.0.1:4173/api';
 
@@ -286,10 +287,7 @@ test('Full Mocks help remains reachable with no available rehearsal or launch ac
   await expect(page.locator('.mock-row.rehearsal')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Rehearsal guide', exact: true })).toHaveCount(0);
   await expect(page.locator('.launch-panel')).toContainText('No rehearsal is available');
-  const paper = page.getByRole('article', { name: 'Practice Test A' });
-  await paper.getByRole('button', { name: 'Attempt', exact: true }).press('Enter');
-  await expect(paper).toContainText('This official paper is unavailable here.');
-  await expect(paper.getByRole('button', { name: 'View full mock' })).toHaveCount(0);
+  await checkPearsonPopup(page, 'A', true);
   await expect(page.locator('.launch-panel button:enabled, .mock-row button:enabled:not(.catalog-details)')).toHaveCount(0);
   const details = page.locator('.mock-row.official .catalog-details');
   await expectCatalogDetails(details);
@@ -308,7 +306,7 @@ test('Full Mocks help remains reachable with no available rehearsal or launch ac
   await expect(page).toHaveURL('/ucat/learn/using-the-practice-section/1');
 });
 
-test('VUE View full mock reveals a filtered-out rehearsal and keeps it on reload without starting or replacing it', async ({ page, request }) => {
+test('Pearson launches preserve the filter, Calendar deep link and any unfinished local rehearsal', async ({ page, request }) => {
   const path = '/ucat/qbank/full-exam-mocks';
   const mockId = 'phase1-full-rehearsal';
   const target = path + '#mock-' + mockId;
@@ -317,33 +315,32 @@ test('VUE View full mock reveals a filtered-out rehearsal and keeps it on reload
   page.on('request', req => {
     if (req.method() !== 'GET' && new URL(req.url()).pathname.startsWith('/api/attempts')) writes.push(req.method());
   });
-  const reveal = async (paper: string, filter: string, action: string) => {
+  const launch = async (paper: string, filter: string, action: string) => {
     await page.getByRole('tab', { name: filter, exact: true }).click();
     await expect(row).toHaveCount(0);
-    const entry = page.getByRole('article', { name: 'Practice Test ' + paper });
-    await entry.getByRole('button', { name: 'Attempt', exact: true }).press('Enter');
-    await entry.getByRole('button', { name: 'View full mock' }).press('Enter');
-    await expect(page).toHaveURL(target);
-    await expect(page.getByRole('tab', { name: 'All', exact: true })).toHaveAttribute('aria-selected', 'true');
-    await expect(row).toBeFocused();
-    await expect(row).toBeInViewport();
+    await checkPearsonPopup(page, paper, true);
+    await expect(page).toHaveURL(path + '#vue-A');
+    await expect(page.getByRole('tab', { name: filter, exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(row).toHaveCount(0);
+    await page.getByRole('tab', { name: 'All', exact: true }).click();
     await expect(row.getByRole('button', { name: action, exact: true })).toBeEnabled();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(writes).toEqual([]);
   };
   await page.goto(path + '#vue-A');
   await expect(page.locator('#vue-A')).toBeFocused();
-  await reveal('A', 'Continue', 'ATTEMPT');
+  await launch('A', 'Continue', 'ATTEMPT');
   await page.setViewportSize({ width: 390, height: 844 });
-  await reveal('B', 'Attempted', 'ATTEMPT');
+  await launch('B', 'Attempted', 'ATTEMPT');
   const active = await startAttempt(request, { activityType: 'full', definitionId: mockId });
   await page.reload();
-  await expect(row).toBeFocused();
-  await reveal('C', 'Attempted', 'CONTINUE');
+  await expect(page.locator('#vue-A')).toBeFocused();
+  await launch('C', 'Attempted', 'CONTINUE');
   expect((await request.post(apiRoot + '/test/stale/' + active.id)).ok()).toBeTruthy();
   await page.reload();
-  await expect(row).toBeFocused();
-  await reveal('D', 'Continue', 'RESTART');
+  await expect(page.locator('#vue-A')).toBeFocused();
+  await launch('D', 'Continue', 'RESTART');
+  await page.goto(target);
   await page.reload();
   await expect(page).toHaveURL(target);
   await expect(row).toBeFocused();
@@ -498,9 +495,9 @@ test('mock catalogues match retained desktop geometry and isolate rehearsal acti
   await expect(page.locator('.mock-row.rehearsal')).toHaveCount(1);
   await expect(page.locator('.rehearsal-kicker')).toHaveText('ISOLATED PHASE 1 REHEARSAL');
   await expect(page.locator('.vue-row')).toHaveCount(4);
-  await expect(page.locator('.vue-row a')).toHaveCount(0);
-  await expect(page.locator('.vue-row .vue-actions button:enabled')).toHaveCount(8);
-  await expect(page.locator('.vue-row').getByRole('button', { name: 'Attempt', exact: true })).toHaveCount(4);
+  await expect(page.locator('.vue-row a')).toHaveCount(4);
+  await expect(page.locator('.vue-row .vue-actions button:enabled')).toHaveCount(4);
+  await expect(page.locator('.vue-row').getByRole('link', { name: 'Attempt', exact: true })).toHaveCount(4);
 
   const instructionsTrigger = page.getByRole('button', { name: 'Rehearsal guide', exact: true });
   await instructionsTrigger.click();
@@ -557,7 +554,7 @@ test('VUE results keep measured card geometry and reachable actions through rota
   await expect(paperTitle).toHaveCSS('font-size', '16px');
   await expect(paperTitle).toHaveCSS('line-height', '24px');
   await expect(paperTitle).toHaveCSS('font-weight', '500');
-  await expectBox(first.getByRole('button', { name: 'Attempt', exact: true }), { x: 947, width: 96, height: 50 });
+  await expectBox(first.getByRole('link', { name: 'Attempt', exact: true }), { x: 947, width: 96, height: 50 });
   await expectBox(enter, { x: 1059, width: 140, height: 50 });
   await expect(enter).toHaveCSS('letter-spacing', '1.2px');
   await expect(enter).toHaveCSS('color', 'rgb(0, 0, 0)');
@@ -638,7 +635,7 @@ test('VUE phone edits only persist for the selected paper and restore focus', as
     await page.setViewportSize({ width, height: 844 });
     await expectNoHorizontalOverflow(page);
     const row = rows.nth(1);
-    const attempt = row.getByRole('button', { name: 'Attempt', exact: true });
+    const attempt = row.getByRole('link', { name: 'Attempt', exact: true });
     await expectBox(row, { x: 40, width: width - 80 });
     await expectBox(attempt, { width: 96, height: 50 });
     await expectBox(enter, { width: 140, height: 50 });
@@ -870,19 +867,9 @@ test('official mock shells stay unavailable under pointer, keyboard and stale cl
     await expectCatalogDetails(page.locator('.mock-row.official .catalog-details'));
     await expect(page.locator('.rehearsal-kicker')).toHaveText('ISOLATED PHASE 1 REHEARSAL');
     await expect(page.getByRole('button', { name: 'LAUNCH NEXT MOCK (P1FD)' })).toBeEnabled();
-    await expect(page.locator('.vue-row a')).toHaveCount(0);
-    await expect(page.locator('.vue-row .vue-actions button:enabled')).toHaveCount(8);
-    const catalogue = page.url();
-    for (const testName of ['A', 'B', 'C', 'D']) {
-      const row = page.getByRole('article', { name: 'Practice Test ' + testName });
-      const attempt = row.getByRole('button', { name: 'Attempt', exact: true });
-      await attempt.press('Enter');
-      await expect(row).toContainText('This official paper is unavailable here.');
-      await expect(row.getByRole('button', { name: 'View full mock' })).toBeVisible();
-      await expect(page).toHaveURL(catalogue);
-      await attempt.click();
-      await expect(attempt).toHaveAttribute('aria-expanded', 'false');
-    }
+    await expect(page.locator('.vue-row a')).toHaveCount(4);
+    await expect(page.locator('.vue-row .vue-actions button:enabled')).toHaveCount(4);
+    for (const paper of ['A', 'B', 'C', 'D']) await expectPearsonLink(page, paper);
     for (const button of await page.locator('.mock-row.official .catalog-details').all()) {
       await button.click();
       await expect(page.getByRole('dialog')).toContainText('no verified question set');

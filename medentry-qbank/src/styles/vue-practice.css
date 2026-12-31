@@ -76,8 +76,3 @@
 @media (prefers-reduced-motion: reduce) {
   .vue-practice .vue-actions :is(button, a) { transition: none; }
 }
-
-.vue-practice .vue-row > .vue-actions button.vue-primary { width: 96px; color: #fff; }
-.vue-practice .vue-row:has(.vue-local-options) { flex-wrap: wrap; height: auto; }
-.vue-local-options { flex: 1 0 100%; grid-column: 1/-1; padding: 16px; background: #f4f7fa; color: #202020; }
-.vue-local-options p { margin: 6px 0; line-height: 1.5; }

@@ -7,6 +7,13 @@ import '../styles/vue-practice.css';
 const papers = ['A', 'B', 'C', 'D'] as const;
 const maxima = { VR: 44, DM: 35, QR: 36, SJT: 69 } as const;
 type Paper = typeof papers[number];
+// UCAT ANZ issues a fresh Pearson session from each standard timed test link.
+const launchUrls: Record<Paper, string> = {
+  A: 'https://www.ucat.edu.au/umbraco/surface/pearsonpracticetest/launch/ANZ_PT_A',
+  B: 'https://www.ucat.edu.au/umbraco/surface/pearsonpracticetest/launch/ANZ_PT_B',
+  C: 'https://www.ucat.edu.au/umbraco/surface/pearsonpracticetest/launch/ANZ_PT_C',
+  D: 'https://www.ucat.edu.au/umbraco/surface/pearsonpracticetest/launch/ANZ_PT_D',
+};
 type Subtest = keyof typeof maxima;
 type Scores = Record<Subtest, number>;
 const sections = Object.keys(maxima) as Subtest[];
@@ -160,9 +167,7 @@ function ResultsDialog({ paper, scores, close, saved }: {
   </dialog>;
 }
 
-function PracticeTest({ paper, onRehearsal }: { paper: Paper; onRehearsal?: () => void }) {
-  const [showOptions, setShowOptions] = useState(false);
-  const options = useId();
+function PracticeTest({ paper }: { paper: Paper }) {
   const [open, setOpen] = useState(false);
   const [scores, setScores] = useState(() => loadScores(paper));
   useEffect(() => {
@@ -201,29 +206,21 @@ function PracticeTest({ paper, onRehearsal }: { paper: Paper; onRehearsal?: () =
       </div>
     </div>
     <div className="vue-actions">
-      <button type="button" className="vue-primary" aria-expanded={showOptions} aria-controls={options}
-        onClick={() => setShowOptions(!showOptions)}>Attempt</button>
+      <a className="vue-primary" href={launchUrls[paper]} target="_blank" rel="noopener noreferrer"
+        title={'Open timed Practice Test ' + paper + ' on Pearson VUE in a new tab'}>Attempt</a>
       <button type="button" aria-haspopup="dialog" ref={trigger} onClick={() => {
         setScores(loadScores(paper));
         setOpen(true);
       }}>Enter Results</button>
     </div>
-    {showOptions && <div id={options} className="vue-local-options">
-      <strong>Practice Test {paper}</strong>
-      <p>This official paper is unavailable here. You can enter a previous score or practise with original questions in a separate full mock.</p>
-      {onRehearsal && <button type="button" className="text-button" onClick={() => {
-        setShowOptions(false);
-        onRehearsal();
-      }}>View full mock</button>}
-    </div>}
     {open && <ResultsDialog paper={paper} scores={scores} close={close}
       saved={values => { setScores(values); close(); }} />}
   </article>;
 }
 
-export function VuePracticeTests({ onRehearsal }: { onRehearsal?: () => void }) {
+export function VuePracticeTests() {
   return <section className="vue-practice" aria-label="Official VUE Practice Tests">
     <h2>Official VUE Practice Tests</h2>
-    {papers.map(paper => <PracticeTest key={paper} paper={paper} onRehearsal={onRehearsal} />)}
+    {papers.map(paper => <PracticeTest key={paper} paper={paper} />)}
   </section>;
 }

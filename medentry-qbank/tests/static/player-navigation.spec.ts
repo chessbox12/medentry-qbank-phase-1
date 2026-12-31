@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { pearsonUrls } from '../pearson-check.js';
 
 const base = '/medentry-qbank-phase-1';
 
@@ -25,11 +26,14 @@ test('the Pages build contains only the compiled client and synthetic practice b
   for (const section of ['vr', 'dm', 'qr', 'sjt']) expect(client.includes('fx-' + section + '-')).toBe(true);
 });
 
-test('every published chunk stays free of outbound platform destinations', async ({ page }) => {
+test('published chunks allow only the four Pearson launch links and make no external requests on load', async ({ page }) => {
   const assets = readdirSync('dist/assets').filter(name => /\.(?:js|css)$/.test(name));
   expect(assets.length).toBeGreaterThan(1);
   for (const path of ['dist/index.html', ...assets.map(name => join('dist/assets', name))]) {
-    const source = readFileSync(path, 'utf8');
+    let source = readFileSync(path, 'utf8');
+    for (const url of pearsonUrls) {
+      for (const quote of ['"', "'", '`']) source = source.replaceAll(quote + url + quote, '""');
+    }
     expect(/\b(?:medentry|ucat)\.edu\.au\b/i.test(source), path).toBe(false);
   }
   const requests: string[] = [];
@@ -44,13 +48,14 @@ test('every published chunk stays free of outbound platform destinations', async
     '/ucat/qbank/full-exam-mocks', '/ucat/skill-trainers/inference-trainer', '/library/bookmarks']) {
     await page.goto(base + path);
     await expect(page.getByRole('button', { name: 'Help', exact: true })).toBeVisible();
+    if (path === '/ucat/qbank/full-exam-mocks') await expect(page.locator('.vue-row a')).toHaveCount(4);
     for (const name of ['Help', 'Account menu']) {
       await page.getByRole('button', { name, exact: true }).click();
       const links = page.locator('a[href]:not([download])');
       expect(await links.count()).toBeGreaterThan(4);
       expect(await links.evaluateAll(items => items.map(a => a as HTMLAnchorElement)
         .filter(a => a.origin !== location.origin || !a.pathname.startsWith('/medentry-qbank-phase-1/') || a.target === '_blank')
-        .map(a => a.innerText))).toEqual([]);
+        .map(a => a.href))).toEqual(path === '/ucat/qbank/full-exam-mocks' ? pearsonUrls : []);
       await page.keyboard.press('Escape');
     }
   }

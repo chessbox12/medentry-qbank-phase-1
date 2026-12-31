@@ -85,7 +85,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   const { data, loading, error, refresh } = useAppState();
   const navigate = useNavigate();
   const { sectionId } = useParams();
-  const { hash, key: locationKey, pathname, search } = useLocation();
+  const { hash, key: locationKey } = useLocation();
   const requestedSection = mockSections.find((_, index) => String(index + 1) === sectionId);
   const section = requestedSection ?? 'VR';
   const sectionRail = useSelectionRail<HTMLElement>(section, Boolean(data) && kind === 'subtest');
@@ -134,7 +134,6 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   const reached = useRef('');
   useLayoutEffect(() => {
     if (!hash) { reached.current = ''; return; }
-    // A repeat visit from a different paper can target the same rehearsal.
     // Reveal once per navigation, after the selected filter mounts its row.
     if (locationKey === reached.current || (!/^#vue-[A-D]$/.test(hash) && !fixtureDefinitions.some(d => '#mock-' + d.id === hash))) return;
     const card = document.getElementById(hash.slice(1));
@@ -359,12 +358,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
         </div>}
       </div>
     </div>
-    {kind === 'full' && <VuePracticeTests onRehearsal={fixtureDefinitions.length ? () => {
-      selectFilter('all');
-      // Replace a Calendar paper fragment so reload keeps the selected
-      // rehearsal. This is navigation only, even for an unfinished sitting.
-      navigate({ pathname, search, hash: '#mock-' + fixtureDefinitions[0].id }, { replace: true });
-    } : undefined} />}
+    {kind === 'full' && <VuePracticeTests />}
     {instructionsOpen && <RehearsalGuide close={closeInstructions} detail={detail}/>}
     {review && <ReviewAttempt key={review.id} attempt={review} close={() => setReviewId('')}
       latest={fixtureDefinitions.some(definition => completedFor(definition)?.id === review.id)} />}

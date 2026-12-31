@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { pearsonUrls } from '../pearson-check.js';
 
 const base='/medentry-qbank-phase-1';
 const routes=['/','/profile/settings','/ucat/chatbot','/ucat/calendar','/ucat/learn','/ucat/skill-trainers',
@@ -9,7 +10,7 @@ const routes=['/','/profile/settings','/ucat/chatbot','/ucat/calendar','/ucat/le
   '/interviews/interview-tutoring','/university-admission/new-guide','/university-admission/work-experience',
   '/university-admission/extra-experiences','/orientation','/contact-us','/walkthrough-videos','/platform-updates'];
 
-test('navigation stays within the application on desktop and mobile',async({page})=>{
+test('only the four official Pearson mocks link outside the application on desktop and mobile',async({page})=>{
   test.setTimeout(120000);
   const requests:string[]=[];
   await page.route(/https?:\/\/([^/]+\.)?medentry\.[^/]+\//i,route=>{
@@ -23,8 +24,11 @@ test('navigation stays within the application on desktop and mobile',async({page
       await expect(page.getByRole('main')).toBeVisible();
       await expect(page).toHaveURL(base+path);
       await expect(page.locator('main')).not.toHaveText('');
+      const fullMocks = path === '/ucat/qbank/full-exam-mocks';
+      if (fullMocks) await expect(page.locator('.vue-row a')).toHaveCount(4);
       expect(await page.evaluate(()=>[...document.links].filter(a=>!a.hasAttribute('download') &&
-        (a.origin!==location.origin || !a.pathname.startsWith('/medentry-qbank-phase-1/'))).length)).toBe(0);
+        (a.origin!==location.origin || !a.pathname.startsWith('/medentry-qbank-phase-1/'))).map(a=>a.href)))
+        .toEqual(fullMocks ? pearsonUrls : []);
       expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
     });
   }

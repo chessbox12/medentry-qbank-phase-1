@@ -1,5 +1,19 @@
 import { expect, test } from '@playwright/test';
 import { verifyStaleMockExit } from '../mock-section-check.js';
+import { checkPearsonPopup } from '../pearson-check.js';
+
+test('each official VUE attempt opens its own timed Pearson test and keeps local results available', async ({ page }) => {
+  await page.goto('/medentry-qbank-phase-1/ucat/qbank/full-exam-mocks#vue-A');
+  for (const [i, paper] of ['A', 'B', 'C', 'D'].entries()) {
+    await page.setViewportSize({ width: i < 2 ? 1280 : 390, height: 844 });
+    await checkPearsonPopup(page, paper, i % 2 === 0);
+    const row = page.getByRole('article', { name: 'Practice Test ' + paper });
+    await row.getByRole('button', { name: 'Enter Results' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Enter Results for Practice Test ' + paper });
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(row.getByRole('status')).toHaveCount(0);
+  }
+});
 
 test('VUE result entry restores the exact keyboard trigger after async saves, cancellation and rotation', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

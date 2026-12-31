@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { expectPearsonLink } from '../pearson-check.js';
 
 test('VUE never overwrites an unreadable paper and can still save a different paper', async ({ page }) => {
   await page.goto('/ucat/qbank/full-exam-mocks');
@@ -64,13 +65,7 @@ test('VUE practice results are bounded, persisted independently and editable', a
   await page.goto('/ucat/qbank/full-exam-mocks');
   const cards = page.locator('.vue-row');
   await expect(cards).toHaveCount(4);
-  for (const [index, paper] of ['A','B','C','D'].entries()) {
-    const option = cards.nth(index).getByRole('button', { name: 'Attempt', exact: true });
-    await option.click();
-    await expect(cards.nth(index).locator('.vue-local-options')).toContainText('Practice Test ' + paper);
-    await expect(page).toHaveURL('/ucat/qbank/full-exam-mocks');
-    await option.click();
-  }
+  for (const paper of ['A', 'B', 'C', 'D']) await expectPearsonLink(page, paper);
   const enter = cards.first().getByRole('button', { name: /enter results/i });
   await enter.click();
   const dialog = page.getByRole('dialog');

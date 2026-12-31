@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { checkPearsonPopup } from '../pearson-check.js';
 
 test.describe.configure({ mode: 'serial' });
 const evidence = resolve(process.cwd(), 'evaluation/local');
@@ -58,16 +59,7 @@ test('shell and all four QBank destinations render at desktop and mobile sizes',
   await page.getByRole('button', { name: 'Scaled Score' }).click();
   await expect(page.getByRole('heading', { name: 'Official VUE Practice Tests' })).toBeVisible();
   await expect(page.locator('.vue-row')).toHaveCount(4);
-  const paperA = page.getByRole('article', { name: 'Practice Test A' });
-  await expect(paperA.getByRole('link')).toHaveCount(0);
-  const attempt = paperA.getByRole('button', { name: 'Attempt', exact: true });
-  const catalogue = page.url();
-  await attempt.click();
-  await expect(paperA).toContainText('This official paper is unavailable here.');
-  await expect(paperA.getByRole('button', { name: 'View full mock' })).toBeVisible();
-  await expect(page).toHaveURL(catalogue);
-  await attempt.click();
-  await expect(attempt).toHaveAttribute('aria-expanded', 'false');
+  await checkPearsonPopup(page, 'A');
   await expect(page.locator('.vue-row').first().getByRole('button', { name: /enter results/i })).toBeEnabled();
   await page.waitForTimeout(350);
   await page.screenshot({ path: resolve(evidence, 'full-mocks-desktop.png'), fullPage: true });
