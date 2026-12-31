@@ -1554,7 +1554,9 @@ test('Completed subtest review offers a responsive choice without creating an at
   await open.click();
   await expect(review).toBeFocused();
   expect(await dialog.boundingBox()).toEqual({ x: 290, y: 48, width: 700, height: 402 });
-  await expect(dialog.getByRole('link', { name: 'guide' })).toHaveAttribute('target', '_blank');
+  const guide = dialog.getByRole('link', { name: 'guide' });
+  await expect(guide).toHaveAttribute('href', '/ucat/learn/how-to-gain-the-most-from-your-practice-attempts/1');
+  await expect(guide).not.toHaveAttribute('target', '_blank');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(open).toBeFocused();
