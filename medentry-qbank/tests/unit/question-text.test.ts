@@ -39,6 +39,17 @@ describe('question and review text', () => {
     expect(render('| A | B |\n|---|---|\n| 1 | 2 |', true)).toContain('<tr><td>1</td><td>2</td></tr>');
   });
 
+  it('preserves HTML line wrapping, paragraph indentation and numbered lists', () => {
+    expect(render('<p>Word\nwrapped <em>over</em>\ntwo lines</p>\n<p>New<br>\nline</p>', true))
+      .toBe('<p>Word wrapped <em>over</em> two lines</p><p>New<br/>line</p>');
+    expect(render('<p style="text-indent: 2em; text-align: CENTER; color:red">First</p>', true))
+      .toBe('<p style="text-align:center;text-indent:min(2em, 50%)">First</p>');
+    expect(render('<ol start="3"><li>Three</li><li value="7">Seven</li></ol>', true))
+      .toBe('<ol start="3"><li>Three</li><li value="7">Seven</li></ol>');
+    expect(render('<p style="text-indent:url(https://invalid.example)">Body</p>', true)).toBe('<p>Body</p>');
+    expect(render('\\\\(x^2 + \\\\frac{3}{4}\\\\)')).toContain('<mfrac>');
+  });
+
   it('uses native math for TeX without interpreting money as algebra', () => {
     const output = render(String.raw`$150 − $25 = $125. \(a_1=\frac{3}{4}\) and $x^2$ and \[\sqrt{5}\]`);
     expect(output).toContain('$150 − $25 = $125.');

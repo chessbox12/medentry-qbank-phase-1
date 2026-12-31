@@ -89,8 +89,15 @@ function renderNodes(nodes: Nodes, block: boolean, depth = 0): ReactNode {
     if (blocks.has(tag)) {
       if (!block) return <Fragment key={key}>{key > 0 && <br />}{children}</Fragment>;
       const props: Record<string, unknown> = { key };
-      const align = /text-align:\s*(left|center|right|justify)\b/i.exec(attribs.style ?? '')?.[1] ?? attribs.align;
-      if (/^(left|center|right|justify)$/.test(align)) props.style = { textAlign: align };
+      const style = attribs.style ?? '';
+      const align = (/(?:^|;)\s*text-align\s*:\s*(left|center|right|justify)\b/i.exec(style)?.[1] ?? attribs.align)?.toLowerCase();
+      const indent = /(?:^|;)\s*text-indent\s*:\s*((?:\d{1,3}(?:\.\d+)?|\.\d+)(?:px|em|rem|pt|%))\s*(?:;|$)/i.exec(style)?.[1];
+      const presentation: { textAlign?: string; textIndent?: string } = {};
+      if (align && /^(left|center|right|justify)$/.test(align)) presentation.textAlign = align;
+      if (tag === 'p' && indent) presentation.textIndent = 'min(' + indent + ', 50%)';
+      if (presentation.textAlign || presentation.textIndent) props.style = presentation;
+      if (tag === 'ol' && /^-?\d{1,6}$/.test(attribs.start)) props.start = Number(attribs.start);
+      if (tag === 'li' && /^-?\d{1,6}$/.test(attribs.value)) props.value = Number(attribs.value);
       if (tag === 'th' || tag === 'td') {
         if (/^[1-9]\d?$/.test(attribs.colspan)) props.colSpan = Number(attribs.colspan);
         if (/^[1-9]\d?$/.test(attribs.rowspan)) props.rowSpan = Number(attribs.rowspan);
@@ -106,6 +113,9 @@ type TextProps = { text: string | null | undefined; block?: boolean };
 export const QuestionText = memo(function QuestionText({ text, block = false }: TextProps) {
   if (text == null) return null;
   const source = text.replace(/\r\n?/g, '\n')
+    // Undo one extra export escape only inside paired, doubled TeX delimiters.
+    .replace(/\\\\\([\s\S]{1,4096}?\\\\\)|\\\\\[[\s\S]{1,4096}?\\\\\]/g,
+      run => run.replaceAll('\\\\', '\\'))
     .replace(/&amp;(?=(?:#\d+|#x[\da-f]+|[a-z]+);)/gi, '&')
     .replace(/&lt;(\/?(?:strong|em|b|i|u|sub|sup|p)|br\s*\/?)&gt;/gi, '<$1>')
     // A<B>C is a comparison, even though B alone is a valid HTML tag.
@@ -118,7 +128,12 @@ export const QuestionText = memo(function QuestionText({ text, block = false }: 
   }
   const inline = (line: string) => {
     if (!/[<&\\*_~`[$\n]/.test(line)) return line;
-    const markup = markdown.renderInline(line).replaceAll('<br>\n', htmlBlocks ? '' : '<br>');
+    // In HTML a source newline is a space. Preserve authored line breaks
+    // and avoid inserting a spare text node between adjacent paragraphs.
+    const formatted = markdown.renderInline(line);
+    const markup = htmlBlocks ? formatted
+      .replace(/(<\/(?:p|div|h[1-6]|li|tr|td|th)>|<br\s*\/?>)<br>\n/gi, '$1')
+      .replaceAll('<br>\n', ' ') : formatted.replaceAll('<br>\n', '<br>');
     return renderNodes(parseDocument(markup).children, block);
   };
   if (!block || htmlBlocks) return inline(source);

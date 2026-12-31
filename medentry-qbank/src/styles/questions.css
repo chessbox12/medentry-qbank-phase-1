@@ -1494,6 +1494,12 @@
   margin: -7px 0 17px;
   padding: 3px 20px 3px 0;
 }
+/* At 1440 the 580px reference panel starts at x420. Reserve the
+   right inset around the panel itself when the full width is available. */
+@media (min-width: 600px) {
+  .practice-decision { padding-right: 20px; }
+  .practice-decision .modal-actions { padding-right: 0; }
+}
 .practice-decision .modal-actions .button {
   min-height: 0;
   height: 27px;

@@ -1000,6 +1000,15 @@ test('response, navigation and submission lifecycle stays ordered and single-fli
     await expect(title).toHaveCSS('font-family', 'Arial, Helvetica, sans-serif');
     await expect(title).toHaveCSS('font-weight', '400');
     await expect(endReview.locator('p').first()).toHaveCSS('line-height', '18px');
+    const panel = endReview.locator('.finish-attempt-modal');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(panel).toHaveCSS('background-color', 'rgb(0, 109, 170)');
+    const bounds = await panel.boundingBox();
+    expect(bounds?.x).toBe(420);
+    expect(Math.round(bounds!.y)).toBe(300);
+    expect(bounds?.width).toBe(580);
+    expect(bounds?.height).toBe(205);
+    await expect(endReview.locator('p').first()).toHaveCSS('width', '490px');
     await expect(endReview.getByRole('button', { name: 'Close dialogue' })).toBeVisible();
     await expect(endReview).toContainText('Are you sure you want to end this review?');
     await endReview.getByRole('button', { name: 'No', exact: true }).click();
