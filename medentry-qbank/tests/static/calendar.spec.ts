@@ -3,15 +3,17 @@ import { expect, test } from '@playwright/test';
 const base = '/medentry-qbank-phase-1/ucat';
 
 test('Calendar, study clock and notifications use the chosen timezone across midnight', async ({ page }) => {
-  await page.clock.install({ time: new Date('2026-12-31T12:58:00Z') });
-  await page.clock.pauseAt(new Date('2026-12-31T12:58:59Z'));
+  // Let React settle the lazy Settings route before pausing the test clock.
+  await page.clock.install({ time: new Date('2026-12-31T12:57:00Z') });
   await page.goto('/medentry-qbank-phase-1/profile/settings');
   const zone = page.getByRole('combobox', { name: 'Timezone' });
   await zone.selectOption('Australia/Melbourne');
+  await page.clock.pauseAt(new Date('2026-12-31T12:58:59Z'));
   const clock = page.getByText(/Study clock/);
   await expect(clock).toContainText('11:58');
   await page.clock.runFor(1000);
   await expect(clock).toContainText('11:59');
+  await page.clock.resume();
   await page.evaluate(() => localStorage.setItem('ucat.calendar.v1', JSON.stringify([
     { id: 'past', resource: 'trainer-arithmetic', date: '2026-12-31', time: '23:30' },
     { id: 'removed', resource: 'attempt-gone', date: '2027-01-01', time: '00:00' },
@@ -26,12 +28,14 @@ test('Calendar, study clock and notifications use the chosen timezone across mid
   await page.getByRole('button', { name: 'Notifications' }).click();
   const next = page.getByRole('link', { name: /Upcoming study session/ });
   await expect(next).toContainText('Inference Trainer');
-  await page.clock.runFor(60_000);
+  await page.clock.pauseAt(new Date('2026-12-31T12:59:59Z'));
+  await page.clock.runFor(1000);
   await expect(heading).toHaveText('January 2027');
   await expect(today).toHaveText('1');
   await expect(next).toContainText('Inference Trainer');
-  await page.clock.runFor(60_000);
+  await page.clock.fastForward(60_000);
   await expect(next).toContainText('Syllogisms Trainer');
+  await page.clock.resume();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: '00:30 Syllogisms Trainer', exact: true }).click();
   const appointment = page.getByRole('dialog', { name: 'Study session', exact: true });
