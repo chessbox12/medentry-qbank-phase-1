@@ -606,8 +606,6 @@ a.nav-static.active { color: var(--red); }
   padding-bottom: 12px;
 }
 .review-statement > div > span + span { padding-top: 12px; border-top: 1px solid #e5e7eb; }
-.review-statement > div:has(b) > span { padding-bottom: 20px; }
-.review-statement > div > span:has(b) { padding-bottom: 16px; }
 .review-statement i { justify-self: center; width: 20px; height: 20px; border: 2px solid #a0a0a0; border-radius: 50%; }
 .review-statement span.chosen i { border: 6px solid var(--red); }
 .review-statement b { grid-column: 2; justify-self: start; max-width: 100%; }

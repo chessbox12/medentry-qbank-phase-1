@@ -424,7 +424,10 @@ dialog.review-guide {
 
 /* The 24px badge starts 32px below its choice label. Keep the combined
    height at 125px when answers are visible and 85px when hidden. */
-.review-statement > div > span:has(b) {
+.review-statement > div[role="group"]:has(b) > span {
+  padding-bottom: 20px;
+}
+.review-statement > div[role="group"] > span:has(b) {
   row-gap: 8px;
   padding-bottom: 12px;
 }

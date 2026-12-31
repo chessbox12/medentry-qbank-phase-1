@@ -1394,7 +1394,31 @@ test('Exam shortcuts select, correct, flag and navigate without leaking into dia
     await page.keyboard.press('Alt+n');
     await expect(page.getByRole('heading', { name: /Review Prescore/ })).toBeVisible();
     await page.keyboard.press('Alt+p');
-    await expect(position).toHaveCount(0);
+    // Prescore keeps the elapsed timer but has no active question or counter.
+    await expect(position.getByRole('timer')).toBeVisible();
+    await expect(position.locator('.exam-position-icon')).toHaveCount(0);
+    await expect(page.locator('.exam-screen')).toHaveCount(0);
+    const grid = page.locator('.prescore-main tbody');
+    await page.keyboard.press('Alt+v');
+    await expect(grid.locator('tr')).toHaveCount(1);
+    await expect(grid.getByRole('button', { name: 'Question 5' })).toBeVisible();
+    await page.keyboard.press('Alt+i');
+    await expect(grid.locator('tr')).toHaveCount(6);
+    await page.keyboard.press('Alt+a');
+    await expect(grid.locator('tr')).toHaveCount(8);
+    const timing = page.getByRole('button', { name: 'Time by question' });
+    await timing.click();
+    await expect(timing).toHaveAttribute('aria-expanded', 'true');
+    await timing.press('Escape');
+    await expect(timing).toHaveAttribute('aria-expanded', 'false');
+    await page.keyboard.press('Alt+e');
+    const end = page.getByRole('dialog', { name: 'End Review' });
+    await expect(end).toContainText('6 incomplete questions');
+    await expect(end.getByRole('heading')).toHaveCSS('font-size', '14px');
+    await expect(end.locator('p').first()).toHaveCSS('font-size', '12px');
+    await page.keyboard.press('Alt+n');
+    await expect(end).toHaveCount(0);
+    await expect(grid.locator('tr')).toHaveCount(8);
   } finally {
     expect((await request.delete(`${root}/${id}`)).ok()).toBeTruthy();
   }
