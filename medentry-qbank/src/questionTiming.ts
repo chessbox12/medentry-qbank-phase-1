@@ -1,21 +1,32 @@
 import type { Section } from './types.js';
 
 export type Durations = Record<string, number>;
+// Store unsaved intervals only. A failed read must never turn an existing
+// visit history into an empty object on the next successful write.
 const temporary = new Map<string, Durations>();
 const storageKey = (attempt: string) => 'qbank:timing:v1:' + attempt;
-export function readDurations(attempt: string): Durations {
-  if (temporary.has(attempt)) return temporary.get(attempt)!;
+function snapshot(attempt: string) {
   const valid: Durations = Object.create(null);
+  let writable = false;
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(storageKey(attempt)) ?? '{}');
     if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+      writable = true;
       for (const [key, value] of Object.entries(stored)) {
         if (Number.isSafeInteger(value) && value >= 0) valid[key] = value;
+        else writable = false;
       }
     }
   } catch { /* A blocked store does not prevent solving the question. */ }
-  return valid;
+  for (const [key, delta] of Object.entries(temporary.get(attempt) ?? {})) {
+    const sum = (valid[key] ?? 0) + delta;
+    if (Number.isSafeInteger(sum)) valid[key] = sum;
+    else writable = false;
+  }
+  return { values: valid, writable };
 }
+
+export function readDurations(attempt: string): Durations { return snapshot(attempt).values; }
 
 export function timingIsTemporary(id: string) { return temporary.has(id); }
 
@@ -32,14 +43,19 @@ export function visitTimer(attempt: string, question: string, deadline: number |
   let credited = 0;
   return () => {
     const elapsed = Math.floor(Math.max(0, Math.min(now() - start, limit)));
-    if (elapsed <= credited) return;
-    const values = readDurations(attempt);
-    values[question] = (values[question] ?? 0) + elapsed - credited;
-    credited = elapsed;
+    if (elapsed > credited) {
+      const pending: Durations = temporary.get(attempt) ?? Object.create(null);
+      pending[question] = (pending[question] ?? 0) + (elapsed - credited);
+      temporary.set(attempt, pending);
+      credited = elapsed;
+    }
+    if (!temporary.has(attempt)) return;
+    const { values, writable } = snapshot(attempt);
+    if (!writable) return;
     try {
       localStorage.setItem(storageKey(attempt), JSON.stringify(values));
       temporary.delete(attempt);
-    } catch { temporary.set(attempt, values); }
+    } catch { /* Retain the pending intervals for a later checkpoint. */ }
   };
 }
 

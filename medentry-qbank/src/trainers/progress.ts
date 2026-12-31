@@ -1,6 +1,7 @@
 import { trainerIds, type ScoringProps, type Score, type TrainerId } from './model.js';
 import { advanceDifficulty, displayLevel, stages } from './levels.js';
 import { scoreRound } from './catalogue.js';
+import { keypadProgress, keypadSequence } from './quantitative.js';
 import { validReportId } from './verbal.js';
 
 export type Pace = 1 | 1.5 | 2;
@@ -42,6 +43,7 @@ function validRound(r: Round, id: TrainerId) {
     && validTime(r.started) && validTime(r.elapsedMs) && validTime(r.limitMs) && r.limitMs > 0
     && r.data && typeof r.data === 'object' && !Array.isArray(r.data)
     && Object.values(r.data).every(s => typeof s === 'string')
+    && (id !== 'numeric-keypad' || keypadProgress(keypadSequence(r.seed, r.level), r.data).valid)
     && validStepTimes(r)
     && ['index', 'position'].every(k => r.data[k] === undefined || /^(?:\d|10)$/.test(r.data[k]));
 }

@@ -38,6 +38,20 @@ const validScore: Score = {
 };
 
 describe('shared score integrity', () => {
+  it('rejects incomplete or invalid answer keys even if the stored score or an omission looks plausible', () => {
+    const dm = review[1];
+    const full = { ...validScore, earned: 2, correct: 2, partial: 0,
+      bySection: { VR: { earned: 1, possible: 1 }, DM: { earned: 1, possible: 1 } } };
+    const broken: ReviewQuestion = { ...dm, correct: { s1: 'Yes' } };
+    expect(hasValidScore(full, { review: [review[0], broken], responses, questionIds })).toBe(false);
+    for (const item of [broken, { ...dm, statements: [dm.statements![0], dm.statements![0]] },
+      { ...review[0], correct: 'missing' }]) {
+      for (const answer of [undefined, {}, 'A', dm.correct]) {
+        expect(responseOutcome(item, answer)).toEqual({ state: 'unavailable', earned: 0 });
+      }
+    }
+  });
+
   it('accepts a self-consistent partial score with or without a review snapshot', () => {
     expect(hasValidScore(validScore)).toBe(true);
     expect(hasValidScore(validScore, { review, responses, questionIds })).toBe(true);
@@ -115,6 +129,10 @@ describe('shared score integrity', () => {
       prompt: 'Malformed synthetic statements', statements: [{ id: 's1', text: 'One' }],
       correct: {}, explanation: 'Synthetic explanation.',
     };
-    expect(responseOutcome(malformed, { s1: 'Yes' })).toEqual({ state: 'incorrect', earned: 0 });
+    expect(responseOutcome(malformed, { s1: 'Yes' })).toEqual({ state: 'unavailable', earned: 0 });
+    expect(hasValidScore({ correct: 0, incorrect: 1, partial: 0, unanswered: 0, possible: 1,
+      earned: 0, bySection: { DM: { earned: 0, possible: 1 } } },
+      { questionIds: { VR: [], DM: [malformed.id], QR: [], SJT: [] },
+        responses: { [malformed.id]: { s1: 'Yes' } }, review: [malformed] })).toBe(false);
   });
 });

@@ -1248,6 +1248,62 @@ test('Review Escape closes the mobile filter drawer without disturbing the open 
   await expect(calculator).toBeHidden();
 });
 
+for (const [width, height] of [[1280, 720], [390, 844]]) {
+  test(`Review Back and Forward dismiss question dialogs without losing the calculator at ${width}px`, async ({ page, request }) => {
+    const id = await submittedPractice(request);
+    await page.setViewportSize({ width, height });
+    await page.goto(`/review/${id}/1`);
+    const question = page.locator('.review-questionbar strong');
+    const report = page.getByRole('button', { name: 'Report', exact: true });
+    const reportDialog = page.getByRole('dialog', { name: 'Report a question' });
+    const message = reportDialog.getByRole('textbox', { name: 'Message' });
+    const ask = page.getByRole('button', { name: 'ASK MAI', exact: true });
+    const guide = page.getByRole('dialog', { name: 'Chat with Mai' });
+    const calculator = page.getByRole('dialog', { name: 'Calculator' });
+    await page.getByRole('button', { name: 'NEXT', exact: true }).click();
+    await expect(question).toHaveText('Question 2');
+    await page.getByRole('button', { name: 'Open calculator' }).click();
+    await expect(calculator.getByRole('button', { name: 'Close calculator' })).toBeFocused();
+    await page.keyboard.press('7');
+    await report.press('Enter');
+    await message.fill('Second question only');
+    await page.keyboard.press('Alt+p');
+    await expect(page).toHaveURL(`/review/${id}/2`);
+    await page.goBack();
+    await expect(question).toHaveText('Question 1');
+    await expect(reportDialog).toHaveCount(0);
+    await expect(report).toBeFocused();
+    await expect(calculator.locator('.calculator-display')).toHaveText('7');
+    await report.press('Enter');
+    await expect(message).toHaveValue('');
+    await page.keyboard.press('Escape');
+    await expect(report).toBeFocused();
+
+    await ask.press('Enter');
+    await guide.getByRole('textbox', { name: 'Message' }).fill('First question only');
+    await page.goForward();
+    await expect(question).toHaveText('Question 2');
+    await expect(guide).toHaveCount(0);
+    await expect(reportDialog).toHaveCount(0);
+    await expect(question).toBeFocused();
+    await expect(question).toBeInViewport();
+    await page.keyboard.press('Alt+c');
+    await page.keyboard.press('+');
+    await page.keyboard.press('1');
+    await page.keyboard.press('Enter');
+    await expect(calculator.locator('.calculator-display')).toHaveText('8');
+    await page.keyboard.press('Escape');
+    await expect(calculator).toHaveCount(0);
+    await ask.press('Enter');
+    await expect(guide.getByRole('textbox', { name: 'Message' })).toHaveValue('');
+    await page.keyboard.press('Escape');
+    await expect(ask).toBeFocused();
+    await page.goBack();
+    await expect(question).toHaveText('Question 1');
+    await expect(guide).toHaveCount(0);
+  });
+}
+
 test('Review clears a desktop-only filter on mobile and handles Escape in nested controls and fallback fullscreen', async ({ page, request }) => {
   const id = await submittedPractice(request);
   await page.setViewportSize({ width: 769, height: 844 });
@@ -2683,6 +2739,56 @@ test('Completed VR Review measures passage, drag handle and prompt through the 7
       expect(pane.answer.x - pane.passage.right).toBe(18);
       expect(pane.prompt).toMatchObject({ x: pane.answer.x + 16, y: pane.group.y + 24, width: pane.answer.width - 44 });
     }
+  }
+});
+
+test('Narrow Review choices keep their text, poll and Ask Mai action separate at the divider limit', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  await page.goto(`/review/${id}/2`);
+  const divider = page.getByRole('separator', { name: 'Resize review columns' });
+  const pane = page.locator('.review-answer');
+  const rows = pane.locator('.review-option');
+  const ask = pane.getByRole('button', { name: 'ASK MAI' });
+  for (const width of [769, 900]) {
+    await page.setViewportSize({ width, height: 900 });
+    await divider.press('End');
+    await expect(divider).toHaveAttribute('aria-valuenow', '68');
+    await expect(rows.first()).toBeVisible();
+    for (const hidden of [false, true]) {
+      if (hidden) await page.getByRole('button', { name: 'Hide Answers' }).click();
+      await expect(pane.locator('.review-poll-unavailable')).toHaveCount(hidden ? 0 : await rows.count());
+      await expect(ask).toHaveCount(hidden ? 0 : 1);
+      const sizes = await rows.evaluateAll(options => options.map(row => {
+        const box = row.getBoundingClientRect();
+        const copy = row.querySelector('.review-option-copy')!.getBoundingClientRect();
+        const poll = row.querySelector('.review-poll-unavailable')?.getBoundingClientRect();
+        return {
+          width: copy.width, gap: box.right - copy.right,
+          stacked: !poll || (poll.top >= copy.bottom && poll.right <= box.right + 0.5),
+        };
+      }));
+      for (const size of sizes) {
+        expect(size.width).toBeGreaterThan(100);
+        expect(Math.abs(size.gap)).toBeLessThan(1);
+        expect(size.stacked).toBe(true);
+      }
+      expect(await pane.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      if (hidden) {
+        await page.getByRole('button', { name: 'Show Answers' }).click();
+      } else {
+        const prompt = (await pane.locator('.mai-card strong').boundingBox())!;
+        const action = (await ask.boundingBox())!;
+        expect(prompt.width).toBeGreaterThan(100);
+        expect(action.y).toBeGreaterThanOrEqual(prompt.y + prompt.height);
+        await ask.click();
+        await expect(page.getByRole('dialog', { name: 'Chat with Mai' })).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(ask).toBeFocused();
+      }
+    }
+    await divider.press('Home');
+    await expect(divider).toHaveAttribute('aria-valuenow', '32');
+    await expectCorrectBadgePlacement(page);
   }
 });
 

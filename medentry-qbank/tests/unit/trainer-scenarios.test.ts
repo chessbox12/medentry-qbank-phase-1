@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement, type ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { scoreRound, startRound } from '../../src/trainers/catalogue.js';
+import { clockStopped, scoreRound, startRound } from '../../src/trainers/catalogue.js';
 import { syllogism, venn } from '../../src/trainers/decision.js';
 import { stages } from '../../src/trainers/levels.js';
 import { trainerIds, type Answers, type ExerciseProps, type TrainerId } from '../../src/trainers/model.js';
@@ -83,6 +83,59 @@ describe('Trainer session scenarios', () => {
     expect(reloaded.history).toHaveLength(2);
     // A damaged duplicate must never suppress the valid copy.
     expect(parseStore(JSON.stringify({ history: [damaged, perfect] }), id).history).toEqual([perfect]);
+  });
+
+  it('quarantines malformed keypad drafts and results even when the remaining keys would earn full marks', () => {
+    const id = 'numeric-keypad';
+    const state = emptyStore();
+    const round = startRound(id, state, 137, 1000);
+    const keys = [...keypadSequence(round.seed, round.level)].join(',');
+    round.data.keys = keys;
+    const perfect = finishRound(state, round, scoreRound(round), 1100).history[0];
+    expect(perfect.points).toBe(250);
+    for (const invalid of ['BROKEN,' + keys, ',' + keys, keys.replace(',', ',,'), keys + ',', keys + ',CLEAR', keys + ',=']) {
+      const data = { keys: invalid };
+      const draft = { ...round, started: 2000, data };
+      const damaged = { ...perfect, data };
+      const recovered = parseStore(JSON.stringify({ ...state, draft, history: [damaged] }), id);
+      expect(recovered.draft).toBeUndefined();
+      expect(recovered.history).toEqual([]);
+      expect(practiceRank(recovered.history)).toBe('Beginner');
+      expect(clockStopped(draft)).toBe(false);
+      expect(scoreRound(draft).correct).toBe(0);
+      const saved = finishRound(recovered, round, scoreRound(round), 1100);
+      const reloaded = parseStore(JSON.stringify(saved), id);
+      expect(reloaded.unverifiedDrafts).toEqual([draft]);
+      expect(reloaded.unverifiedHistory).toEqual([damaged]);
+      expect(reloaded.history).toEqual([perfect]);
+    }
+  });
+
+  it('restores untouched, interrupted and complete keypad streams with real mistakes counted exactly once', () => {
+    const id = 'numeric-keypad';
+    const state = { ...emptyStore(), level: 10 };
+    const round = startRound(id, state, 137, 1000);
+    const target = keypadSequence(round.seed, round.level);
+    const mistakes = ['=', 'CLEAR_ENTRY', 'CLEAR', 'M —', '+'];
+    const noMatches: Answers[] = [{}, { keys: '' }, { keys: mistakes.join(',') }];
+    for (const data of noMatches) {
+      const draft = { ...round, data };
+      expect(parseStore(JSON.stringify({ ...state, draft }), id).draft).toEqual(draft);
+      expect(clockStopped(draft)).toBe(false);
+    }
+    for (let position = 1; position <= target.length; position++) {
+      const keys = [...mistakes, ...target.slice(0, position)].join(',');
+      const draft = { ...round, data: { keys } };
+      const restored = parseStore(JSON.stringify({ ...state, draft }), id);
+      expect(restored.draft).toEqual(draft);
+      expect(clockStopped(restored.draft!)).toBe(position === target.length);
+      const score = scoreRound(restored.draft!);
+      expect(score).toMatchObject({ correct: position, total: target.length + mistakes.length });
+      if (position === target.length) {
+        const saved = finishRound(restored, restored.draft!, score, 1100);
+        expect(parseStore(JSON.stringify(saved), id).history).toEqual(saved.history);
+      }
+    }
   });
 
   it('keeps unversioned Inference drafts and results tied to their original evidence', () => {

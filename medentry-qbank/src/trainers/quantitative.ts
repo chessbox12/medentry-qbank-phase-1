@@ -57,11 +57,14 @@ export function keypadProgress(target: string, data: Answers) {
   let errors = 0;
   let calculator = initial;
   const misses = new Set<number>();
-  const presses = data.keys?.split(',') ?? [];
+  const presses = data.keys ? data.keys.split(',') : [];
   for (const code of presses) {
-    if (position === target.length) break;
     const key = code as Key;
-    if (key !== 'CLEAR_ENTRY' && !keys.some(k => k === key)) continue;
+    // The keypad stops accepting input at completion. Dropping extra or
+    // unknown tokens could turn a damaged save into a perfect attempt.
+    if (position === target.length || (key !== 'CLEAR_ENTRY' && !keys.some(k => k === key))) {
+      return { valid: false, position: 0, errors: 0, calculator: initial, misses: new Set<number>(), accuracy: 0 };
+    }
     if (key === target[position]) {
       calculator = press(calculator, key);
       position++;
@@ -71,7 +74,7 @@ export function keypadProgress(target: string, data: Answers) {
     }
   }
   const accuracy = position ? Math.round(100 * position / (position + errors)) : 0;
-  return { position, errors, calculator, misses, accuracy };
+  return { valid: true, position, errors, calculator, misses, accuracy };
 }
 
 const contexts = [

@@ -566,6 +566,39 @@ describe('static demo attempt integrity', () => {
     expect(localStorage.getItem(storageKey)).toBe(raw);
   });
 
+  it('preserves a practice record with unaddressable answers without assigning a score', async () => {
+    const a = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' });
+    const raw = JSON.stringify([{ ...a, responses: { unknown: 'A' } }]);
+    localStorage.setItem(storageKey, raw);
+    await expect(demoApi.bootstrap()).resolves.toMatchObject({ unreadableAttempts: 1, attempts: [] });
+    await expect(demoApi.submit(a.id)).rejects.toThrow('Attempt not found');
+    expect(localStorage.getItem(storageKey)).toBe(raw);
+  });
+
+  it.each(['VR', 'DM', 'QR', 'SJT'] as const)('accepts explicit legacy omissions in %s practice without requiring a guess', async section => {
+    const a = await demoApi.start({ activityType: 'practice', section, questionCount: section === 'SJT' ? 5 : 4, mode: 'untimed' });
+    const [first, second] = a.questionIds[section];
+    const responses = { [first]: '', [second]: {} };
+    localStorage.setItem(storageKey, JSON.stringify([{ ...a, responses }]));
+    const graded = await demoApi.submit(a.id);
+    expect(graded.score).toMatchObject({ unanswered: a.questions.length, incorrect: 0, earned: 0 });
+    expect((await demoApi.attempt(a.id)).responses).toEqual(responses);
+  });
+
+  it('identifies a damaged practice response and keeps the original until the learner corrects it', async () => {
+    const a = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' });
+    const question = a.questions[2];
+    for (const invalid of [null, false, [], ['A'], 'retired', { unknown: 'No' }]) {
+      const raw = JSON.stringify([{ ...a, responses: { [question.id]: invalid } }]);
+      localStorage.setItem(storageKey, raw);
+      await expect(demoApi.submit(a.id)).rejects.toThrow('Check the saved answer for question 3');
+      expect(localStorage.getItem(storageKey)).toBe(raw);
+      await expect(demoApi.attempt(a.id)).resolves.toMatchObject({ status: 'active' });
+      await demoApi.save(a.id, { response: { questionId: question.id, value: question.options![0].id } });
+      await expect(demoApi.submit(a.id)).resolves.toMatchObject({ status: 'submitted', score: { unanswered: 3 } });
+    }
+  });
+
   it('isolates damaged mock answers at expiry without dropping healthy scores or the original data', async () => {
     const practice = await demoApi.start({ activityType: 'practice', section: 'VR', mode: 'untimed', questionCount: 4 });
     const vr = await demoApi.start({ activityType: 'subtest', definitionId: 'phase1-vr-mock' });

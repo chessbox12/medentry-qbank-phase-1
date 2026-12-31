@@ -1,5 +1,13 @@
 import type { PublicQuestion, ResponseValue } from '../src/types.js';
 
+export class SavedAnswerError extends Error {
+  readonly questionId: string;
+  constructor(questionId: string, number: number) {
+    super(`Check the saved answer for question ${number} before submitting. Your attempt has been kept.`);
+    this.questionId = questionId;
+  }
+}
+
 // Only include the saved position and accepted navigation targets. A jump
 // from the first to the last question says nothing about the ones in between.
 export function practiceVisits(stored: unknown, count: number, ...positions: number[]): number[] {

@@ -15,7 +15,14 @@
 .analytics-page .analytics-section h2 { font-size: 16px; line-height: 24px; }
 .analytics-page .analytics-tabs { gap: 16px; }
 .analytics-page .analytics-tabs button { min-height: 37px; }
-.analytics-page .analytics-range button { min-width: 72px; }
+.analytics-page .analytics-range button { min-width: 0; }
+@media (min-width: 769px) {
+  .analytics-page .analytics-mai-boundary { min-height: 78px; padding-block: 11px; }
+  .analytics-page .analytics-summary-grid { padding-block: 33px 4px; }
+  .analytics-page .analytics-range button { width: 80px; }
+  .analytics-page .analytics-range button:first-child { width: 72px; }
+  .analytics-page .analytics-range button:last-child { width: 68px; }
+}
 .analytics-section-heading select {
   border: 1px solid #ccc; background: #fff; color: inherit; border-radius: 4px;
   width: 288px; max-width: 100%; min-height: 46px; padding: 0 12px;
@@ -56,7 +63,6 @@
   .performance-export .analytics-export, .analytics-section-heading select, .analytics-section-heading select[aria-label="Mock score"] { width: 100%; }
   .analytics-summary-grid { gap: 16px; }
   .analytics-summary-grid > div:not(.analytics-range) { min-width: 0; }
-  .analytics-page .analytics-range button { min-width: 0; }
   .performance-plot { height: 275px; }
 }
 @media print {

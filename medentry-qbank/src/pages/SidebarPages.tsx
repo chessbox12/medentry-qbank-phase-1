@@ -309,6 +309,8 @@ const homeActivities = [
 type HomeFilter = (typeof analyticsSections)[number];
 
 function moveHomeFocus(event: ReactKeyboardEvent<HTMLButtonElement>, current: HomeFilter) {
+  if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
+    || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   const index = analyticsSections.indexOf(current);
   const count = analyticsSections.length;
   const target = event.key === 'Home' ? 0 : event.key === 'End' ? count - 1
@@ -377,7 +379,17 @@ function HomeWork({ attempts, pending }: { attempts: HistoryItem[] | null; pendi
 
 function HomePage() {
   const { data, error, loading, refresh } = useAppState();
-  const [filter, setFilter] = useState<HomeFilter>('Overall');
+  // Keep the active Progress tab on this history entry when returning
+  // from Performance or QBank. Arrow keys only move focus.
+  const [params, setParams] = useSearchParams();
+  const filter = analyticsSections.find(section => section === params.get('section')) ?? 'Overall';
+  const performancePath = '/ucat/analytics/performance' + (filter === 'Overall' ? '' : '?section=' + filter);
+  const setFilter = (section: HomeFilter) => {
+    const next = new URLSearchParams(params);
+    if (section === 'Overall') next.delete('section');
+    else next.set('section', section);
+    setParams(next, { replace: true });
+  };
   // The provider owns the first request. Re-entering Home from another page
   // must refresh the history snapshot before displaying counts.
   const [revisit] = useState(() => Boolean(data || error));
@@ -400,13 +412,16 @@ function HomePage() {
       <div className="home-columns">
         <div className="home-column">
           <section className="home-progress" aria-labelledby="home-progress-title">
-            <h2 id="home-progress-title" aria-label="Progress">Progress<Link aria-label="Open performance analytics" to="/ucat/analytics/performance"><BarChart3 size={20} /></Link></h2>
+            <h2 id="home-progress-title" aria-label="Progress">Progress<Link aria-label="Open performance analytics" to={performancePath}><BarChart3 size={20} /></Link></h2>
             <div role="tablist" aria-label="Progress by subtest">
               {analyticsSections.map(name => <button key={name} role="tab" type="button" id={'home-filter-' + name}
                 aria-selected={filter === name} tabIndex={filter === name ? 0 : -1} aria-controls="home-progress-panel"
                 onClick={() => setFilter(name)} onKeyDown={event => moveHomeFocus(event, name)}>{name}</button>)}
             </div>
             <div role="tabpanel" id="home-progress-panel" aria-labelledby={'home-filter-' + filter} aria-busy={pending}>
+              {attempts && !!data?.unreadableAttempts && <p role="status" className="error-text">
+                Some saved attempts could not be read. Progress and Work exclude those entries.
+              </p>}
               {attempts ? <HomeAttempts filter={filter} attempts={attempts} />
                 : pending ? <p role="status">Loading local activity…</p>
                   : <div role="alert">Local activity could not be loaded.

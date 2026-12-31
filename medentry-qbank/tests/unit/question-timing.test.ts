@@ -50,6 +50,39 @@ it('keeps a failed checkpoint in memory until the next successful save', () => {
   write.mockRestore();
 });
 
+it('merges only unsaved visits after a temporary read failure, even at a stopped clock', () => {
+  const key = 'qbank:timing:v1:read';
+  localStorage.setItem(key, '{"a":900}');
+  let clock = 0;
+  const visit = visitTimer('read', 'b', null, () => clock);
+  const read = vi.spyOn(localStorage, 'getItem').mockImplementationOnce(() => { throw Error(); });
+  clock = 450;
+  visit();
+  read.mockRestore();
+  expect(localStorage.getItem(key)).toBe('{"a":900}');
+  expect(timingIsTemporary('read')).toBe(true);
+  expect(readDurations('read')).toEqual({ a: 900, b: 450 });
+  localStorage.setItem(key, '{"a":950,"b":100}');
+  visit(); visit();
+  expect(timingIsTemporary('read')).toBe(false);
+  expect(readDurations('read')).toEqual({ a: 950, b: 550 });
+});
+
+it.each(['{', 'null', '[]', '{"a":-1,"b":230}'])('leaves an unreadable timing record intact (%s)', raw => {
+  const key = 'qbank:timing:v1:invalid';
+  localStorage.setItem(key, raw);
+  let clock = 0;
+  const visit = visitTimer('invalid', 'c', null, () => clock);
+  clock = 120;
+  visit();
+  clock = 220;
+  visit();
+  expect(localStorage.getItem(key)).toBe(raw);
+  expect(readDurations('invalid').c).toBe(220);
+  expect(timingIsTemporary('invalid')).toBe(true);
+  clearDurations('invalid');
+});
+
 it('preserves unknown values and rounds correctly on a minute boundary', () => {
   expect(displayDuration()).toBe('—');
   expect(displayDuration(59990)).toBe('1:00.0');

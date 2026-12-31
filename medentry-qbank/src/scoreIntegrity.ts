@@ -25,13 +25,22 @@ export function validResponses(value: unknown): value is Record<string, Response
 }
 
 export function responseOutcome(question: ReviewQuestion, response: unknown): Outcome {
+  // Partial student responses are valid. A partial answer key cannot
+  // establish a denominator, even when the question was skipped.
+  const correct = question.correct;
+  const choices = question.renderer === 'yesno' ? question.statements : question.options;
+  if (!Array.isArray(choices) || !choices.length ||
+      choices.some(item => !item || typeof item.id !== 'string' || !item.id.trim()) ||
+      new Set(choices.map(item => item.id)).size !== choices.length ||
+      !isValidQuestionResponse(question, correct) ||
+      (question.renderer === 'yesno' && Object.keys(correct).length !== choices.length)) {
+    return { state: 'unavailable', earned: 0 };
+  }
   // A damaged answer is neither an omitted answer nor a known wrong one.
   if (response === undefined) return { state: 'unanswered', earned: 0 };
   if (!validResponse(response)) return { state: 'unavailable', earned: 0 };
   if (isUnanswered(response)) return { state: 'unanswered', earned: 0 };
   if (!isValidQuestionResponse(question, response)) return { state: 'unavailable', earned: 0 };
-  const correct = question.correct;
-  if (!validResponse(correct)) return { state: 'unavailable', earned: 0 };
   if (typeof correct === 'string') {
     return response === correct ? { state: 'correct', earned: 1 } : { state: 'incorrect', earned: 0 };
   }
@@ -136,6 +145,8 @@ export function hasValidScore(
   });
 }
 
-function isUnanswered(response: ResponseValue | undefined) {
-  return response === undefined || response === '' || (typeof response === 'object' && Object.keys(response).length === 0);
+// Earlier saves can explicitly record an omitted answer. A corrupt null
+// or array must not be scored as an intentional omission.
+export function isUnanswered(response: unknown) {
+  return response === undefined || response === '' || (validResponseMap(response) && Object.keys(response).length === 0);
 }

@@ -3,7 +3,8 @@ import { BANK_VERSION, definitions, publicQuestion, questionIds as rehearsalIds,
 import { activePracticeQuestion, practiceIds as questionIds, practiceQuestion as questionById, retryableIds } from './practiceBank.js';
 import type { Attempt, Bootstrap, ResponseValue, Section } from './types.js';
 import { assertMockSection } from '../server/mock-section.js';
-import { assertValidQuestionResponse, isValidQuestionResponse, practiceVisits, updatedFlags } from '../server/response-validation.js';
+import { isUnanswered } from './scoreIntegrity.js';
+import { assertValidQuestionResponse, isValidQuestionResponse, practiceVisits, SavedAnswerError, updatedFlags } from '../server/response-validation.js';
 import { AttemptCompleted, historySummary, practiceCoverage } from '../server/history.js';
 import { practiceClocks } from '../server/practice-clock.js';
 import { practiceFilter } from '../server/practice-selection.js';
@@ -163,6 +164,7 @@ function readableAttempt(row: unknown): row is Attempt {
     && Array.isArray(a.questions) && a.questions.length === ids.length && new Set(ids).size === ids.length
     && a.questions.every((q, i) => readableQuestion(q) && q.id === ids[i] && a.questionIds[q.section]?.includes(q.id))
     && !!a.responses && typeof a.responses === 'object' && !Array.isArray(a.responses)
+    && Object.keys(a.responses).every(id => ids.includes(id))
     && (a.activityType === 'practice' || a.bankVersion !== BANK_VERSION
       || Object.entries(a.responses).every(([id, value]) => {
         const question = a.questions.find(q => q.id === id);
@@ -279,7 +281,10 @@ function scoreAttempt(attempt: Attempt) {
     let sectionEarned = 0;
     for (const id of ids) {
       const question = questionById(id);
-      if (!question) continue;
+      if (!question) throw new Error('A saved question is unavailable. Your attempt has been kept.');
+      if (!isUnanswered(attempt.responses[id]) && !isValidQuestionResponse(question, attempt.responses[id])) {
+        throw new SavedAnswerError(id, score.possible + 1);
+      }
       const result = responseScore(question.correct, attempt.responses[id]);
       score.earned += result.earned;
       score.possible += result.possible;

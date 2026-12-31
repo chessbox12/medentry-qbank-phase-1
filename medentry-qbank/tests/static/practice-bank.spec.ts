@@ -1,6 +1,51 @@
 import { expect, test } from '@playwright/test';
 import { activePracticeQuestion } from '../../src/practiceBank.js';
 
+test('a damaged practice answer blocks grading until that question is repaired', async ({ page }) => {
+  const key = 'medentry-qbank-phase1-attempts';
+  await page.goto('/medentry-qbank-phase-1/ucat/qbank/practice/subtest');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.getByRole('button', { name: /^Verbal Reasoning/ }).click();
+  await button('All Verbal Reasoning Question Types').click();
+  await page.getByRole('tab', { name: 'UNTIMED', exact: true }).click();
+  await page.getByRole('spinbutton').fill('1');
+  await button('START PRACTICE').click();
+  await expect(page.locator('.exam-status')).toContainText('1 of 4');
+  await page.evaluate(storage => {
+    const attempts = JSON.parse(localStorage.getItem(storage)!);
+    const active = attempts[0];
+    active.responses[active.questionIds.VR[1]] = 'missing-option';
+    localStorage.setItem(storage, JSON.stringify(attempts));
+  }, key);
+  await page.reload();
+  const finish = async () => {
+    await page.getByRole('button', { name: /Navigator/i }).click();
+    await page.getByRole('dialog', { name: 'Navigator' }).getByRole('button', { name: 'Question 4', exact: true }).click();
+    await page.getByRole('button', { name: /Next/i }).click();
+    await button('End Review').click();
+    await page.getByRole('dialog', { name: 'End Review' }).getByRole('button', { name: 'Yes', exact: true }).click();
+  };
+  await finish();
+  const warning = page.getByText(/Check the saved answer for question 2 before submitting/);
+  await expect(warning).toBeVisible();
+  await button('No').click();
+  await button('Question 1').click();
+  await page.locator('.option-row').first().click();
+  await expect(warning).toBeVisible();
+  await page.getByRole('button', { name: /Next/i }).click();
+  await expect(page.locator('.answer-pane [role="alert"]')).toContainText('saved answer is invalid');
+  await page.locator('.option-row').last().click();
+  await expect(warning).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('.option-row').last().getByRole('radio')).toBeChecked();
+  await finish();
+  await expect(page.locator('.timing-chart a')).toHaveCount(4);
+  expect(await page.evaluate(storage => {
+    const [attempt] = JSON.parse(localStorage.getItem(storage)!);
+    return [attempt.status, attempt.score.unanswered, Object.keys(attempt.responses).length];
+  }, key)).toEqual(['submitted', 2, 2]);
+});
+
 for (const [name, count] of [['Verbal Reasoning', 44], ['Decision Making', 35], ['Quantitative Reasoning', 36], ['Situational Judgement', 35]] as const) {
   test(name + ' limits untimed selection to one subtest even when the pool is larger', async ({ page }) => {
     await page.goto('/medentry-qbank-phase-1/ucat/qbank/practice/subtest');

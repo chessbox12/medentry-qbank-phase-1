@@ -128,8 +128,7 @@ export function Review() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [filter, setFilter] = useState<ReviewFilter | null>(null);
   const [notReviewedSnapshot, setNotReviewedSnapshot] = useState<number[] | null>(null);
-  const [reportOpen, setReportOpen] = useState(false);
-  const [maiOpen, setMaiOpen] = useState(false);
+  const [questionDialog, setQuestionDialog] = useState<{ kind: 'report' | 'mai'; questionId: string } | null>(null);
   const [manualWidth, setManualWidth] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [loadRevision, setLoadRevision] = useState(0);
@@ -146,6 +145,7 @@ export function Review() {
   const drawerTriggerRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLDialogElement>(null);
   const previousQuestionId = useRef<string | undefined>(undefined);
+  const questionLabel = useRef<HTMLElement>(null);
   const screenRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [fullscreenBusy, setFullscreenBusy] = useState(false);
@@ -171,8 +171,7 @@ export function Review() {
     setNotesOpen(false);
     setNoteDrafts(new Map());
     setCalculatorOpen(false);
-    setReportOpen(false);
-    setMaiOpen(false);
+    setQuestionDialog(null);
     setExpanded(false);
     setFullscreenBusy(false);
     previousQuestionId.current = undefined;
@@ -246,6 +245,7 @@ export function Review() {
   const flagged = submittedFlags(attempt?.flags);
   const index = review.length ? Math.min(review.length - 1, requestedIndex) : 0;
   const question = review[index];
+  const openDialog = questionDialog && questionDialog.questionId === question?.id ? questionDialog.kind : null;
   const statementReview = attempt?.activityType === 'practice' && question?.section === 'DM'
     && question.renderer === 'yesno' && question.statements?.length === 5;
   // Apply question-specific defaults only until the learner adjusts the divider.
@@ -310,26 +310,36 @@ export function Review() {
     // filter after an actual route change to a question outside its snapshot.
     if (previousQuestionId.current !== question.id) {
       previousQuestionId.current = question.id;
+      // Back/Forward can change the question underneath a native dialog.
+      // Never carry a report draft or reopen a guide against another question.
+      if (questionDialog && questionDialog.questionId !== question.id) {
+        setQuestionDialog(null);
+        // Report has a persistent toolbar trigger. The guide's original
+        // trigger disappeared with the old answer, so announce the new item.
+        if (questionDialog.kind === 'mai') {
+          questionLabel.current?.focus({ preventScroll: true });
+        }
+      }
       if (filter && filteredPosition === -1) {
         setFilter(null);
         setNotReviewedSnapshot(null);
       }
       if (!drawerOpen) setFilterOpen(false);
     }
-  }, [attempt?.id, drawerOpen, filter, filteredPosition, id, question]);
+  }, [attempt?.id, drawerOpen, filter, filteredPosition, id, question, questionDialog]);
   useEffect(() => {
     const sync = () => setExpanded(Boolean(screenRef.current && document.fullscreenElement === screenRef.current));
     document.addEventListener('fullscreenchange', sync);
     return () => document.removeEventListener('fullscreenchange', sync);
   }, []);
   useEffect(() => {
-    if (!expanded || notesOpen || calculatorOpen || filterOpen || drawerOpen || reportOpen || maiOpen) return;
+    if (!expanded || notesOpen || calculatorOpen || filterOpen || drawerOpen || openDialog) return;
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !document.fullscreenElement) setExpanded(false);
     };
     document.addEventListener('keydown', escape);
     return () => document.removeEventListener('keydown', escape);
-  }, [expanded, notesOpen, calculatorOpen, filterOpen, drawerOpen, reportOpen, maiOpen]);
+  }, [expanded, notesOpen, calculatorOpen, filterOpen, drawerOpen, openDialog]);
   const toggleFullscreen = async () => {
     const screen = screenRef.current;
     if (!screen || fullscreenBusy) return;
@@ -364,7 +374,7 @@ export function Review() {
   };
   const shortcut = useEffectEvent((event: KeyboardEvent) => {
     if (!question || attempt?.id !== id || filteredPosition < 0 || filterOpen || drawerOpen
-      || notesOpen || reportOpen || maiOpen) return;
+      || notesOpen || openDialog) return;
     if (!event.defaultPrevented && !event.isComposing && !calculatorOpen
       && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
       && ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(event.key)) {
@@ -630,7 +640,7 @@ export function Review() {
       </div>
       <div className={ucat ? 'review-questionbar review-ucat' : 'review-questionbar'}>
         <div>
-          <strong>Question {index + 1}</strong>
+          <strong ref={questionLabel} tabIndex={-1}>Question {index + 1}</strong>
           <button aria-label="Bookmark question" aria-pressed={Boolean(meta?.bookmarked)} className={meta?.bookmarked ? 'active' : ''} onClick={() => { void toggleBookmark(); }}><Bookmark size={17} /></button>
           <button onClick={openCalculator} aria-label="Open calculator" aria-keyshortcuts="Alt+C"><Calculator size={17} /></button>
         </div>
@@ -640,7 +650,7 @@ export function Review() {
             else screenRef.current?.querySelector<HTMLTextAreaElement>('#review-notes-panel textarea')?.focus();
           }}>My Notes</button>
           <span aria-hidden="true" />
-          <button className="report-button" onClick={() => setReportOpen(true)}>Report</button>
+          <button className="report-button" aria-haspopup="dialog" onClick={() => setQuestionDialog({ kind: 'report', questionId: question.id })}>Report</button>
           <button aria-label={expanded ? 'Exit fullscreen' : 'Enter fullscreen'} aria-pressed={expanded} aria-busy={fullscreenBusy} onClick={() => { void toggleFullscreen(); }}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
         </div>
       </div>
@@ -660,7 +670,8 @@ export function Review() {
         <section className="review-answer" tabIndex={-1}>
           {!statementReview && <h2><QuestionText text={question.prompt} /></h2>}
           <AnswerReview question={question} response={response} outcome={outcome} hideAnswers={hideAnswers} />
-          {!hideAnswers && <ReviewExplanation attemptId={attempt.id} question={question} outcome={outcome} onAskMai={() => setMaiOpen(true)} />}
+          {!hideAnswers && <ReviewExplanation attemptId={attempt.id} question={question} outcome={outcome}
+            onAskMai={() => setQuestionDialog({ kind: 'mai', questionId: question.id })} />}
           <div className="review-metadata">
             <h3>Timing</h3>
             <div><span>My Timing<strong>{times[question.id] === undefined ? 'Unavailable' : displayDuration(times[question.id])}</strong></span><span>Average Time<strong>Unavailable</strong></span></div>
@@ -711,9 +722,9 @@ export function Review() {
       </>}
     </dialog>
     {calculatorOpen && <CalculatorPanel ref={calculatorRef} onClose={() => setCalculatorOpen(false)} />}
-    {reportOpen && <ReviewReport onClose={() => setReportOpen(false)} />}
-    {maiOpen && !hideAnswers && <ReviewGuide key={question.id} question={question} response={response}
-      unavailable={outcome === 'unavailable'} onClose={() => setMaiOpen(false)} />}
+    {openDialog === 'report' && <ReviewReport onClose={() => setQuestionDialog(null)} />}
+    {openDialog === 'mai' && !hideAnswers && <ReviewGuide question={question} response={response}
+      unavailable={outcome === 'unavailable'} onClose={() => setQuestionDialog(null)} />}
   </div>;
 }
 
@@ -853,7 +864,7 @@ function ReviewExplanation({ attemptId, question, outcome, onAskMai }: {
     <p className={feedbackClass}>{state}</p>
     <div className="mai-card">
       <div><span className="mai-avatar" data-mai-avatar="assistant" aria-hidden="true"><Sparkles /></span><strong>Need help with this question or solution?</strong></div>
-      <button onClick={onAskMai}>ASK MAI</button>
+      <button aria-haspopup="dialog" onClick={onAskMai}>ASK MAI</button>
     </div>
     <h3>Explain Answer</h3>
     <QuestionText block text={question.explanation} />

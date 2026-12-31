@@ -199,6 +199,66 @@ test('Home Progress keeps manual keyboard activation and maps SJ to the correct 
   await expect(panel.getByRole('link').first()).toHaveAttribute('href', '/ucat/qbank/history?subtest=3&attemptState=complete');
 });
 
+test('Home Progress carries the selected subtest through Performance and Mai and restores it on Back', async ({ page }) => {
+  await emptyAnalytics(page);
+  await page.goto('/?section=unknown');
+  const chart = page.getByRole('link', { name: 'Open performance analytics' });
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+  await expect(tab('Overall')).toHaveAttribute('aria-selected', 'true');
+  await expect(chart).toHaveAttribute('href', '/ucat/analytics/performance');
+  await tab('Overall').focus();
+  for (const modifier of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey', 'isComposing', 'keyCode']) {
+    const handled = await tab('Overall').evaluate((element, flag) => {
+      const key = new KeyboardEvent('keydown', {
+        bubbles: true, cancelable: true, key: 'ArrowLeft', [flag]: flag === 'keyCode' ? 229 : true,
+      });
+      return !element.dispatchEvent(key);
+    }, modifier);
+    expect(handled).toBe(false);
+    await expect(tab('Overall')).toBeFocused();
+  }
+  await tab('Overall').press('End');
+  await expect(tab('SJ')).toBeFocused();
+  await expect(chart).toHaveAttribute('href', '/ucat/analytics/performance');
+  await page.keyboard.press('Enter');
+  await expect(chart).toHaveAttribute('href', '/ucat/analytics/performance?section=SJ');
+  await chart.press('Enter');
+  await expect(tab('SJ')).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: '30 D', exact: true }).click();
+  await page.getByRole('link', { name: 'ASK MAI', exact: true }).click();
+  await expect(page.getByRole('log')).toContainText('SJ · Last 30 days');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goBack();
+  await expect(tab('SJ')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('button', { name: '30 D', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.goBack();
+  await expect(page.getByRole('tabpanel', { name: 'SJ' })).toContainText('Situational Judgement');
+  await page.reload();
+  await expect(chart).toHaveAttribute('href', '/ucat/analytics/performance?section=SJ');
+  await expect(page.getByRole('tabpanel').getByRole('link').first()).toHaveAttribute('href', '/ucat/qbank/history?subtest=5&attemptState=complete');
+  await tab('Overall').click();
+  await expect(page).toHaveURL('/');
+  await expect(chart).toHaveAttribute('href', '/ucat/analytics/performance');
+});
+
+test('Home flags incomplete totals without dropping readable saved attempts', async ({ page }) => {
+  let unreadableAttempts = 1;
+  await page.route('**/api/bootstrap', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), unreadableAttempts, attempts: [
+      { activityType: 'practice', section: 'VR', status: 'submitted' },
+    ] } });
+  });
+  await page.goto('/');
+  const panel = page.getByRole('tabpanel');
+  await expect(panel).toContainText('1 attempt completed');
+  await expect(panel.getByRole('status')).toContainText('Progress and Work exclude those entries');
+  unreadableAttempts = 0;
+  await page.reload();
+  await expect(panel).toContainText('1 attempt completed');
+  await expect(panel.getByRole('status')).toHaveCount(0);
+});
+
 test('Home distinguishes a failed revisit from an empty history and retries the current snapshot', async ({ page }) => {
   let unavailable = false;
   await page.route('**/api/bootstrap', async route => {

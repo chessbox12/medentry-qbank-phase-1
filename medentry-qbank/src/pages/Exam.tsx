@@ -3,7 +3,7 @@ import { Clock3, FilePenLine, Flag, ListChecks, SquareMinus, SquarePlus, X } fro
 import { useNavigate, useParams } from 'react-router-dom';
 import { newPracticeClock } from '../../server/practice-clock';
 import { QuestionTiming, useQuestionTiming, VisitTimes } from '../components/QuestionTiming';
-import { isValidQuestionResponse } from '../../server/response-validation';
+import { isValidQuestionResponse, SavedAnswerError } from '../../server/response-validation';
 import { api } from '../api';
 import { MockSectionConflict } from '../../server/mock-section';
 import { Brand } from '../components/Brand';
@@ -14,7 +14,7 @@ import { QuestionText } from '../components/QuestionText';
 import { ExamArrowLeftIcon, ExamArrowRightIcon, ExamCalculatorIcon, ExamFlagIcon, ExamNavigatorIcon, ExamPositionIcon, ExamQuitIcon } from '../components/ExamIcons';
 import { sectionNames } from '../components/Shell';
 import { useAppState } from '../context';
-import { validResponseMap } from '../scoreIntegrity';
+import { isUnanswered, validResponseMap } from '../scoreIntegrity';
 import type { Attempt, PublicQuestion, ResponseValue, Section } from '../types';
 
 const sectionOrder: Section[] = ['VR', 'DM', 'QR', 'SJT'];
@@ -151,11 +151,11 @@ export function Exam() {
   const navigate = useNavigate();
   const { data, error: availabilityError, refresh } = useAppState();
   const [attempt, setAttempt] = useState<Attempt | null>(null);
-  const [actionError, setError] = useState('');
+  const [actionError, setError] = useState<string | SavedAnswerError>('');
   const [saveError, setSaveError] = useState('');
   const [retryingSave, setRetryingSave] = useState(false);
   const [loadVersion, setLoadVersion] = useState(0);
-  const error = saveError || actionError;
+  const error = saveError || (actionError instanceof SavedAnswerError ? actionError.message : actionError);
   const [navigatorOpen, setNavigatorOpen] = useState(false);
   const [navigatorReturnToEnd, setNavigatorReturnToEnd] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -316,6 +316,9 @@ export function Exam() {
               return;
             }
             visits?.delete(item.currentIndex!);
+            if (current() && item.response) {
+              setError(previous => previous instanceof SavedAnswerError && previous.questionId === item.response?.questionId ? '' : previous);
+            }
           } catch (cause) {
             if (cause instanceof MockSectionConflict) {
               stopEditing(queue, attemptId);
@@ -404,6 +407,7 @@ export function Exam() {
     } catch (cause) {
       if (mountedRef.current && queue === saveQueue.current) {
         if (cause instanceof MockSectionConflict) setLoadVersion(version => version + 1);
+        else if (cause instanceof SavedAnswerError) setError(cause);
         else setError(cause instanceof Error ? cause.message : 'Could not finish attempt');
       }
     } finally {
@@ -993,7 +997,7 @@ function ConclusionBank({ statements, values, onChange }: {
 
 function QuestionView({ attemptId, question, response, onChange }: { attemptId: string; question: PublicQuestion; response?: ResponseValue; onChange: (answer: string, statementId?: string) => void }) {
   const split = Boolean(question.stimulus) && question.section !== 'DM' && question.section !== 'QR';
-  const damaged = response !== undefined && response !== '' && !isValidQuestionResponse(question, response);
+  const damaged = !isUnanswered(response) && !isValidQuestionResponse(question, response);
   const values = statementAnswers(question, response);
   const [leftWidth, setLeftWidth] = useState(60);
   const layoutRef = useRef<HTMLDivElement>(null);
