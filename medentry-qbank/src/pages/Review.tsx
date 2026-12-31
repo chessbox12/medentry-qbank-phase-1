@@ -5,6 +5,8 @@ import { historyDestination } from '../historyReturn';
 import { api } from '../api';
 import { CalculatorPanel } from '../components/CalculatorPanel';
 import { PracticeChart } from '../components/PracticeChart';
+import { QuestionTable } from '../components/QuestionTable';
+import { QuestionText } from '../components/QuestionText';
 import { ReviewReport } from '../components/ReviewReport';
 import { ReviewGuide } from '../components/ReviewGuide';
 import { ReviewHeader } from '../components/Shell';
@@ -257,7 +259,7 @@ export function Review() {
     // reading gutter as a native scrollbar on overflowing reading panes.
     const reserve = () => {
       const stacked = window.matchMedia(mobileReview).matches;
-      for (const pane of statementReview ? [content, passage, answer] : [content, passage]) {
+      for (const pane of [content, passage, answer]) {
         const scrolls = (pane === content) === stacked && pane.scrollHeight > pane.clientHeight;
         pane.toggleAttribute('data-overlay-gutter', scrolls && pane.offsetWidth === pane.clientWidth);
       }
@@ -266,7 +268,7 @@ export function Review() {
     const observer = new ResizeObserver(reserve);
     observer.observe(passage);
     observer.observe(content);
-    if (statementReview) observer.observe(answer);
+    observer.observe(answer);
     return () => observer.disconnect();
   }, [question?.id, statementReview, hideAnswers, notesOpen]);
   const responses = validResponseMap(attempt?.responses) ? attempt.responses : null;
@@ -645,17 +647,18 @@ export function Review() {
       <div className={notesOpen ? 'review-reading with-notes' : 'review-reading'} key={question.id}>
       <div className={statementReview ? 'review-content review-dm-statements' : 'review-content'}>
         <section className="review-stimulus" style={{ width: `${leftWidth}%` }}>
-          {question.stimulus ? question.stimulus.split('\n').map((paragraph, paragraphIndex) => <p key={paragraphIndex}>{paragraph}</p>) : !question.table && !statementReview ? <div className="review-prompt-only"><Flag size={24} /><p>{question.category}</p></div> : null}
+          {question.stimulus ? <QuestionText block text={question.stimulus} />
+            : !question.table && !statementReview ? <div className="review-prompt-only"><Flag size={24} /><p>{question.category}</p></div> : null}
           <PracticeChart question={question} />
-          {question.table && <ReviewTable question={question} />}
+          {question.table && <QuestionTable className="question-table" table={question.table} />}
           <ReviewAssets attemptId={attempt.id} question={question} role="question" />
-          {statementReview && <h2>{question.prompt}</h2>}
+          {statementReview && <h2><QuestionText text={question.prompt} /></h2>}
         </section>
         <div className="review-divider-track" onPointerDown={drag}>
           <button className="review-divider" role="separator" aria-orientation="vertical" aria-valuemin={32} aria-valuemax={68} aria-valuenow={leftWidth} onKeyDown={resizeWithKeyboard} aria-label="Resize review columns"><span aria-hidden="true">Ⅱ</span></button>
         </div>
         <section className="review-answer" tabIndex={-1}>
-          {!statementReview && <h2>{question.prompt}</h2>}
+          {!statementReview && <h2><QuestionText text={question.prompt} /></h2>}
           <AnswerReview question={question} response={response} outcome={outcome} hideAnswers={hideAnswers} />
           {!hideAnswers && <ReviewExplanation attemptId={attempt.id} question={question} outcome={outcome} onAskMai={() => setMaiOpen(true)} />}
           <div className="review-metadata">
@@ -799,7 +802,7 @@ function AnswerReview({ question, response, outcome, hideAnswers }: {
       const label = statementPrefix + '-' + index;
       const statementExplanation = question.statementExplanations?.[statement.id]?.trim();
       return <div className="review-statement" key={statement.id}>
-        <strong id={label}>{statement.text}</strong>
+        <strong id={label}><QuestionText text={statement.text} /></strong>
         <div role="group" aria-labelledby={label}>{['Yes', 'No'].map((value) => {
           const chosen = values[statement.id] === value;
           return <span className={chosen ? 'chosen' : ''} key={value}>
@@ -812,7 +815,7 @@ function AnswerReview({ question, response, outcome, hideAnswers }: {
           {outcome === 'unavailable' ? <p className="unavailable-feedback">Your saved answer is unavailable.</p> : values[statement.id]
             ? <p className={values[statement.id] === correct[statement.id] ? 'correct-feedback' : 'incorrect-feedback'}>{values[statement.id] === correct[statement.id] ? 'You answered correctly' : `You selected ${values[statement.id]}`}</p>
             : <p className="incorrect-feedback unanswered-statement-feedback">You did not answer the question</p>}
-          {statementExplanation && <><h4>Explanation:</h4><p>{statementExplanation}</p></>}
+          {statementExplanation && <><h4>Explanation:</h4><QuestionText block text={statementExplanation} /></>}
         </>}
       </div>;
     })}</div>;
@@ -824,7 +827,7 @@ function AnswerReview({ question, response, outcome, hideAnswers }: {
     return <div className={`review-option ${chosen ? 'chosen' : ''}`} key={option.id}>
       <i />
       <span className="review-option-copy">
-        <span>{question.renderer === 'tfct' ? String.fromCharCode(65 + index) : option.id}. {option.text}</span>
+        <span>{question.renderer === 'tfct' ? String.fromCharCode(65 + index) : option.id}. <QuestionText text={option.text} /></span>
         {!hideAnswers && incorrectlyChosen && <b className="your-answer-badge">Your Answer</b>}
         {!hideAnswers && correct === option.id && <b className="correct-answer-badge">Correct Answer</b>}
       </span>
@@ -846,7 +849,17 @@ function ReviewExplanation({ attemptId, question, outcome, onAskMai }: {
     incorrect: 'Your answer was incorrect',
   }[outcome];
   const feedbackClass = outcome === 'unanswered' ? 'incorrect-feedback' : `${outcome}-feedback`;
-  return <div className="explanation-block"><p className={feedbackClass}>{state}</p><div className="mai-card"><div><span className="mai-avatar" data-mai-avatar="assistant" aria-hidden="true"><Sparkles /></span><strong>Need help with this question or solution?</strong></div><button onClick={onAskMai}>ASK MAI</button></div><h3>Explain Answer</h3><p>{question.explanation}</p><ReviewAssets attemptId={attemptId} question={question} role="explanation" />{correct && <p>The correct answer is: <strong>{correct}</strong></p>}</div>;
+  return <div className="explanation-block">
+    <p className={feedbackClass}>{state}</p>
+    <div className="mai-card">
+      <div><span className="mai-avatar" data-mai-avatar="assistant" aria-hidden="true"><Sparkles /></span><strong>Need help with this question or solution?</strong></div>
+      <button onClick={onAskMai}>ASK MAI</button>
+    </div>
+    <h3>Explain Answer</h3>
+    <QuestionText block text={question.explanation} />
+    <ReviewAssets attemptId={attemptId} question={question} role="explanation" />
+    {correct && <p>The correct answer is: <strong>{correct}</strong></p>}
+  </div>;
 }
 
 function ReviewAssets({ attemptId, question, role }: { attemptId: string; question: ReviewQuestion; role: 'question' | 'explanation' }) {
@@ -865,11 +878,6 @@ function ReviewAsset({ path, alt }: { path: string; alt: string }) {
   return <figure className={`review-asset ${failed ? 'failed' : ''}`}>{failed
     ? <div className="review-asset-fallback" role="img" aria-label={`${alt} unavailable`}>Image unavailable</div>
     : <img src={path} alt={alt} decoding="async" draggable={false} onError={() => setFailed(true)} />}</figure>;
-}
-
-function ReviewTable({ question }: { question: ReviewQuestion }) {
-  const table = question.table!;
-  return <table className="question-table"><caption>{table.caption}</caption><thead><tr>{table.columns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>{table.rows.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody></table>;
 }
 
 function NotesPanel({ note, setNote, onClose, onSave }: {

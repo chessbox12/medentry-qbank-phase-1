@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, LockKeyhole } from 'lucide-react';
 import { Shell, SectionIcon, sectionNames } from '../components/Shell';
+import { QuestionTable } from '../components/QuestionTable';
+import { QuestionText } from '../components/QuestionText';
 import type { savedReviewReader } from '../../scripts/question-import/saved-review';
 import '../styles/saved-review.css';
 
@@ -56,33 +58,29 @@ export function SavedCandidate({ row, review, endpoint }: { row: NonNullable<Rev
   return (
     <div className={hasContext ? 'saved-columns' : 'saved-single'}>
       {hasContext && <article>
-        {row.stimulus && <p>{row.stimulus}</p>}
-        {row.statements.length > 0 && <p>{row.prompt}</p>}
-        {table && <div className="saved-table"><table>
-          <caption>{table.caption}</caption>
-          <thead><tr>{table.columns.map((column, i) => <th key={i}>{column}</th>)}</tr></thead>
-          <tbody>{table.rows.map((cells, i) => <tr key={i}>{cells.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody>
-        </table></div>}
+        {row.stimulus && <QuestionText block text={row.stimulus} />}
+        {row.statements.length > 0 && <QuestionText block text={row.prompt} />}
+        {table && <div className="saved-table"><QuestionTable table={table} /></div>}
         {row.questionVisual && <p className="saved-warning">Question diagram withheld pending placement review.</p>}
       </article>}
       <article>
-        {!row.statements.length && <p className="saved-prompt">{row.prompt}</p>}
+        {!row.statements.length && <p className="saved-prompt"><QuestionText text={row.prompt} /></p>}
         {row.choices.map(([id, label], i) => <div key={id} className="saved-choice">
-          <strong>{id === label ? String.fromCharCode(65 + i) : id}</strong><span>{label}</span>
+          <strong>{id === label ? String.fromCharCode(65 + i) : id}</strong><span><QuestionText text={label} /></span>
         </div>)}
         {row.statements.map((card, i) => <div className="saved-card" key={i}>
-          <span><strong>{i + 1}. </strong>{card.text}</span>
-          {revealed && <div className="saved-key"><strong>{card.answer}</strong>
-            {card.explanation && <p>{card.explanation}</p>}
+          <span><strong>{i + 1}. </strong><QuestionText text={card.text} /></span>
+          {revealed && <div className="saved-key"><strong><QuestionText text={card.answer} /></strong>
+            {card.explanation && <QuestionText block text={card.explanation} />}
           </div>}
         </div>)}
         <button type="button" className="saved-reveal" aria-expanded={revealed} onClick={() => setRevealed(!revealed)}>
           {revealed ? 'Hide' : 'Show'} captured answers and explanations
         </button>
         {revealed && <div className="saved-key">
-          {row.answer && <p><strong>Captured answer</strong> {row.answer}</p>}
+          {row.answer && <p><strong>Captured answer</strong> <QuestionText text={row.answer} /></p>}
           <strong>Review explanation</strong>
-          <p>{row.explanation || 'No supported source explanation available.'}</p>
+          <QuestionText block text={row.explanation || 'No supported source explanation available.'} />
           {row.explanationVisual && <p className="saved-warning">Explanation diagram withheld pending placement review.</p>}
         </div>}
         {revealed && review && endpoint && <ConfirmReview review={review} endpoint={endpoint} row={row} />}

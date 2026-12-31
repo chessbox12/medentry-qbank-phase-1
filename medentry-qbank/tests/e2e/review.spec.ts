@@ -2670,7 +2670,7 @@ test('Completed VR Review measures passage, drag handle and prompt through the 7
       expect(pane.line).toBe('2px solid rgb(229, 231, 235)');
       expect(pane.handle).toMatchObject({ x: pane.passage.right - 2, y: pane.group.y + 208, width: 24, height: 24 });
       expect(pane.answer.x - pane.passage.right).toBe(18);
-      expect(pane.prompt).toMatchObject({ x: pane.answer.x + 16, y: pane.group.y + 24, width: pane.answer.width - 32 });
+      expect(pane.prompt).toMatchObject({ x: pane.answer.x + 16, y: pane.group.y + 24, width: pane.answer.width - 44 });
     }
   }
 });
@@ -2905,8 +2905,8 @@ test('Review matches retained shell and preserves filters, notes, bookmarks, ans
     };
   });
   expect(maiCard).toEqual({
-    promptHeight: 18,
-    buttonHeight: 38,
+    promptHeight: 20,
+    buttonHeight: 34,
     buttonWhiteSpace: 'nowrap',
     avatar: { width: 38, height: 38, radius: '50%', text: '', iconCount: 1 },
   });

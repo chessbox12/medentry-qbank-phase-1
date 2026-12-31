@@ -173,9 +173,15 @@ export function VisitTimes({ id, ids, current, jump }: {
   id: string; ids: string[]; current: number; jump: (index: number) => void;
 }) {
   const [open, setOpen] = useState(false);
-  return <div className="visit-timing prescore-section">
-    <button type="button" className="prescore-section-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-      Time by question <span aria-hidden>{open ? '−' : '+'}</span>
+  return <div className="visit-timing" onKeyDown={event => {
+    if (event.key === 'Escape' && open) {
+      setOpen(false);
+      event.currentTarget.querySelector('button')?.focus();
+    }
+  }}>
+    <button type="button" className="prescore-tools" aria-label="Time by question" title="Time by question"
+      aria-expanded={open} onClick={() => setOpen(!open)}>
+      {open ? <X size={20} aria-hidden /> : <ExamMaiIcon className="exam-mai-icon" />}
     </button>
     {open && <VisitList id={id} ids={ids} current={current} jump={jump} />}
   </div>;

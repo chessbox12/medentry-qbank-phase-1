@@ -44,7 +44,7 @@ function fixture(section: ImportSection, source: unknown) {
 describe('private saved question review', () => {
   it('rejects other client addresses, malformed origins and mismatched ports before reading a saved item', async () => {
     const { root } = fixture('QR', [
-      { ...sample('QR'), prompt_or_combined_text: 'Test <em>prompt</em>' }, sample('QR', 'second'),
+      { ...sample('QR'), prompt_or_combined_text: 'Test <em onclick="bad()">prompt</em>' }, sample('QR', 'second'),
     ]);
     type Endpoint = (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void>;
     let handler: Endpoint | undefined;
@@ -87,7 +87,8 @@ describe('private saved question review', () => {
     expect(data.rows).toBeUndefined();
     const view = await import('../../src/pages/' + 'SavedReview.tsx');
     const html = renderToStaticMarkup(createElement(view.SavedCandidate, { row: data.row }));
-    expect(html).toContain('Test &lt;em&gt;prompt&lt;/em&gt;');
+    expect(html).toContain('Test <em>prompt</em>');
+    expect(html).not.toMatch(/onclick|bad\(\)/);
     expect(html).not.toContain('Synthetic explanation');
   });
 
@@ -115,7 +116,8 @@ describe('private saved question review', () => {
       expect(data.rows).toBeUndefined();
       const view = await import('../../src/pages/' + 'SavedReview.tsx');
       const html = renderToStaticMarkup(createElement(view.SavedCandidate, { row: data.row }));
-      expect(html).toContain('Test &lt;em&gt;prompt&lt;/em&gt;');
+      expect(html).toContain('Test <em>prompt</em>');
+      expect(html).not.toContain('&lt;em&gt;');
       expect(html).not.toContain('Synthetic explanation');
     } finally {
       await server.close();

@@ -10,7 +10,7 @@
   padding-right: 52px;
 }
 .exam-toolbar:has(.exam-zoom) ~ .exam-body[data-compact-mai] + .exam-mai {
-  inset: 54px 8px auto auto;
+  inset: calc(var(--exam-body-top, 87px) - 33px) 8px auto auto;
 }
 .exam-tools {
   position: fixed;

@@ -414,9 +414,9 @@ dialog.review-guide {
 
 .review-option > .review-poll-unavailable {
   display: block;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 16px;
+  color: #202020;
+  font-size: 14px;
+  line-height: 20px;
   text-align: right;
 }
 
@@ -424,7 +424,7 @@ dialog.review-guide {
 
 /* The 24px badge starts 32px below its choice label. Keep the combined
    height at 125px when answers are visible and 85px when hidden. */
-.review-statement > div span:has(b) {
+.review-statement > div > span:has(b) {
   row-gap: 8px;
   padding-bottom: 12px;
 }
@@ -689,12 +689,13 @@ dialog.review-guide {
   .performance-fill > span { left: calc(100% + 8px); right: auto; color: #202020; }
 }
 
-/* The retained 1440px review keeps both the prompt and ASK MAI on one line. */
+/* The reference uses separate type sizes for the help prompt and action. */
 .mai-card strong {
   min-width: 0;
-  font-size: 13px;
-  line-height: 18px;
-  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
 }
 
 .mai-card {
@@ -710,6 +711,12 @@ dialog.review-guide {
 .mai-card button {
   flex: 0 0 auto;
   white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 1.2px;
+  line-height: 16px;
+  padding: 8px 16px;
+  height: 34px;
 }
 
 .mai-avatar svg {
@@ -732,6 +739,70 @@ dialog.review-guide {
   font-size: 16px;
   line-height: 20px;
 }
+
+.review-option-copy > span {
+  max-width: 100%;
+  color: #4b5563;
+  line-height: 20px;
+}
+.review-options { border-top: none; }
+.review-option {
+  min-height: 50px;
+  grid-template-columns: 24px minmax(0, 1fr) minmax(0, 110px);
+  align-items: start;
+  gap: 8px;
+  padding: 12px 0;
+  border-block: 1px solid #e5e7eb;
+}
+.review-option + .review-option { border-top: none; }
+.review-option > i { margin: 2px; }
+.review-option-copy { gap: 6px; padding-block: 2px; }
+@media (min-width: 769px) {
+  .review-content:not(.review-dm-statements) .review-answer[data-overlay-gutter] { padding-right: 28px; }
+}
+.review-content:not(.review-dm-statements) .review-answer { scrollbar-gutter: stable; }
+.review-answer::-webkit-scrollbar { width: 12px; }
+@media (max-width: 768px) {
+  .review-content:not(.review-dm-statements) .review-answer { scrollbar-gutter: auto; }
+  .review-option { grid-template-columns: 24px minmax(0, 1fr) min(32%, 110px); }
+}
+
+.explanation-block > h3,
+.review-metadata > h3 {
+  margin: 0 0 16px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.explanation-block > h3 ~ p {
+  margin: 16px 0;
+  line-height: 20px;
+}
+
+.explanation-block > :is(.correct-feedback, .partial-feedback),
+.review-statement > :is(.correct-feedback, .incorrect-feedback) {
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.explanation-block > :is(.correct-feedback, .partial-feedback) {
+  margin: 8px 0 0 16px;
+}
+
+.review-metadata > div {
+  font-size: 14px;
+  line-height: 20px;
+  margin-bottom: 16px;
+}
+
+.review-metadata > div strong {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.review-metadata select { line-height: 24px; }
 
 .review-assets {
   display: grid;
@@ -777,9 +848,8 @@ dialog.review-guide {
   line-height: 20px;
 }
 
-.review-stimulus > p {
-  margin: 0 0 16px;
-}
+.review-stimulus > p { margin: 16px 0; }
+.review-stimulus:has(> p:first-child) { padding-top: 4px; }
 
 /* Completed five-statement Practice puts the prompt with the stimulus.
    Each statement already supplies its own horizontal inset. */

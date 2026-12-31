@@ -105,10 +105,32 @@ test('DM unanswered renderers use the retained 1800 by 1100 canvas and statement
     expect(optionGeometry).toEqual({
       row: { x: 20, width: 1760 },
       input: { x: 20, width: 17 },
-      letter: { x: 42, width: 38 },
-      copyX: 85,
+      letter: { x: 43, width: 44 },
+      copyX: 88,
     });
     await captureVisualAudit(page, 'local-dm-single-choice-1800.png');
+    for (const [width, height] of [[1440, 900], [390, 844], [1800, 1100]]) {
+      await page.setViewportSize({ width, height });
+      const compact = width === 390;
+      const prompt = page.locator('.answer-pane > h2');
+      const letter = page.locator('.option-letter').first();
+      const copy = page.locator('.option-letter + span').first();
+      await expect(prompt).toHaveCSS('margin-bottom', '16px');
+      await expect(prompt).toHaveCSS('white-space', 'normal');
+      await expect(letter).toHaveCSS('line-height', compact ? '19.5px' : '27px');
+      for (const text of [prompt, letter, copy]) {
+        await expect(text).toHaveCSS('font-family', /^Arial/);
+        await expect(text).toHaveCSS('font-size', compact ? '13px' : '18px');
+        await expect(text).toHaveCSS('font-weight', '400');
+        await expect(text).toHaveCSS('color', 'rgb(0, 0, 0)');
+      }
+      for (const text of [prompt, copy]) {
+        await expect(text).toHaveCSS('line-height', compact ? '16.25px' : '22.5px');
+      }
+      expect(await prompt.boundingBox()).toMatchObject({ x: 20, y: compact ? 141 : 109 });
+      expect(await letter.boundingBox()).toMatchObject({ x: 43, width: 44 });
+      expect(await copy.boundingBox()).toMatchObject({ x: 88 });
+    }
     await testInfo.attach('dm-single-choice-unanswered', {
       body: await page.screenshot(),
       contentType: 'image/png',
@@ -149,6 +171,47 @@ test('DM unanswered renderers use the retained 1800 by 1100 canvas and statement
     await expect(quitDialog).toBeHidden();
   } finally {
     expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).ok()).toBeTruthy();
+  }
+});
+
+test('DM formatting wraps as one statement and keeps its answer target aligned', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const created = await request.post(root, {
+    data: { activityType: 'practice', section: 'DM', questionCount: 5, mode: 'untimed' },
+  });
+  expect(created.ok()).toBeTruthy();
+  const attempt = await created.json() as Attempt;
+  const endpoint = root + '/' + attempt.id;
+  try {
+    const first = attempt.questions.find(q => q.id === attempt.questionIds.DM[0])!;
+    first.statements![0].text = 'Every <strong>red</strong> square is <em>larger</em> than a <u>blue</u> one.';
+    await page.route('**' + new URL(endpoint).pathname, route => route.request().method() === 'GET'
+      ? route.fulfill({ json: attempt }) : route.continue());
+    await page.goto('/attempt/' + attempt.id);
+    const row = page.locator('.statement-row').first();
+    const statement = row.locator('.statement-copy');
+    const response = row.getByRole('button');
+    await expect(response).toHaveAccessibleName('Every red square is larger than a blue one.');
+    await expect(statement.locator('strong')).toHaveCSS('font-weight', '700');
+    await expect(statement.locator('em')).toHaveCSS('font-style', 'italic');
+    await expect(statement.locator('u')).toHaveCSS('text-decoration-line', 'underline');
+    for (const width of [1800, 390, 320, 1800]) {
+      await page.setViewportSize({ width, height: 844 });
+      const layout = await row.evaluate(element => {
+        const copy = element.querySelector<HTMLElement>('.statement-copy')!;
+        const target = element.querySelector('button')!.getBoundingClientRect();
+        const box = copy.getBoundingClientRect();
+        return { height: box.height, aligned: box.top === target.top && box.bottom === target.bottom,
+          fits: copy.scrollWidth <= copy.clientWidth && copy.scrollHeight <= copy.clientHeight };
+      });
+      expect(layout.aligned && layout.fits).toBe(true);
+      if (width === 1800) expect(layout.height).toBe(45);
+      else expect(layout.height).toBeGreaterThan(45);
+    }
+    await response.press('y');
+    await expect(response).toHaveText('Yes');
+  } finally {
+    expect((await request.delete(endpoint)).ok()).toBeTruthy();
   }
 });
 
@@ -933,6 +996,11 @@ test('response, navigation and submission lifecycle stays ordered and single-fli
     await page.getByRole('button', { name: 'End Review' }).click();
     const endReview = page.getByRole('dialog', { name: 'End Review' });
     await expect(endReview).toContainText('You have chosen to end the current review, but have 3 incomplete questions. If you click Yes, you will NOT be able to return to this review.');
+    const title = endReview.getByRole('heading');
+    await expect(title).toHaveCSS('font-family', 'Arial, Helvetica, sans-serif');
+    await expect(title).toHaveCSS('font-weight', '400');
+    await expect(endReview.locator('p').first()).toHaveCSS('line-height', '18px');
+    await expect(endReview.getByRole('button', { name: 'Close dialogue' })).toBeVisible();
     await expect(endReview).toContainText('Are you sure you want to end this review?');
     await endReview.getByRole('button', { name: 'No', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Verbal Reasoning Review Prescore' })).toBeVisible();
@@ -2479,6 +2547,7 @@ test('local mock final Next opens review without ending the section or grading',
         await expect(dialog).toHaveCount(0);
         const confirmation = page.getByRole('dialog', { name: activityType === 'full' ? 'End this section?' : 'End review?' });
         await expect(confirmation).toContainText(`${total - 1} incomplete question`);
+        if (cancel === 'Escape') await expectDecisionTypography(confirmation);
         const back = confirmation.getByRole('button', { name: 'CANCEL' });
         await expect(back).toBeFocused();
         if (cancel === 'Escape') await page.keyboard.press('Escape');
@@ -2957,6 +3026,7 @@ for (const [activityType, definitionId] of [['subtest', 'phase1-vr-mock'], ['ful
       await quit.press('Enter');
       await expect(navigator).toHaveCount(0);
       await expect(dialog).toContainText('The timer continues');
+      await expectDecisionTypography(dialog);
       await expect(confirm).toBeFocused();
       await page.keyboard.press('Escape');
       await expect(quit).toBeFocused();
@@ -3256,10 +3326,12 @@ test('active question chrome and overlays stay usable through canonical no-refre
       expect(geometry.screen.left).toBeGreaterThanOrEqual(-0.5);
       expect(geometry.screen.right).toBeLessThanOrEqual(viewport.width + 0.5);
       expect(Math.round(geometry.header.top)).toBe(0);
-      expect(Math.round(geometry.header.bottom)).toBe(52);
-      expect(Math.round(geometry.toolbar.top)).toBe(52);
-      expect(Math.round(geometry.toolbar.bottom)).toBe(87);
-      expect(Math.round(geometry.body.top)).toBe(87);
+      const compact = viewport.width <= 768;
+      const headerHeight = compact ? 84 : 52;
+      expect(Math.round(geometry.header.bottom)).toBe(headerHeight);
+      expect(Math.round(geometry.toolbar.top)).toBe(headerHeight);
+      expect(Math.round(geometry.toolbar.bottom)).toBe(headerHeight + 35);
+      expect(Math.round(geometry.body.top)).toBe(headerHeight + 35);
       expect(Math.round(geometry.body.bottom)).toBe(viewport.height - 35);
       expect(Math.round(geometry.footer.top)).toBe(viewport.height - 35);
       expect(Math.round(geometry.footer.bottom)).toBe(viewport.height);
@@ -3272,14 +3344,24 @@ test('active question chrome and overlays stay usable through canonical no-refre
         expect(control.bottom).toBeLessThanOrEqual(viewport.height + 0.5);
       }
 
-      if (viewport.width <= 768) {
-        await expect(page.locator('.exam-title')).toBeHidden();
-        await expect(page.locator('.question-divider')).toBeHidden();
-      } else {
-        await expect(page.locator('.exam-title')).toBeVisible();
-        await expect(page.locator('.question-divider')).toBeVisible();
+      const title = page.locator('.exam-title');
+      await expect(title).toBeVisible();
+      await expect(title).toHaveCSS('font-size', compact ? '14px' : '24px');
+      await expect(title).toHaveCSS('font-weight', '400');
+      await expect(title).toHaveCSS('line-height', compact ? '20px' : '32px');
+      expect(await title.boundingBox()).toMatchObject({ x: 8, y: compact ? 8 : 10 });
+      await expect(page.locator('.question-divider')).toBeVisible({ visible: !compact });
+      const timer = page.getByRole('timer');
+      await expect(timer).toBeVisible();
+      await expect(timer).toHaveCSS('font-size', compact ? '14px' : '16px');
+      await expect(timer).toHaveCSS('line-height', compact ? '20px' : '24px');
+      if (compact) expect(await timer.boundingBox()).toMatchObject({ x: 8, y: 56 });
+      for (const control of [page.locator('.exam-toolbar > button').first(), page.locator('.next-button')]) {
+        await expect(control).toHaveCSS('font-size', compact ? '12px' : '20px');
+        await expect(control).toHaveCSS('line-height', compact ? '16px' : '28px');
+        await expect(control).toHaveCSS('text-decoration-line', 'none');
+        await expect(control.locator('.exam-hotkey')).toHaveCSS('text-decoration-line', 'underline');
       }
-      await expect(page.getByRole('timer')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Flag for review' })).toBeVisible();
 
       await page.getByRole('button', { name: 'Open calculator' }).click();
@@ -3748,6 +3830,22 @@ test('browser demo adapter persists both timed Practice expiry decisions across 
   }, submitSeed.id);
   expect(restoredSubmit).toEqual(submitted.first);
 });
+
+async function expectDecisionTypography(dialog: Locator) {
+  const family = await dialog.evaluate(() => getComputedStyle(document.body).fontFamily);
+  const heading = dialog.getByRole('heading');
+  const copy = dialog.locator('p').first();
+  const button = dialog.getByRole('button').first();
+  for (const text of [heading, copy, button]) {
+    await expect(text).toHaveCSS('font-family', family);
+    await expect(text).toHaveCSS('font-synthesis', 'none');
+  }
+  await expect(heading).toHaveCSS('font-size', '22px');
+  await expect(heading).toHaveCSS('font-weight', '600');
+  await expect(copy).toHaveCSS('font-size', '14px');
+  await expect(copy).toHaveCSS('line-height', '20px');
+  await expect(button).toHaveCSS('letter-spacing', '1.4px');
+}
 
 async function expectExamChrome(page: Page) {
   for (const [selector, expected] of [['.exam-header', 52], ['.exam-toolbar', 35], ['.exam-footer', 35]] as const) {

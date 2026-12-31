@@ -1,5 +1,6 @@
 :root {
-  font-family: museo-sans, "Museo Sans", "Avenir Next", Avenir, Arial, sans-serif;
+  --study-font: museo-sans, "Museo Sans", "Avenir Next", Avenir, Arial, sans-serif;
+  font-family: var(--study-font);
   color: #232323;
   background: #e7e7e7;
   font-synthesis: none;
@@ -376,7 +377,6 @@ a.nav-static.active { color: var(--red); }
 .statement-list { display: flex; flex-direction: column; }
 .statement-row { border-bottom: 1px solid #e5e5e5; padding: 18px 8px; display: grid; grid-template-columns: minmax(260px, 1fr) 220px; gap: 20px; }
 .statement-row > div:first-child { display: flex; gap: 12px; }
-.statement-row > div:first-child span { width: 22px; height: 22px; background: #f1f1f1; border-radius: 50%; display: grid; place-items: center; flex: 0 0 22px; }
 .yesno-options { display: flex; gap: 20px; }
 .yesno-options label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
 .yesno-options input { position: absolute; opacity: 0; }
@@ -389,6 +389,34 @@ a.nav-static.active { color: var(--red); }
 .question-table caption { font-weight: 700; margin-bottom: 8px; }
 .question-table th, .question-table td { border: 1px solid #333; padding: 8px; }
 .question-table th { background: #f1f1f1; }
+
+/* Rich text is shared by the exam, submitted reviews and the private reader.
+   Limit these rules to the content and leave controls and badges alone. */
+:is(.stimulus-pane, .question-stem, .statement-text, .option-row, .answer-pane h2,
+  .review-stimulus, .review-answer h2, .review-option-copy, .review-statement > strong,
+  .explanation-block > p, .review-statement > p, .question-table, .saved-review article) strong {
+  font-weight: 700;
+}
+:is(.exam-body, .review-content, .saved-review article, .review-guide) math {
+  font-family: math;
+  color: inherit;
+  max-width: 100%;
+}
+:is(.exam-body, .review-content, .saved-review article, .review-guide) math[display="block"] {
+  display: block math;
+  overflow-x: auto;
+  margin: .75em 0;
+}
+:is(.exam-body, .review-content, .saved-review article) table:not(.question-table) {
+  border-collapse: collapse;
+  max-width: 100%;
+  margin: 1em 0;
+  overflow-wrap: anywhere;
+}
+:is(.exam-body, .review-content) table:not(.question-table) :is(th, td) {
+  padding: 8px;
+  border: 1px solid #333;
+}
 .exam-mai { position: fixed; right: 16px; bottom: 50px; z-index: 82; width: 50px; height: 50px; border: 0; background: #fff; box-shadow: 0 7px 25px rgba(0,0,0,.12); display: grid; place-items: center; cursor: pointer; }
 .exam-footer { position: fixed; bottom: 0; left: 0; right: 0; height: 35px; background: var(--blue); color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; z-index: 80; }
 .exam-footer > div { display: flex; align-items: center; gap: 20px; }
@@ -534,7 +562,7 @@ a.nav-static.active { color: var(--red); }
 .review-questionbar button.active { color: var(--red); }
 .review-questionbar span { height: 20px; border-left: 1px solid #ccc; }
 .review-content { min-height: 0; display: flex; overflow: hidden; }
-.review-stimulus, .review-answer { overflow: auto; padding: 22px 24px 100px; font-size: 15px; line-height: 1.45; }
+.review-stimulus, .review-answer { overflow: auto; padding: 22px 24px 100px; color: #202020; font-size: 16px; line-height: 20px; font-weight: 400; overflow-wrap: anywhere; }
 .review-stimulus { flex: 0 0 auto; }
 .practice-chart { display: block; width: min(100%, 440px); height: auto; margin: 12px auto; font: 15px Arial, sans-serif; }
 .review-answer { flex: 0 0 auto; }
@@ -547,9 +575,9 @@ a.nav-static.active { color: var(--red); }
 .review-option.chosen > i { border: 6px solid var(--red); }
 .review-option-copy { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
 .review-option-copy b, .review-statement b { background: var(--green); color: #fff; padding: 3px 6px; border-radius: 4px; font-size: 11px; font-weight: 500; }
-.review-option em { font-style: normal; display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; }
-.review-option em::before { content: ""; grid-column: 1; grid-row: 1; height: 1px; background: #e1e1e1; }
-.review-option em small { grid-column: 1; grid-row: 1; display: block; height: 2px; background: var(--red); z-index: 2; }
+.review-option > em { font-style: normal; display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; }
+.review-option > em::before { content: ""; grid-column: 1; grid-row: 1; height: 1px; background: #e1e1e1; }
+.review-option > em small { grid-column: 1; grid-row: 1; display: block; height: 2px; background: var(--red); z-index: 2; }
 .incorrect-feedback { color: var(--red); font-weight: 700; }.correct-feedback { color: var(--green); font-weight: 700; }.partial-feedback { color: #8d5b08; font-weight: 700; }
 .mai-card { border: 1px solid #ddd; border-left: 3px solid var(--red); min-height: 64px; padding: 10px 12px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; margin: 24px 0; }
 .mai-card > div { display: flex; align-items: center; gap: 12px; }
@@ -566,9 +594,10 @@ a.nav-static.active { color: var(--red); }
   line-height: 24px;
   overflow-wrap: anywhere;
 }
-.review-statement > strong { margin-inline: 16px; font-weight: 400; }
+.review-statement > strong { margin-inline: 16px; font-weight: 600; }
 .review-statement > div { margin: 16px 16px 0; }
-.review-statement > div span {
+.review-statement > div[role="group"] > span {
+  color: #4b5563;
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr);
   column-gap: 12px;
@@ -576,15 +605,15 @@ a.nav-static.active { color: var(--red); }
   align-items: center;
   padding-bottom: 12px;
 }
-.review-statement > div span + span { padding-top: 12px; border-top: 1px solid #e5e7eb; }
-.review-statement > div:has(b) span { padding-bottom: 20px; }
-.review-statement > div span:has(b) { padding-bottom: 16px; }
+.review-statement > div > span + span { padding-top: 12px; border-top: 1px solid #e5e7eb; }
+.review-statement > div:has(b) > span { padding-bottom: 20px; }
+.review-statement > div > span:has(b) { padding-bottom: 16px; }
 .review-statement i { justify-self: center; width: 20px; height: 20px; border: 2px solid #a0a0a0; border-radius: 50%; }
 .review-statement span.chosen i { border: 6px solid var(--red); }
 .review-statement b { grid-column: 2; justify-self: start; max-width: 100%; }
 .review-statement > p, .review-statement > h4 { grid-column: 1 / -1; margin: 0 24px; }
 .review-statement > h4 { margin-top: 16px; font-size: 14px; line-height: 20px; font-weight: 600; }
-.review-statement > h4 + p { margin-top: 8px; }
+.review-statement > h4 ~ p { margin-top: 16px; line-height: 20px; }
 @media (min-width: 1024px) {
   /* Keep the badge readable even when the user narrows the response pane. */
   .review-statement { grid-template-columns: 0 minmax(0, 3fr) minmax(min(135px, 50%), 2fr) 0; column-gap: 16px; }
@@ -592,7 +621,7 @@ a.nav-static.active { color: var(--red); }
   .review-statement > div { grid-column: 3; margin: 0; }
 }
 @media (max-width: 639px) {
-  .review-statement > div span { column-gap: 4px; }
+  .review-statement > div[role="group"] > span { column-gap: 4px; }
   .review-statement b { margin-left: -4px; }
 }
 .review-metadata { border-top: 1px solid #eee; margin-top: 26px; padding-top: 12px; }
@@ -697,7 +726,6 @@ a.nav-static.active { color: var(--red); }
   .stimulus-pane, .answer-pane { overflow: visible; }
   .stimulus-pane { border-right: 0; border-bottom: 2px solid var(--blue); }
   .exam-body { overflow: auto; }
-  .exam-title { display: none !important; }
   .results-layout { grid-template-columns: 1fr; }
   .attempt-summary { border-right: 0; border-bottom: 1px solid #eee; padding-bottom: 20px; }
   .chart-legend { flex-wrap: wrap; }

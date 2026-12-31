@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { reviewReply } from '../reviewGuide';
 import type { ResponseValue, ReviewQuestion } from '../types';
+import { QuestionText } from './QuestionText';
 
 type Turn = { message: string; reply: ReturnType<typeof reviewReply> };
 
@@ -44,10 +45,10 @@ export function ReviewGuide({ question, response, unavailable, onClose }: {
     </header>
     <p>Mai is not connected. This local guide uses your saved solution. Messages clear on close.</p>
     <div ref={log} role="log" aria-label="Question help" tabIndex={0}>
-      <div><strong>{question.category}</strong><p>{question.prompt}</p></div>
+      <div><strong>{question.category}</strong><p><QuestionText text={question.prompt} /></p></div>
       {turns.map(({ message, reply }, i) => <div key={i}>
         <strong dir="auto">{message}</strong>
-        <p>{reply.text}</p>
+        <p><QuestionText text={reply.text} /></p>
         {reply.links.map(link => <Link key={link.to} to={link.to}>{link.label}</Link>)}
       </div>)}
     </div>

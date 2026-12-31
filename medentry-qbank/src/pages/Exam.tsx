@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Clock3, Flag, X } from 'lucide-react';
+import { Clock3, FilePenLine, Flag, ListChecks, SquareMinus, SquarePlus, X } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { newPracticeClock } from '../../server/practice-clock';
 import { QuestionTiming, useQuestionTiming, VisitTimes } from '../components/QuestionTiming';
@@ -9,6 +9,8 @@ import { MockSectionConflict } from '../../server/mock-section';
 import { Brand } from '../components/Brand';
 import { CalculatorPanel } from '../components/CalculatorPanel';
 import { PracticeChart } from '../components/PracticeChart';
+import { QuestionTable } from '../components/QuestionTable';
+import { QuestionText } from '../components/QuestionText';
 import { ExamArrowLeftIcon, ExamArrowRightIcon, ExamCalculatorIcon, ExamFlagIcon, ExamNavigatorIcon, ExamPositionIcon, ExamQuitIcon } from '../components/ExamIcons';
 import { sectionNames } from '../components/Shell';
 import { useAppState } from '../context';
@@ -83,6 +85,18 @@ function examShortcut(event: KeyboardEvent, resetPendingScroll: () => void) {
   if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey
     || event.shiftKey || event.getModifierState('AltGraph')) return;
   const screen = document.querySelector<HTMLElement>('.exam-screen');
+  if (!screen && event.altKey && document.querySelector('.prescore-screen')) {
+    if (document.querySelector('.time-expired-backdrop')) return;
+    const modal = document.querySelector('.modal-backdrop');
+    const root = modal ?? document.querySelector('.prescore-footer');
+    const key = event.code.replace(/^Key/, '') || event.key.toUpperCase();
+    if (!/^[AEIVYN]$/.test(key)) return;
+    const button = root?.querySelector<HTMLButtonElement>(`button[aria-keyshortcuts="Alt+${key}"]`);
+    if (!button) return;
+    event.preventDefault();
+    if (!button.disabled && !event.repeat) { button.focus(); button.click(); }
+    return;
+  }
   const target = event.target instanceof Element ? event.target : document.activeElement;
   if (!screen || document.querySelector('dialog[open], [aria-modal="true"]:not(dialog)')
     || target?.closest('input:not([type="radio"]), textarea, select, [role="textbox"], [contenteditable]:not([contenteditable="false"])')) return;
@@ -725,7 +739,7 @@ export function Exam() {
     </div>
   </div>;
   const incompleteCount = `${incomplete} incomplete ${incomplete === 1 ? 'question' : 'questions'}`;
-  const finishDialog = confirmOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="finish-attempt-title" tabIndex={-1}>
+  const finishDialog = confirmOpen && <div className={isPractice ? 'modal-backdrop practice-decision' : 'modal-backdrop'} role="dialog" aria-modal="true" aria-labelledby="finish-attempt-title" tabIndex={-1}>
     <div className="modal finish-attempt-modal">
       <h2 id="finish-attempt-title">{isPractice ? 'End Review' : isLastFullSection ? 'Submit full mock?' : attempt.activityType === 'full' ? 'End this section?' : 'End review?'}</h2>
       <div className="finish-attempt-copy">
@@ -737,8 +751,9 @@ export function Exam() {
       </div>
       <div className="modal-actions">
         {isPractice ? <>
-          <button className="button primary" disabled={submissionBusy} aria-busy={submissionBusy} onClick={() => confirmPracticeAction(completeSection)}>Yes</button>
-          <button className="button outline" disabled={submissionBusy} onClick={() => setConfirmOpen(false)}>No</button>
+          <button className="button primary" disabled={submissionBusy} aria-busy={submissionBusy} aria-label="Yes" aria-keyshortcuts="Alt+Y" onClick={() => confirmPracticeAction(completeSection)}><span><u>Y</u>es</span></button>
+          <button type="button" aria-label="Close dialogue" className="decision-close" disabled={submissionBusy} onClick={() => setConfirmOpen(false)}><X aria-hidden size={14} /></button>
+          <button className="button outline" disabled={submissionBusy} aria-label="No" aria-keyshortcuts="Alt+N" onClick={() => setConfirmOpen(false)}><span><u>N</u>o</span></button>
         </> : <>
           <button className="button outline" disabled={submissionBusy} onClick={() => { setConfirmOpen(false); setNavigatorReturnToEnd(true); setNavigatorOpen(true); }}>CANCEL</button>
           <button className="button primary" disabled={submissionBusy} aria-busy={submissionBusy} onClick={completeSection}>{attempt.activityType === 'full' && !isLastFullSection ? 'END SECTION' : 'SUBMIT'}</button>
@@ -791,36 +806,43 @@ export function Exam() {
       {saveError && <button type="button" className="text-button" disabled={retryingSave || submissionBusy || quitBusy} onClick={retrySave}>{retryingSave ? 'SAVING…' : 'RETRY SAVE'}</button>}
     </div>
   );
+  const header = <header className="exam-header">
+    <div className="exam-title">MedEntry QBank ({attempt.label}) - {ids.length} {ids.length === 1 ? 'Question' : 'Questions'} - {profile.name || 'Evaluation User'}</div>
+    <div className="exam-status">
+      <span className="exam-timer" role="timer" aria-live="off"><Clock3 className="exam-clock-icon" size={20} />{attempt.mode === 'timed' ? timeExpiredOpen ? `Overtime ${formatTime(overtime)}` : `Time remaining ${formatTime(remaining)}` : `Time elapsed ${formatTime(elapsed)}`}</span>
+      {!prescoreOpen && <span aria-label={`Question ${attempt.currentIndex + 1} of ${ids.length}`}><ExamPositionIcon className="exam-glyph exam-position-icon" />{attempt.currentIndex + 1} of {ids.length}</span>}
+    </div>
+  </header>;
   if (isPractice && prescoreOpen) return <>
-    <PracticePrescore attempt={attempt} ids={ids} section={currentSection} seenQuestionIds={seenQuestionIds} feedback={saveFeedback} onJump={(index) => { move(index); setPrescoreOpen(false); }} onQuit={() => setQuitOpen(true)} onEnd={() => setConfirmOpen(true)} />
+    <PracticePrescore header={header} attempt={attempt} ids={ids} section={currentSection} seenQuestionIds={seenQuestionIds} feedback={saveFeedback} onJump={(index) => { move(index); setPrescoreOpen(false); }} onQuit={() => setQuitOpen(true)} onEnd={() => setConfirmOpen(true)} />
     {quitDialog}
     {finishDialog}
     {timeExpiredDialog}
   </>;
 
   return <div className="exam-screen">
-    <header className="exam-header"><div className="exam-title">MedEntry QBank ({attempt.label}) - {ids.length} Questions - {profile.name || 'Evaluation User'}</div><div className="exam-status"><span className="exam-timer" role="timer" aria-live="off"><Clock3 className="exam-clock-icon" size={20} />{attempt.mode === 'timed' ? timeExpiredOpen ? `Overtime ${formatTime(overtime)}` : `Time remaining ${formatTime(remaining)}` : `Time elapsed ${formatTime(elapsed)}`}</span><span aria-label={`Question ${attempt.currentIndex + 1} of ${ids.length}`}><ExamPositionIcon className="exam-glyph exam-position-icon" />{attempt.currentIndex + 1} of {ids.length}</span></div></header>
+    {header}
     <div className="exam-toolbar">
-      <button onClick={openCalculator} aria-label="Open calculator" aria-keyshortcuts="Alt+C"><ExamCalculatorIcon className="exam-glyph exam-calculator-icon" />Calculator</button>
+      <button onClick={openCalculator} aria-label="Open calculator" aria-keyshortcuts="Alt+C"><ExamCalculatorIcon className="exam-glyph exam-calculator-icon" /><span><u className="exam-hotkey">C</u>alculator</span></button>
       {profile.zoom && <div className="exam-zoom" role="group" aria-label="Question zoom">
         <button type="button" aria-label="Zoom out" disabled={zoom<=80} onClick={()=>setZoom(zoom-10)}>−</button>
         <button type="button" aria-label="Reset zoom" onClick={()=>setZoom(100)}>{zoom}%</button>
         <button type="button" aria-label="Zoom in" disabled={zoom>=160} onClick={()=>setZoom(zoom+10)}>+</button>
       </div>}
-      <button className={attempt.flags.includes(question.id) ? 'active' : ''} aria-pressed={attempt.flags.includes(question.id)} onClick={toggleFlag} aria-label="Flag for review" aria-keyshortcuts="Alt+F"><ExamFlagIcon className="exam-glyph exam-flag-icon" />Flag for review</button>
+      <button className={attempt.flags.includes(question.id) ? 'active' : ''} aria-pressed={attempt.flags.includes(question.id)} onClick={toggleFlag} aria-label="Flag for review" aria-keyshortcuts="Alt+F"><ExamFlagIcon className="exam-glyph exam-flag-icon" /><span><u className="exam-hotkey">F</u>lag for review</span></button>
     </div>
     {saveFeedback}
-    <main className="exam-body" style={profile.zoom && zoom!==100 ? {zoom:zoom/100,top:87*100/zoom,bottom:35*100/zoom} : undefined}><QuestionView attemptId={attempt.id} question={question} response={attempt.responses[question.id]} onChange={saveResponse} /></main>
+    <main className="exam-body" style={profile.zoom && zoom!==100 ? {zoom:zoom/100,top:`calc(var(--exam-body-top, 87px) * ${100 / zoom})`,bottom:35*100/zoom} : undefined}><QuestionView attemptId={attempt.id} question={question} response={attempt.responses[question.id]} onChange={saveResponse} /></main>
     <QuestionTiming key={attempt.id} id={attempt.id} question={question.id} section={currentSection} ids={ids} jump={move}
       current={attempt.currentIndex} checkpoint={timing} reportOpen={reportOpen} setReportOpen={setReportOpen} />
     <footer className="exam-footer">
       <button className="exit-button" onClick={() => setQuitOpen(true)}><ExamQuitIcon className="exam-glyph exam-quit-icon" />Quit Question Bank</button>
       <div>
-        <button disabled={attempt.currentIndex === 0} aria-keyshortcuts="Alt+P" onClick={() => move(attempt.currentIndex - 1)}><ExamArrowLeftIcon className="exam-glyph exam-arrow-icon" />Previous</button>
-        <button className="navigator-button" aria-keyshortcuts="Alt+V" onClick={openNavigator}><ExamNavigatorIcon className="exam-glyph exam-navigator-icon" />Navigator</button>
-        <button className={isFinalQuestion ? 'next-button terminal-next' : 'next-button'} aria-keyshortcuts="Alt+N"
+        <button disabled={attempt.currentIndex === 0} aria-label="Previous" aria-keyshortcuts="Alt+P" onClick={() => move(attempt.currentIndex - 1)}><ExamArrowLeftIcon className="exam-glyph exam-arrow-icon" /><span><u className="exam-hotkey">P</u>revious</span></button>
+        <button className="navigator-button" aria-label="Navigator" aria-keyshortcuts="Alt+V" onClick={openNavigator}><ExamNavigatorIcon className="exam-glyph exam-navigator-icon" /><span>Na<u className="exam-hotkey">v</u>igator</span></button>
+        <button className={isFinalQuestion ? 'next-button terminal-next' : 'next-button'} aria-label="Next" aria-keyshortcuts="Alt+N"
           data-evidence-state={isFinalQuestion ? isPractice ? 'observed-prescore' : 'isolated-rehearsal' : undefined}
-          onClick={advance}>Next <ExamArrowRightIcon className="exam-glyph exam-arrow-icon" /></button>
+          onClick={advance}><span><u className="exam-hotkey">N</u>ext</span> <ExamArrowRightIcon className="exam-glyph exam-arrow-icon" /></button>
       </div>
     </footer>
     {(navigatorOpen || confirmOpen) && <Navigator suspended={confirmOpen} attempt={attempt} ids={ids} current={attempt.currentIndex} seenQuestionIds={seenQuestionIds} referenceContract={isPractice} onJump={(index) => { move(index); setNavigatorOpen(false); }} onClose={() => setNavigatorOpen(false)} onEnd={() => { setNavigatorOpen(false); setConfirmOpen(true); }} />}
@@ -911,7 +933,9 @@ function ConclusionBank({ statements, values, onChange }: {
     <span className="visually-hidden" id={prefix}>Drag Yes or No to a box, select a box and an answer in either order, or press Y or N while a box is focused. Repeat to replace an answer.</span>
     <div className="statement-list">{statements.map(({ id, text }, index) =>
       <div className="statement-row" key={id}>
-        <div className="statement-copy" id={prefix + index}>{text}</div>
+        <div className="statement-copy" id={prefix + index}>
+          <span className="statement-text"><QuestionText text={text} /></span>
+        </div>
         <button type="button" className="yesno-target" data-statement={id} data-over={hovered === id || undefined}
           aria-labelledby={prefix + index} aria-description={values[id] ?? 'Unanswered'} aria-pressed={target === id}
           aria-keyshortcuts="Y N" title="Drop an answer here, select a choice, or press Y or N"
@@ -1076,15 +1100,18 @@ function QuestionView({ attemptId, question, response, onChange }: { attemptId: 
     setLeftWidth(Math.max(35, Math.min(75, next)));
   };
   return <div ref={layoutRef} className={`question-layout question-${question.section.toLowerCase()} renderer-${question.renderer} ${split ? 'split' : ''}`} style={split ? { gridTemplateColumns: `calc(${leftWidth}% - 4px) 8px minmax(0, 1fr)` } : undefined}>
-    {split && <section className="stimulus-pane" key={question.stimulus}>{question.stimulus?.split('\n').map((paragraph, index) => <p key={index}>{paragraph}</p>)}</section>}
+    {split && <section className="stimulus-pane" key={question.stimulus}>
+      <QuestionText block text={question.stimulus} />
+    </section>}
     {split && <button className="question-divider" role="separator" aria-label="Resize question panels" aria-orientation="vertical" aria-valuemin={35} aria-valuemax={75} aria-valuenow={Math.round(leftWidth)} aria-valuetext={`${Math.round(leftWidth)}% stimulus panel`} onKeyDown={resizeWithKeyboard} onPointerDown={startResize}>Ⅱ</button>}
     {/* Keep the stimulus in place across a set, but give each question a
         fresh answer pane, including the table's horizontal scroll position. */}
     <section className="answer-pane" key={question.id}>
-      {!split && question.stimulus && <div className="question-stem">{question.stimulus.split('\n').map((paragraph, index) => <p key={index}>{paragraph}</p>)}</div>}
+      {!split && question.stimulus && <div className="question-stem"><QuestionText block text={question.stimulus} /></div>}
       <QuestionAssets attemptId={attemptId} question={question} />
       <PracticeChart question={question} />
-      {question.table && <QuestionTable table={question.table} />}<h2>{question.prompt}</h2>
+      {question.table && <div className="question-table-wrap"><QuestionTable className="question-table" table={question.table} /></div>}
+      <h2><QuestionText text={question.prompt} /></h2>
       {damaged && <p role="alert" className="error-text">Part of this saved answer is invalid. Check your choices and correct the answer.</p>}
       {question.renderer === 'yesno' && question.statements ? <ConclusionBank key={attemptId + question.id}
         statements={question.statements} values={values} onChange={onChange} /> : <div className="option-list">{question.options?.map((option, index) => {
@@ -1094,7 +1121,7 @@ function QuestionView({ attemptId, question, response, onChange }: { attemptId: 
         return <label className={`option-row ${response === option.id ? 'selected' : ''}`} key={option.id}>
           <input type="radio" name={question.id} checked={response === option.id} aria-keyshortcuts={/^[A-E]$/.test(letter) ? letter : undefined}
             onChange={() => onChange(option.id)} />
-          <span className="option-letter">{letter}. </span><span>{option.text}</span>
+          <span className="option-letter">{letter}. </span><span><QuestionText text={option.text} /></span>
         </label>;
       })}</div>}
     </section>
@@ -1124,10 +1151,6 @@ function QuestionAsset({ path, alt }: { path: string; alt: string }) {
   </figure>;
 }
 
-function QuestionTable({ table }: { table: NonNullable<PublicQuestion['table']> }) {
-  return <div className="question-table-wrap"><table className="question-table"><caption>{table.caption}</caption><thead><tr>{table.columns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>{table.rows.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody></table></div>;
-}
-
 function Navigator({ suspended, attempt, ids, current, seenQuestionIds, referenceContract, onJump, onClose, onEnd }: { suspended: boolean; attempt: Attempt; ids: string[]; current: number; seenQuestionIds: Set<string>; referenceContract: boolean; onJump: (index: number) => void; onClose: () => void; onEnd: () => void }) {
   const [filter, setFilter] = useState<'all' | 'incomplete' | 'flagged'>('all');
   // Keep the selected filter through End Review without exposing a second
@@ -1145,24 +1168,61 @@ function Navigator({ suspended, attempt, ids, current, seenQuestionIds, referenc
   }) : <p className="navigator-empty" role="status">No {filter === 'flagged' ? 'flagged' : 'incomplete'} questions.</p>}</div><footer><button className="button outline" onClick={onClose}>CANCEL</button><button className="button primary" onClick={onEnd}>END REVIEW</button></footer></div></div>;
 }
 
-function PracticePrescore({ attempt, ids, section, seenQuestionIds, feedback, onJump, onQuit, onEnd }: { attempt: Attempt; ids: string[]; section: Section; seenQuestionIds: Set<string>; feedback: React.ReactNode; onJump: (index: number) => void; onQuit: () => void; onEnd: () => void }) {
+function PracticePrescore({ header, attempt, ids, section, seenQuestionIds, feedback, onJump, onQuit, onEnd }: {
+  header: React.ReactNode; attempt: Attempt; ids: string[]; section: Section; seenQuestionIds: Set<string>;
+  feedback: React.ReactNode; onJump: (index: number) => void; onQuit: () => void; onEnd: () => void;
+}) {
   const [filter, setFilter] = useState<'all' | 'incomplete' | 'flagged'>('all');
   const [sectionOpen, setSectionOpen] = useState(true);
-  const incomplete = ids.filter((id) => !isComplete(attempt.questions.find((question) => question.id === id), attempt.responses[id])).length;
-  const visible = ids.filter((id) => filter === 'all' || (filter === 'flagged' ? attempt.flags.includes(id) : !isComplete(attempt.questions.find((question) => question.id === id), attempt.responses[id])));
-  const visibleIds = new Set(visible);
+  const incompleteIds = ids.filter(id => !isComplete(attempt.questions.find(q => q.id === id), attempt.responses[id]));
+  const visibleIds = new Set(filter === 'all' ? ids : filter === 'flagged' ? ids.filter(id => attempt.flags.includes(id)) : incompleteIds);
+  const review = (value: typeof filter) => { setFilter(value); setSectionOpen(true); };
+  const Toggle = sectionOpen ? SquareMinus : SquarePlus;
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => examShortcut(event, () => {});
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, []);
+
   return <div className="prescore-screen">
-    <header className="prescore-heading"><h1>{sectionNames[section]} Review Prescore</h1></header>
+    {header}
+    <h2 className="prescore-instructions"><FilePenLine aria-hidden size={18} />Instructions</h2>
     <main className="prescore-main">
       {feedback}
-      <section className="prescore-instructions" aria-labelledby="prescore-instructions-title"><h2 id="prescore-instructions-title">Instructions</h2></section>
+      <h1>{sectionNames[section]} Review Prescore</h1>
       <section className="prescore-section" aria-labelledby="prescore-section-title">
-        <button className="prescore-section-toggle" aria-expanded={sectionOpen} aria-controls="prescore-question-list" onClick={() => setSectionOpen((open) => !open)}><span id="prescore-section-title">{sectionNames[section]}</span><span>({incomplete} Unseen/Incomplete)</span></button>
-        {sectionOpen && <div id="prescore-question-list"><div className="prescore-filters" role="group" aria-label="Prescore question filter"><button className={filter === 'all' ? 'selected' : ''} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Review All</button><button className={filter === 'incomplete' ? 'selected' : ''} aria-pressed={filter === 'incomplete'} onClick={() => setFilter('incomplete')}>Review Incomplete</button><button className={filter === 'flagged' ? 'selected' : ''} aria-pressed={filter === 'flagged'} onClick={() => setFilter('flagged')}>Review Flagged</button></div>{visible.length ? <QuestionStatusTable attempt={attempt} ids={ids} seenQuestionIds={seenQuestionIds} visibleIds={visibleIds} onJump={onJump} /> : <p className="prescore-empty" role="status">No {filter === 'flagged' ? 'flagged' : 'incomplete'} questions.</p>}</div>}
+        <button className="prescore-section-toggle" aria-expanded={sectionOpen} aria-controls="prescore-question-list"
+          aria-label={`${sectionNames[section]} (${incompleteIds.length} Unseen/Incomplete)`} onClick={() => setSectionOpen(open => !open)}>
+          <span id="prescore-section-title"><Toggle size={20} aria-hidden />{sectionNames[section]} Section</span>
+          <span>({incompleteIds.length} Unseen/Incomplete)</span>
+        </button>
+        <div hidden={!sectionOpen} id="prescore-question-list">
+          {visibleIds.size ? <QuestionStatusTable attempt={attempt} ids={ids} seenQuestionIds={seenQuestionIds}
+            visibleIds={visibleIds} onJump={onJump} /> :
+            <p className="prescore-empty" role="status">No {filter === 'flagged' ? 'flagged' : 'incomplete'} questions.</p>}
+        </div>
       </section>
       <VisitTimes id={attempt.id} ids={ids} current={attempt.currentIndex} jump={onJump} />
     </main>
-    <footer className="prescore-footer"><button onClick={onQuit}><ExamQuitIcon className="exam-glyph exam-quit-icon" />Quit Question Bank</button><button onClick={onEnd}>End Review</button></footer>
+    <footer className="prescore-footer">
+      <div>
+        <button onClick={onQuit}><ExamQuitIcon className="exam-glyph exam-quit-icon" />Quit Question Bank</button>
+        <button onClick={onEnd} aria-label="End Review" aria-keyshortcuts="Alt+E">
+          <ExamQuitIcon className="exam-glyph exam-quit-icon" /><span><u>E</u>nd Review</span>
+        </button>
+      </div>
+      <div className="prescore-filters" role="group" aria-label="Prescore question filter">
+        <button aria-label="Review All" aria-keyshortcuts="Alt+A" aria-pressed={filter === 'all'} onClick={() => review('all')}>
+          <ListChecks aria-hidden size={18} /><span>Review <u>A</u>ll</span>
+        </button>
+        <button aria-label="Review Incomplete" aria-keyshortcuts="Alt+I" aria-pressed={filter === 'incomplete'} onClick={() => review('incomplete')}>
+          <X aria-hidden size={18} strokeWidth={4} /><span>Rev<u>i</u>ew Incomplete</span>
+        </button>
+        <button aria-label="Review Flagged" aria-keyshortcuts="Alt+V" aria-pressed={filter === 'flagged'} onClick={() => review('flagged')}>
+          <Flag aria-hidden size={18} fill="currentColor" /><span>Re<u>v</u>iew Flagged</span>
+        </button>
+      </div>
+    </footer>
   </div>;
 }
 
@@ -1172,7 +1232,13 @@ function QuestionStatusTable({ attempt, ids, current, seenQuestionIds, visibleId
     const question = attempt.questions.find((candidate) => candidate.id === id);
     const status = questionStatus(question, attempt.responses[id], seenQuestionIds.has(id));
     const flagged = attempt.flags.includes(id);
-    return <tr key={id} className={index === current ? 'current' : undefined}><td><button aria-current={index === current ? 'page' : undefined} onClick={() => onJump(index)}>Question {index + 1}</button></td><td>{status}</td><td>{flagged ? 'Flagged' : '—'}</td></tr>;
+    return <tr key={id} className={index === current ? 'current' : undefined}>
+      <td><button aria-current={index === current ? 'page' : undefined} onClick={() => onJump(index)}>
+        {visibleIds && <Flag aria-hidden size={20} fill={flagged ? 'currentColor' : 'none'} />}Question {index + 1}
+      </button></td>
+      <td data-complete={status === 'Complete'}>{status}</td>
+      <td>{flagged ? 'Flagged' : '—'}</td>
+    </tr>;
   })}</tbody></table></div>;
 }
 
