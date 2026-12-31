@@ -1724,6 +1724,13 @@ test('stale unfinished Practice attempts require a safe restart instead of Conti
     await expect(staleRow).toContainText('restart required');
     await expect(staleRow.getByRole('button', { name: 'CONTINUE' })).toHaveCount(0);
     await staleRow.getByRole('button', { name: 'CLEAR & RESTART' }).click();
+    const restart = page.getByRole('dialog', { name: 'Restart with the updated question bank?' });
+    await expect(restart.getByRole('button', { name: 'CANCEL' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(restart).toHaveCount(0);
+    expect((await request.get(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).status()).toBe(200);
+    await staleRow.getByRole('button', { name: 'CLEAR & RESTART' }).click();
+    await restart.getByRole('button', { name: 'CLEAR & RESTART' }).click();
     await expect(page).toHaveURL(/practice\/subtest$/);
     await expect(page.locator('.incomplete-banner')).toHaveCount(0);
     expect((await request.get(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).status()).toBe(404);

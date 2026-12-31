@@ -88,6 +88,10 @@
   background: white;
 }
 
+/* Reserve the sticky header and eight pixels either side of the passage. */
+.tr-board:not(.tr-preview) .tr-paced { max-height: calc(100dvh - 72px); }
+.tr-paced, .tr-reading .tr-right { scroll-margin-block: 64px 8px; }
+
 .tr-paced .tr-verbal-passage, .tr-split .tr-left.tr-verbal-passage {
   font-size: 20px;
   line-height: 31px;

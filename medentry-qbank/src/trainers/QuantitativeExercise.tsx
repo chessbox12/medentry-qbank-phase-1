@@ -80,6 +80,9 @@ function NumericKeypad({ seed, level, data, preview, review, update, finish, tim
     const key = event.key === '=' ? '=' : event.key === ',' && event.code === 'NumpadDecimal' ? '.' : keyboardKey(event.key);
     if (!key) return;
     event.preventDefault();
+    // Typing switches back from button navigation to sequence entry. Otherwise
+    // Enter would click the last focused calculator key instead of entering '='.
+    if (!done && target !== panel.current) panel.current?.focus({ preventScroll: true });
     if (done && event.key === 'Enter') finish(data);
     else enter(key);
   });

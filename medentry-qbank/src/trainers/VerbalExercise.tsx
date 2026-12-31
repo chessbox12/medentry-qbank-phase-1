@@ -1,7 +1,7 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import type { ExerciseProps } from './model';
-import { evidenceSelection, exactEvidence, inferenceItems, keywordRound, keywordSelection, readingFrame, readingRound, selectEvidence, selection, toggleSelection } from './verbal';
+import { evidenceSelection, exactEvidence, inferenceItems, keywordRound, keywordSelection, readingFrame, readingRound, readingScrollDelta, selectEvidence, selection, toggleSelection } from './verbal';
 import '../styles/trainer-verbal.css';
 
 function mark(selected: boolean, answer: boolean, review: boolean) {
@@ -150,6 +150,17 @@ function KeywordScanning({ seed, level, data, preview, review, update, finish, t
   </div>;
 }
 
+function followReadingGroup(container: HTMLDivElement | null) {
+  if (!container?.clientHeight) return;
+  const active = container.querySelectorAll('.tr-reading-current');
+  if (!active.length) return;
+  const top = container.getBoundingClientRect().top;
+  const firstTop = active[0].getBoundingClientRect().top - top;
+  const lastBottom = active[active.length - 1].getBoundingClientRect().bottom - top;
+  const delta = readingScrollDelta(container.clientHeight, firstTop, lastBottom);
+  if (delta) container.scrollTop += delta;
+}
+
 function PacedPassage({ words, breaks, frame, preview }: {
   words: string[];
   breaks: number[];
@@ -157,33 +168,33 @@ function PacedPassage({ words, breaks, frame, preview }: {
   preview: boolean;
 }) {
   const pane = useRef<HTMLDivElement>(null);
-  const current = useRef<HTMLSpanElement>(null);
   const { first, end, progress } = frame;
-  // Track the active group in the local scroll container, including on resize.
-  // Avoid smooth scrolling which can lag behind short word intervals.
+  // Bring the board into view on start, resume and rotation. Scrolling the
+  // document on each frame would fight a learner trying to reach Pause.
   useLayoutEffect(() => {
     const container = pane.current;
     if (preview || !container) return;
-    function follow() {
-      if (!container || !current.current || !container.clientHeight) return;
-      const view = container.getBoundingClientRect();
-      const active = current.current.getBoundingClientRect();
-      const margin = Math.min(48, container.clientHeight / 4);
-      if (active.top < view.top || active.bottom + margin > view.bottom) {
-        container.scrollTop += active.top - view.top - container.clientHeight / 3;
-      }
-    }
-    follow();
-    const observer = new ResizeObserver(follow);
+    const reveal = () => {
+      container.parentElement?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      followReadingGroup(container);
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
     observer.observe(container);
-    return () => observer.disconnect();
+    window.addEventListener('resize', reveal);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', reveal);
+    };
+  }, [preview]);
+  useLayoutEffect(() => {
+    if (!preview) followReadingGroup(pane.current);
   }, [first, preview]);
   return <div className="tr-paced">
     <div className="tr-verbal-passage" ref={pane} aria-label="Paced passage" role="region">
       {words.map((word, i) => <Fragment key={i}>
         {breaks.includes(i) ? <><br /><br /></> : i > 0 ? ' ' : null}
-        <span ref={i === first ? current : undefined}
-          className={i >= first && i < end ? 'tr-reading-current' : 'tr-reading-blur'}>
+        <span className={i >= first && i < end ? 'tr-reading-current' : 'tr-reading-blur'}>
           {word}
         </span>
       </Fragment>)}
@@ -199,11 +210,21 @@ function SpeedReading({ seed, level, elapsedMs, data, preview, review, update, f
   const [reviewIndex, setReviewIndex] = useState(0);
   const frame = readingFrame(words.length, level, elapsedMs);
   const panel = useRef<HTMLDivElement>(null);
-  if (!review && frame.progress < 1) {
-    return <PacedPassage words={words} breaks={breaks} frame={frame} preview={preview} />;
-  }
+  const reading = !review && frame.progress < 1;
   const position = Number(data.position);
   const index = review ? reviewIndex : (questions[position] ? position : 0);
+  useLayoutEffect(() => {
+    const quiz = panel.current;
+    if (preview || review || reading || !quiz) return;
+    quiz.focus({ preventScroll: true });
+    // On narrow screens the question follows the full passage. Show the
+    // prompt as soon as the comprehension timer starts or resumes.
+    const rect = quiz.getBoundingClientRect();
+    if (rect.top < 56 || rect.bottom > window.innerHeight) {
+      quiz.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+  }, [reading, preview, review, index]);
+  if (reading) return <PacedPassage words={words} breaks={breaks} frame={frame} preview={preview} />;
   const { prompt, answer, choices, evidence } = questions[index];
   const key = `question-${index}`;
   const last = index === questions.length - 1;
@@ -211,13 +232,7 @@ function SpeedReading({ seed, level, elapsedMs, data, preview, review, update, f
   function advance(skip: boolean) {
     const next = { ...data, [key]: skip ? '' : data[key], position: String(index + 1) };
     if (last) finish(next);
-    else {
-      update(next);
-      if (panel.current) {
-        panel.current.scrollTop = 0;
-        panel.current.focus({ preventScroll: true });
-      }
-    }
+    else update(next);
   }
 
   return <div className="tr-split tr-reading">

@@ -117,7 +117,8 @@ export function History() {
   const { data, loading, error, refresh } = useAppState();
   const navigate = useNavigate();
   const location = useLocation();
-  const tab: ActivityType = location.pathname.endsWith('/subtest') ? 'subtest' : location.pathname.endsWith('/full-exam') ? 'full' : 'practice';
+  const path = location.pathname.replace(/\/+$/, '');
+  const tab: ActivityType = path.endsWith('/subtest') ? 'subtest' : path.endsWith('/full-exam') ? 'full' : 'practice';
   const { section, categories, category, categoryId, attemptState } = useMemo(() => {
     const params = new URLSearchParams(location.search);
     const section = sectionForHistory(params.get('subtest'));
@@ -138,7 +139,11 @@ export function History() {
   const [view, setView] = useState<'attempts' | 'questions'>(origin?.view ?? 'attempts');
   const overview = tab !== 'practice' && !tools && status === 'all' && !(tab === 'full' && section);
   const selectedSection = section || 'VR';
-  const [removeId, setRemoveId] = useState('');
+  const [clearTarget, setClearTarget] = useState<{ id: string; restart: boolean }>();
+  const pendingClear = clearTarget && data?.attempts.find(attempt => attempt.id === clearTarget.id
+    && attempt.status !== 'submitted' && canUseAttempt(data, attempt)
+    && (!clearTarget.restart || attempt.bankVersion !== data.bankVersion));
+  const removeId = pendingClear?.id ?? '';
   const [from, setFrom] = useState(origin?.from ?? '');
   const [to, setTo] = useState(origin?.to ?? '');
   const [questionRows, setQuestionRows] = useState<HistoryQuestion[]>([]);
@@ -212,7 +217,7 @@ export function History() {
     actionRef.current = '';
     setBusy(false);
     setActionError('');
-    setRemoveId('');
+    setClearTarget(undefined);
   }, [location.key, tools, view, from, to]);
   const previousTab = useRef(tab);
   useLayoutEffect(() => {
@@ -224,14 +229,14 @@ export function History() {
     setTo('');
     setReviewStatus('all');
   }, [tab]);
-  const openRemove = (trigger: HTMLButtonElement, id: string) => {
+  const openRemove = (trigger: HTMLButtonElement, id: string, restart = false) => {
     removeTriggerRef.current = trigger;
     setActionError('');
-    setRemoveId(id);
+    setClearTarget({ id, restart });
   };
   const closeRemove = () => {
     if (actionRef.current) return;
-    setRemoveId('');
+    setClearTarget(undefined);
     setActionError('');
     requestAnimationFrame(() => {
       if (removeTriggerRef.current?.isConnected && !removeTriggerRef.current.matches(':disabled')) removeTriggerRef.current.focus();
@@ -327,7 +332,7 @@ export function History() {
       await api.remove(attemptId);
       if (!isCurrent()) { void refresh().catch(() => undefined); return; }
       setRemovedAttemptIds((current) => new Set(current).add(attemptId));
-      setRemoveId('');
+      setClearTarget(undefined);
       try { await refresh(); }
       catch { if (isCurrent()) setActionError('The attempt was cleared, but History could not be refreshed. Reload History to synchronise it.'); }
     }
@@ -372,6 +377,7 @@ export function History() {
       removed = true;
       if (!isCurrent()) { void refresh().catch(() => undefined); return; }
       setRemovedAttemptIds((current) => new Set(current).add(attempt.id));
+      setClearTarget(undefined);
       if (attempt.activityType === 'practice') {
         try { await refresh(); } catch { /* Practice setup can still be reopened safely. */ }
         if (isCurrent()) navigate('/ucat/qbank/practice/subtest');
@@ -407,13 +413,13 @@ export function History() {
     setTo('');
     setReviewStatus('all');
     setActionError('');
-    setRemoveId('');
+    setClearTarget(undefined);
   };
   const changeView = (value: 'attempts' | 'questions') => {
     if (value !== view) cancelPendingAction();
     setView(value);
     setActionError('');
-    setRemoveId('');
+    setClearTarget(undefined);
   };
 
   const historyRoutes: Record<ActivityType, string> = {
@@ -476,7 +482,8 @@ export function History() {
             {canRetry && <button className="text-button" disabled={busy} onClick={() => retry(attempt)}>RETRY</button>}
           </> : available && <>
             {restartRequired
-              ? <button className="text-button" disabled={busy} onClick={() => restart(attempt)}>CLEAR &amp; RESTART</button>
+              ? <button className="text-button" disabled={busy} aria-haspopup="dialog"
+                onClick={event => openRemove(event.currentTarget, attempt.id, true)}>CLEAR &amp; RESTART</button>
               : <button className="text-button" disabled={busy} onClick={() => navigate(`/attempt/${attempt.id}`)}>CONTINUE</button>}
             <button className="icon-button" disabled={busy} aria-label={`Delete ${attempt.label}`} onClick={(event) => openRemove(event.currentTarget, attempt.id)}><Trash2 size={16} /></button>
           </>}
@@ -566,8 +573,13 @@ export function History() {
         updateFilters(tab === 'subtest' ? section : '', '', 'all', false);
       }
     }}>{overview ? 'Filters and questions' : 'Back to mock list'}</button>}
-    {removeId && <ClearAttemptDialog title="Clear this unfinished attempt?"
-      onCancel={closeRemove} onConfirm={remove} busy={busy} error={actionError}>
+    {pendingClear && <ClearAttemptDialog
+      title={clearTarget?.restart ? 'Restart with the updated question bank?' : 'Clear this unfinished attempt?'}
+      confirmLabel={clearTarget?.restart ? 'CLEAR & RESTART' : 'CLEAR'}
+      onCancel={closeRemove} onConfirm={clearTarget?.restart ? () => restart(pendingClear) : remove}
+      busy={busy} error={actionError}>
+      {clearTarget?.restart && <>This clears the unfinished {pendingClear.label} and {pendingClear.activityType === 'practice'
+        ? 'returns to Practice setup' : 'starts a new attempt'}. </>}
       Its local answers, flags and timer state will be removed. Completed results remain immutable.
     </ClearAttemptDialog>}
   </div></Shell>;

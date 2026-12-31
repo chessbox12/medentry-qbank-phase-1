@@ -826,7 +826,8 @@ test('official mock shells stay unavailable under pointer, keyboard and stale cl
 test('History refreshes a quit rehearsal behind the Complete filter and recovers from a failed refresh', async ({ page, request }) => {
   const active = await startAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
   await page.clock.install();
-  await page.goto('/ucat/qbank/history/subtest?attemptState=complete');
+  await page.goto('/ucat/qbank/history/subtest/?attemptState=complete');
+  await expect(page.getByRole('tab', { name: 'Subtest Mocks' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('heading', { name: 'No matching attempts' })).toBeVisible();
   expect((await request.post(`${apiRoot}/test/expire/${active.id}`)).ok()).toBeTruthy();
   await page.route('**/api/bootstrap', route => route.fulfill({ status: 503, json: { error: 'offline' } }), { times: 1 });
@@ -1085,6 +1086,52 @@ for (const destination of ['same tab', 'question tools']) {
   });
 }
 
+function historyRestartDialog(page: Page) {
+  return page.getByRole('dialog', { name: 'Restart with the updated question bank?' });
+}
+
+async function confirmHistoryRestart(page: Page) {
+  await historyRestartDialog(page).getByRole('button', { name: 'CLEAR & RESTART', exact: true }).click();
+}
+
+test('Full Mock History keeps a stale attempt until confirmed and lets a failed clear be retried on mobile', async ({ page, request }) => {
+  const stale = await startAttempt(request, { activityType: 'full', definitionId: 'phase1-full-rehearsal' });
+  expect((await request.post(`${apiRoot}/test/stale/${stale.id}`)).ok()).toBeTruthy();
+  const mutations: string[] = [];
+  page.on('request', req => {
+    if (['DELETE', 'POST'].includes(req.method()) && new URL(req.url()).pathname.startsWith('/api/attempts')) {
+      mutations.push(req.method());
+    }
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/ucat/qbank/history/full-exam/');
+  await page.reload();
+  const restart = page.locator('.history-row', { hasText: stale.label }).getByRole('button', { name: 'CLEAR & RESTART' });
+  const prompt = historyRestartDialog(page);
+  await restart.click();
+  await expect(prompt).toContainText(stale.label);
+  await expect(prompt.getByRole('button', { name: 'CANCEL' })).toBeFocused();
+  await expectNoHorizontalOverflow(page);
+  await page.keyboard.press('Escape');
+  await expect(restart).toBeFocused();
+  expect(mutations).toEqual([]);
+  await expectStaleMockRetained(request, stale.id);
+
+  await page.route(`**/api/attempts/${stale.id}`, route =>
+    route.fulfill({ status: 503, json: { error: 'Clear failed' } }), { times: 1 });
+  await restart.click();
+  await confirmHistoryRestart(page);
+  await expect(prompt.getByRole('alert')).toHaveText('Clear failed');
+  await expect(prompt.getByRole('button', { name: 'CANCEL' })).toBeFocused();
+  await expectStaleMockRetained(request, stale.id);
+  await confirmHistoryRestart(page);
+  await expect(page).toHaveURL(/\/attempt\//);
+  expect(mutations).toEqual(['DELETE', 'DELETE', 'POST']);
+  const replacement = page.url().split('/').at(-1);
+  expect(replacement).not.toBe(stale.id);
+  await request.delete(`${apiRoot}/attempts/${replacement}`);
+});
+
 test('a History restart cannot hijack or flash loading over a newer Practice route', async ({ page, request }) => {
   const stalePractice = await startAttempt(request, { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' });
   expect((await request.post(`${apiRoot}/test/stale/${stalePractice.id}`)).ok()).toBeTruthy();
@@ -1106,6 +1153,7 @@ test('a History restart cannot hijack or flash loading over a newer Practice rou
     await page.goto('/ucat/qbank/history');
     await page.route('**/api/bootstrap', delayRefresh);
     await page.locator('.history-row', { hasText: stalePractice.label }).getByRole('button', { name: 'CLEAR & RESTART' }).click();
+    await confirmHistoryRestart(page);
     await refreshStarted;
     await page.getByRole('link', { name: 'Practice', exact: true }).click();
     await expect(page).toHaveURL(/\/ucat\/qbank\/practice\/subtest$/);
@@ -1195,6 +1243,7 @@ test('cancelled History delete, retry and restart reconcile without replacing th
     await page.goto('/ucat/qbank/history');
     await page.getByRole('tab', { name: 'Subtest Mocks' }).click();
     await page.locator('.history-row', { hasText: staleSubtest.label }).getByRole('button', { name: 'CLEAR & RESTART' }).click();
+    await confirmHistoryRestart(page);
     await replacementStarted;
     await page.getByRole('link', { name: 'Full Mocks', exact: true }).click();
     await expect(page).toHaveURL(/\/ucat\/qbank\/full-exam-mocks$/);
@@ -1277,6 +1326,7 @@ test('an older delayed bootstrap cannot replace newer History restart state', as
 
     await page.route('**/api/attempts', delayReplacement);
     await staleRow.getByRole('button', { name: 'CLEAR & RESTART' }).click();
+    await confirmHistoryRestart(page);
     await replacementStarted;
     await page.getByRole('link', { name: 'Full Mocks', exact: true }).click();
     releaseReplacement();

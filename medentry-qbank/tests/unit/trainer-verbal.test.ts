@@ -6,7 +6,7 @@ import { scoreRound, startRound } from '../../src/trainers/catalogue.js';
 import { emptyStore, parseStore } from '../../src/trainers/progress.js';
 import {
   exactEvidence, inferenceItems, inferenceRound, keywordRound, keywordScore, readingDurationMs, readingFrame, readingPace,
-  readingRound, scoreVerbal, selectEvidence, selection, toggleSelection,
+  readingRound, readingScrollDelta, scoreVerbal, selectEvidence, selection, toggleSelection,
 } from '../../src/trainers/verbal.js';
 
 function score(id: ScoringProps['id'], seed: number, level: number, data: Answers) {
@@ -238,6 +238,24 @@ describe('Keyword Scanning Trainer', () => {
 });
 
 describe('Speed Reading Trainer', () => {
+  it('keeps a full group visible across wrapped lines and paragraph gaps without moving an already visible group', () => {
+    expect(readingScrollDelta(244, 30, 142)).toBe(0);
+    // The first word at 150px used to pass the bottom-margin check even
+    // though the final word after a paragraph break was outside the pane.
+    expect(readingScrollDelta(244, 150, 251)).toBeGreaterThan(0);
+    for (const height of [152, 244, 316, 524]) {
+      for (const groupHeight of [21, 75, 129, height]) {
+        for (const top of [-220, -10, 0, 50, 140, 320, 790]) {
+          const bottom = top + groupHeight;
+          const delta = readingScrollDelta(height, top, bottom);
+          expect(top - delta).toBeGreaterThanOrEqual(0);
+          expect(bottom - delta).toBeLessThanOrEqual(height);
+          expect(readingScrollDelta(height, top - delta, bottom - delta)).toBe(0);
+        }
+      }
+    }
+  });
+
   it('uses the elapsed clock, gives the final partial chunk its actual duration and resumes without drift', () => {
     expect(readingFrame(8, 1, 999)).toMatchObject({ first: 0, end: 3 });
     expect(readingFrame(8, 1, 1_000)).toMatchObject({ first: 3, end: 6 });

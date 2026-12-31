@@ -546,6 +546,15 @@ export function readingFrame(wordCount: number, level: number, elapsedMs: number
   return { first, end: Math.min(wordCount, first + chunkSize), progress: Math.min(1, word / wordCount) };
 }
 
+// A group can wrap over several lines or straddle the gap between paragraphs.
+// Leave some text above it without pushing the end of the group below the pane.
+export function readingScrollDelta(height: number, firstTop: number, lastBottom: number) {
+  const spare = Math.max(0, height - (lastBottom - firstTop));
+  const margin = Math.min(48, height / 4, spare / 2);
+  if (firstTop >= 0 && lastBottom + margin <= height) return 0;
+  return firstTop - Math.min(height / 3, spare - margin);
+}
+
 function matches(words: string[], label: string) {
   const components = label.split(' ');
   return words.flatMap((_, start) => {
