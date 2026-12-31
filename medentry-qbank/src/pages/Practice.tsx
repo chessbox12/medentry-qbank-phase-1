@@ -14,6 +14,9 @@ import type { ResponseValue, ReviewQuestion, Section } from '../types';
 type Step = 'subtest' | 'category' | 'time';
 const practiceRoot = '/ucat/qbank/practice';
 const qrMinimumCategories = 4;
+// Practice can be unmounted and reopened while its POST is still in flight.
+// The stable refresh callback identifies this app instance across those routes.
+const pendingStarts = new WeakMap<() => Promise<unknown>, Promise<unknown>>();
 
 // The category is also a persisted selection and an API key. Translate only
 // the visible copy, including the summary shown when a selection is restored.
@@ -279,12 +282,21 @@ export function Practice() {
     startOperationRef.current += 1;
     clearOperationRef.current += 1;
     setDialog(null);
-    if (startPendingRef.current || clearPendingRef.current) {
+    clearPendingRef.current = false;
+    const pending = pendingStarts.get(refresh);
+    startPendingRef.current = !!pending;
+    setBusy(!!pending);
+    if (!pending) return;
+    // A late result may update History, but must not redirect this visit.
+    let observing = true;
+    const settled = () => {
+      if (!observing) return;
       startPendingRef.current = false;
-      clearPendingRef.current = false;
       setBusy(false);
-    }
-  }, [location.pathname]);
+    };
+    void pending.then(settled, settled);
+    return () => { observing = false; };
+  }, [location.key, refresh]);
   const closeDialog = () => {
     if (clearPendingRef.current) return;
     setDialog(null);
@@ -356,14 +368,16 @@ export function Practice() {
           throw new Error('The practice history has changed. Reload QBank before retrying.');
         }
       }
-      const attempt = await api.start({ activityType: 'practice', section: activeSection, categories: selectedCategories,
+      const creation = api.start({ activityType: 'practice', section: activeSection, categories: selectedCategories,
         questionCount: mode === 'untimed' ? untimedCount : count,
         ...(adaptive && !retryIncorrect ? {challenge:recommendation.level} : {}),
         ...(mode==='timed' && extraTime!==1 ? {extraTime} : {}),
         mode, retryQuestionIds, expectedBankVersion: data.bankVersion });
-      if (!isCurrent()) { void refresh().catch(() => undefined); return; }
-      try { await refresh(); } catch { /* The destination loads the created attempt directly. */ }
+      pendingStarts.set(refresh, creation);
+      const attempt = await creation.finally(() => pendingStarts.delete(refresh));
+      // The clock is already running. The player reads the attempt directly.
       if (isCurrent()) navigate(`/attempt/${attempt.id}`);
+      void refresh().catch(() => undefined);
     } catch (cause) {
       if (isCurrent()) setActionError(cause instanceof Error ? cause.message : 'Practice could not be started.');
     } finally {
@@ -468,6 +482,7 @@ export function Practice() {
     if (unitsAreValid) setCount(untimedCount);
   }, [activeSection, data, eligibleQuestionCount, mode, step, supportedQuestionCounts, timedCountIsValid, unitsAreValid, untimedCount]);
   const chooseMode = (value: 'timed' | 'untimed') => {
+    if (mode === value) return;
     editConfiguration();
     setMode(value);
     if (value === 'untimed') {
@@ -487,6 +502,8 @@ export function Practice() {
     }
   };
   const handleTimingKeys = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
+      || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const nextMode = event.key === 'Home' ? 'timed'
       : event.key === 'End' ? 'untimed'
         : event.key === 'ArrowRight' || event.key === 'ArrowLeft' ? (mode === 'timed' ? 'untimed' : 'timed')

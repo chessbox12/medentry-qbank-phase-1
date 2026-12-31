@@ -274,6 +274,72 @@ describe('private question import boundary', () => {
     }
   });
 
+  it.each([true, false])('checks declared VR types before accepting either old or fresh approvals (TFCT %s)', tfct => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-vr-declarations-'));
+    const output = join(directory, 'synthetic', 'private');
+    const passage = syntheticVrCapture(tfct).passages[0];
+    const renderer = tfct ? 'tfct' : 'single';
+    const format = tfct ? 'true_false_cant_tell' : 'single_choice';
+    const valid = { ...passage, section: 'VR', format, renderer,
+      questions: passage.questions.map(question => ({ ...question, renderer })) };
+    const neighbour = syntheticVrRoot().passages[0];
+    const approve = (input: unknown) => {
+      const audits = auditSource(input, 'VR');
+      const manifest = candidateManifest(audits, 'VR');
+      for (const audit of audits) manifest.entries[audit.sourceRef] = { validated: true, sourceDigest: audit.sourceDigest };
+      return manifest;
+    };
+    const run = (input: unknown, manifest: ValidationManifest) =>
+      importSource(input, 'VR', manifest, directory, join(output, 'assets', 'vr'), output);
+    const original = { passages: [passage, neighbour] };
+    const declared = { passages: [valid, neighbour] };
+    const old = approve(original);
+    expect(run(original, old).questions).toHaveLength(8);
+    expect(run(declared, approve(declared)).questions.slice(0, 4).map(q => q.renderer)).toEqual(Array(4).fill(renderer));
+    for (const patch of [{ section: 'VR' }, { format }, { renderer }, { questions: valid.questions }]) {
+      const updated = { passages: [{ ...passage, ...patch }, neighbour] };
+      expect(run(updated, old).summary.exclusionReasons).toEqual({ 'validation-digest-mismatch': 4 });
+    }
+    for (const [changed, reason] of [
+      [{ ...passage, section: 'QR' }, 'conflicting-passage-section'],
+      [{ ...passage, format: tfct ? 'single_choice' : 'true_false_cant_tell' }, 'conflicting-passage-format'],
+      [{ ...passage, renderer: 'yesno' }, 'conflicting-renderer'],
+      [{ ...valid, questions: valid.questions.map((q, i) => i === 1 ? { ...q, __passageReview: { validated: false } } : q) }, 'inconsistent-passage-group'],
+      [{ ...passage, questions: passage.questions.map((q, i) => i === 2 ? { ...q, renderer: tfct ? 'single' : 'tfct' } : q) }, 'conflicting-renderer'],
+    ] as const) {
+      const input = { passages: [changed, neighbour] };
+      for (const source of [input, JSON.parse(JSON.stringify(recordsFromRoot(input)))]) {
+        const audits = auditSource(source, 'VR');
+        expect(audits.some(item => item.reasons.includes(reason))).toBe(true);
+        expect(Object.keys(candidateManifest(audits, 'VR').entries)).toHaveLength(4);
+        for (const manifest of [old, approve(source)]) {
+          const bundle = run(source, manifest);
+          expect(bundle.summary).toMatchObject({ imported: 4, excluded: 4 });
+          expect(bundle.questions.map(q => q.source.ref)).toEqual(audits.slice(4).map(a => a.sourceRef));
+        }
+      }
+    }
+  });
+
+  it.each(['DM', 'QR'] as const)('rejects contradictory renderer metadata in %s without dropping table declarations', section => {
+    const single = { ...cleanRecord(), section, images: [], renderer: 'single' };
+    const table = { ...single, renderer: 'table', tables: [{ location: 'question', rows: [['Label'], ['Value']] }] };
+    for (const record of [single, table]) {
+      expect(auditSource([record], section)[0].eligible).toBe(true);
+      for (const renderer of [null, 'yesno', [], record === single ? 'table' : 'single']) {
+        expect(auditSource([{ ...record, renderer }], section)[0].reasons).toContain('conflicting-renderer');
+      }
+    }
+  });
+
+  it('keeps five-statement answers on the Yes/No renderer even when a table is present', () => {
+    const statements = Array.from({ length: 5 }, (_, i) => ({ statement: 'Synthetic condition ' + i, answer: 'Yes' }));
+    const record = { ...cleanRecord(), images: [], statements, format: 'five_yes_no', correct_answer: statements.map(s => s.answer),
+      choices: {}, tables: [{ location: 'question', rows: [['Label'], ['Value']] }] };
+    expect(auditSource([{ ...record, renderer: 'yesno' }], 'DM')[0].eligible).toBe(true);
+    expect(auditSource([{ ...record, renderer: 'table' }], 'DM')[0].reasons).toContain('conflicting-renderer');
+  });
+
   it.each(['DM', 'QR'] as const)('rejects conflicting answer formats and whitespace-only option differences in %s', section => {
     const base = { ...cleanRecord(), section, images: [] };
     const statements = Array.from({ length: 5 }, (_, i) => ({ statement: 'Example ' + i, answer: 'No' }));

@@ -49,7 +49,7 @@ const sourceDecisionKeys = ['complete', 'validated', 'mediaReviewed', 'answer_st
 function contentProjection(record: SourceRecord) {
   const keys = ['section', 'format', 'group_id', 'stimulus', 'prompt_or_combined_text', 'choices', 'statements', 'correct_answer', 'explanation', 'explanation_read', 'suggested_topics', 'tables', 'visuals', 'images', 'check'];
   // Bind optional source evidence without changing digests for records that never had it.
-  const reviewKeys = [...sourceDecisionKeys, 'correct_answer_text'];
+  const reviewKeys = [...sourceDecisionKeys, 'correct_answer_text', 'renderer'];
   if (text(record.section) === 'VR') reviewKeys.push('__passageReview', '__passageMembers');
   keys.push(...reviewKeys.filter((key) => Object.hasOwn(record, key)));
   return Object.fromEntries(keys.map((key) => [key, record[key]]));
@@ -174,7 +174,7 @@ function flattenSource(root: unknown): SourceRecord[] {
       const groupSeed = explicitPassageId ? `id:${explicitPassageId}` : passageText ? `text:${passageText}` : '';
       const groupId = groupSeed ? `vrg-${createHash('sha256').update(groupSeed).digest('hex').slice(0, 24)}` : '';
       const questions = Array.isArray(passage.questions) ? passage.questions : [];
-      const decisions = [...sourceDecisionKeys, 'explanation_read', 'check',
+      const decisions = [...sourceDecisionKeys, 'explanation_read', 'check', 'section', 'format', 'renderer',
         ...(hasNestedMedia(passage) ? mediaKeys : [])].filter(key => Object.hasOwn(passage, key));
       const review = Object.fromEntries(decisions.map(key => [key, passage[key]]));
       // An empty revision can withdraw a previously approved passage. Keep
@@ -187,6 +187,8 @@ function flattenSource(root: unknown): SourceRecord[] {
         const question = object(value) ? (questions.length === 4 ? normalizeVrCapture(value) : value) : { __malformedSourceRecord: true };
         // Two partial source passages must never combine into one complete group.
         const conflict = (Object.hasOwn(question, 'stimulus') && text(question.stimulus) !== passageText)
+          || (decisions.length > 0 && Object.hasOwn(question, '__passageReview')
+            && canonical(question.__passageReview) !== canonical(review))
           || (Object.hasOwn(question, 'group_id') && (!text(question.group_id)
             || ![groupId, explicitPassageId].includes(text(question.group_id))));
         return {
@@ -421,6 +423,14 @@ function sourceReviewIssues(record: SourceRecord, choice?: [string, string], sco
   return reasons;
 }
 
+// Optional declarations can veto the derived renderer. They may never
+// override the answer format or turn an incomplete table into a valid one.
+export function rendererFor(format: string, hasTable: boolean): ImportedQuestion['renderer'] {
+  if (format === 'five_yes_no') return 'yesno';
+  if (format === 'true_false_cant_tell') return 'tfct';
+  return hasTable ? 'table' : 'single';
+}
+
 export function auditRecord(record: SourceRecord, section: ImportSection, index: number, assetsRoot?: string): AuditRecord {
   const reasons: string[] = [];
   if (record.__malformedSourceRecord) reasons.push('malformed-source-record');
@@ -445,7 +455,15 @@ export function auditRecord(record: SourceRecord, section: ImportSection, index:
   if (sourceIdentity(record).malformed) reasons.push('malformed-source-ids');
   if (!['single_choice', 'five_yes_no', 'true_false_cant_tell'].includes(format)) reasons.push('unsupported-format');
   if ((format === 'five_yes_no' && section !== 'DM') || (format === 'true_false_cant_tell' && section !== 'VR')) reasons.push('section-format-mismatch');
+  const renderer = rendererFor(format, hasQuestionTable(record));
+  if (Object.hasOwn(record, 'renderer') && text(record.renderer) !== renderer) reasons.push('conflicting-renderer');
   if (section === 'VR') {
+    const passage = record.__passageReview;
+    if (object(passage)) {
+      if (Object.hasOwn(passage, 'section') && text(passage.section) !== section) reasons.push('conflicting-passage-section');
+      if (Object.hasOwn(passage, 'format') && text(passage.format) !== format) reasons.push('conflicting-passage-format');
+      if (Object.hasOwn(passage, 'renderer') && text(passage.renderer) !== renderer) reasons.push('conflicting-renderer');
+    }
     if (!/^vrg-[a-f0-9]{24}$/.test(text(record.group_id))) reasons.push(text(record.group_id) ? 'invalid-vr-passage-group' : 'missing-vr-passage-group');
     if (!text(record.stimulus)) reasons.push('missing-vr-stimulus');
     if (record.__partialVrPassage) reasons.push('invalid-vr-passage-size');

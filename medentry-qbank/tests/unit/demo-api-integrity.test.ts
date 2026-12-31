@@ -583,6 +583,14 @@ describe('static demo attempt integrity', () => {
     const graded = await demoApi.submit(a.id);
     expect(graded.score).toMatchObject({ unanswered: a.questions.length, incorrect: 0, earned: 0 });
     expect((await demoApi.attempt(a.id)).responses).toEqual(responses);
+    const data = await demoApi.bootstrap();
+    expect(canPracticeAgain(graded, data)).toBe(true);
+    expect(canPracticeAgain(data.attempts[0], data)).toBe(true);
+    expect(data.retryAvailability?.[section]?.count).toBe(a.questions.length);
+    const retry = await demoApi.retry(a.id);
+    expect(retry.questionIds[section]).toEqual(a.questionIds[section]);
+    expect(retry.responses).toEqual({});
+    expect((await demoApi.attempt(a.id)).responses).toEqual(responses);
   });
 
   it('identifies a damaged practice response and keeps the original until the learner corrects it', async () => {

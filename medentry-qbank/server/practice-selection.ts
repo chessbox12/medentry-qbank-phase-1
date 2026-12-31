@@ -1,6 +1,6 @@
 import type { Attempt, PublicQuestion, ReviewQuestion, Section } from '../src/types.js';
 import { definitions, questionById, questionIds as rehearsalIds, responseScore } from './fixtures.js';
-import { hasValidScore, validSection } from '../src/scoreIntegrity.js';
+import { hasValidScore, isUnanswered, validSection } from '../src/scoreIntegrity.js';
 import { isValidQuestionResponse } from './response-validation.js';
 import { adaptPool, type Challenge } from '../src/adaptivePractice.js';
 
@@ -119,8 +119,11 @@ export function hasRetryReview(attempt: Attempt, lookup?: ActiveQuestion): attem
     || Object.entries(questionIds).some(([key, list]) => key !== section && (!Array.isArray(list) || list.length))
     || Object.keys(responses).some(id => !unique.has(id))) return false;
   return review.every((q, i) => {
-    if (q.section !== section || q.id !== ids[i] || !q.category
-      || (Object.hasOwn(responses, q.id) && !isValidQuestionResponse(q, responses[q.id]))) return false;
+    if (q.section !== section || q.id !== ids[i] || !q.category) return false;
+    // Earlier Practice records stored blank choices explicitly. Apply the
+    // same omission rule as grading, keeping rehearsal snapshots strict.
+    if (Object.hasOwn(responses, q.id) && !isValidQuestionResponse(q, responses[q.id])
+      && !(attempt.activityType === 'practice' && isUnanswered(responses[q.id]))) return false;
     // Check even correct answers. Only the metadata must still match,
     // never substitute a live answer key for a saved one.
     if (!lookup) return true;

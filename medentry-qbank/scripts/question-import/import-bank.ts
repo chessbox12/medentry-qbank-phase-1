@@ -4,7 +4,7 @@ import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ImportBundle, ImportedAsset, ImportedAssetRole, ImportedQuestion, ImportSection, SourceRecord, ValidationEntry, ValidationManifest } from './contract.js';
 import { conflictsWithView, parseImportJson } from './contract.js';
-import { assertOutputWithin, auditSource, choiceEntries, hasExplanationVisual, hasQuestionVisual, questionTable, recordsFromRoot, resolveSourceAsset, singleChoiceMatches, sourceImages, supportedAssetType, unsupportedExplanationSource } from './validate.js';
+import { assertOutputWithin, auditSource, choiceEntries, hasExplanationVisual, hasQuestionVisual, questionTable, recordsFromRoot, rendererFor, resolveSourceAsset, singleChoiceMatches, sourceImages, supportedAssetType, unsupportedExplanationSource } from './validate.js';
 
 function object(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -150,7 +150,7 @@ function toQuestion(record: SourceRecord, section: ImportSection, ref: string, d
     id: `imported-${ref}`,
     section,
     category: Array.isArray(record.suggested_topics) && text(record.suggested_topics[0]) ? text(record.suggested_topics[0]) : format === 'true_false_cant_tell' ? 'T/F/CT' : 'Uncategorised',
-    renderer: format === 'five_yes_no' ? 'yesno' : format === 'true_false_cant_tell' ? 'tfct' : table ? 'table' : 'single',
+    renderer: rendererFor(format, Boolean(table)),
     prompt: text(record.prompt_or_combined_text),
     correct: typeof correct === 'object' ? Object.fromEntries(Object.entries(correct).map(([key, value]) => [key, value.toLowerCase() === 'yes' ? 'Yes' : 'No'])) : correct,
     explanation: text(record.explanation),

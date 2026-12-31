@@ -1673,6 +1673,103 @@ test('Practice setup rail exposes current and keyboard-operable completed steps'
   await expect(page).toHaveURL(/practice\/subtest$/);
 });
 
+test('a timed Practice opens question one while the history refresh is still pending', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: /^Verbal Reasoning/ }).click();
+  await page.getByRole('button', { name: 'All Verbal Reasoning Question Types' }).click();
+  const timed = page.getByRole('tab', { name: 'TIMED', exact: true });
+  const untimed = page.getByRole('tab', { name: 'UNTIMED', exact: true });
+  await untimed.click();
+  const units = page.getByRole('spinbutton');
+  await units.fill('2');
+  await untimed.press('End');
+  await untimed.click();
+  await expect(units).toHaveValue('2');
+  await untimed.press('Home');
+  const eight = page.getByRole('button', { name: /— 8 Questions$/ });
+  await eight.click();
+  await timed.press('Home');
+  await timed.dispatchEvent('keydown', { key: 'ArrowLeft', altKey: true });
+  await expect(timed).toHaveAttribute('aria-selected', 'true');
+  await expect(eight).toHaveAttribute('aria-pressed', 'true');
+
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/bootstrap', async route => {
+    await gate;
+    await route.fulfill({ status: 503, json: { error: 'History temporarily unavailable' } });
+  });
+  try {
+    const refresh = page.waitForRequest('**/api/bootstrap');
+    const result = await startAndReadAttempt(page);
+    createdAttemptId = result.id;
+    await refresh;
+    expect(result.request).toMatchObject({ mode: 'timed', section: 'VR', questionCount: 8 });
+    expect(result.attempt.questionIds.VR).toHaveLength(8);
+    expect(result.attempt.deadline).not.toBeNull();
+    await expect(page.locator('.exam-status')).toContainText('1 of 8');
+    await expect(page.getByRole('timer')).toContainText('Time remaining');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('.option-row').first().click();
+    const answer = page.getByRole('radio').first();
+    await expect(answer).toBeChecked();
+    const failed = page.waitForResponse('**/api/bootstrap');
+    release();
+    expect((await failed).status()).toBe(503);
+    await expect(answer).toBeChecked();
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(page.locator('.exam-status')).toContainText('2 of 8');
+  } finally {
+    release();
+  }
+});
+
+for (const destination of ['Category', 'History'] as const) {
+  test(`returning from ${destination} while Practice is being created cannot start a second attempt`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/ucat/qbank/practice/subtest');
+    await page.getByRole('button', { name: /^Verbal Reasoning/ }).click();
+    await page.getByRole('button', { name: 'All Verbal Reasoning Question Types' }).click();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let posts = 0;
+    await page.route('**/api/attempts', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      posts++;
+      await gate;
+      const response = await route.fetch();
+      createdAttemptId = (await response.json()).id;
+      await route.fulfill({ response });
+    });
+    const start = page.getByRole('button', { name: 'START PRACTICE' });
+    try {
+      await start.click();
+      await expect.poll(() => posts).toBe(1);
+      await expect(start).toBeDisabled();
+      if (destination === 'History') {
+        await page.getByRole('link', { name: 'History', exact: true }).click();
+        await expect(page.getByRole('heading', { name: 'QBank History' })).toBeVisible();
+        await page.goBack();
+      } else {
+        await page.goBack();
+        await expect(page.getByRole('heading', { name: 'Category' })).toBeVisible();
+        await page.goForward();
+      }
+      await expect(page).toHaveURL(/practice\/time$/);
+      await expect(start).toBeDisabled();
+      await expect(page.getByRole('tab', { name: 'UNTIMED', exact: true })).toBeDisabled();
+      release();
+      await expect(page.locator('.incomplete-banner')).toContainText('1 incomplete QBank practice attempt');
+      await expect(start).toBeEnabled();
+      await expect(page).toHaveURL(/practice\/time$/);
+      expect(posts).toBe(1);
+    } finally {
+      release();
+    }
+  });
+}
+
 test('a delayed Practice start cannot replace a newer client route', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/ucat/qbank/practice/subtest');
