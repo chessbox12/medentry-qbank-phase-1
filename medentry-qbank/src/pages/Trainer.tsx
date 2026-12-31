@@ -299,6 +299,9 @@ function Session({ id }: { id: TrainerId }) {
         {unsaved && <> <button className="text-button" onClick={retrySave}>Try saving again</button></>}
       </p>}
       {conflict && <p role="status">Progress changed in another tab. The latest saved round is shown.</p>}
+      {setup && !!store.unverifiedHistory?.length && <p role="status">
+        Some saved results could not be verified. They are still stored in this browser and excluded from your scores and rank.
+      </p>}
       <div className="tr-info">
         <button aria-expanded={expanded} aria-controls="tr-instructions" onClick={() => setExpanded(!expanded)}>Instructions <ChevronDown size={16} /></button>
         {(!running || id === 'venn-diagram' || id === 'syllogisms' || id === 'graph-table') &&

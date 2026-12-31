@@ -9,7 +9,8 @@ export type Answers = Record<string, string>;
 export interface ScoringProps {
   id: TrainerId;
   // Unversioned Inference drafts and results used one passage for all three questions.
-  inferenceVersion?: 2;
+  // Version 3 spreads clues beyond the fixed locations used by version 2.
+  inferenceVersion?: 2 | 3;
   // Unversioned Syllogisms treated 'some' as a single existential witness.
   // Version 2 is also used by existing QBank sets. Version 3 adds partial overlaps.
   syllogismVersion?: 2 | 3;

@@ -22,7 +22,7 @@ type SavePayload = Parameters<typeof api.save>[1];
 
 function newSaveQueue() {
   return {
-    sectionChanged: false,
+    invalidated: false,
     tail: Promise.resolve(),
     failures: new Map<string, { payload: SavePayload; message: string }>(),
     missingVisits: new Map<number, SavePayload>(),
@@ -245,19 +245,31 @@ export function Exam() {
     attemptId === id && attemptStatus === 'active' && !prescoreOpen && !navigatorOpen && !reportOpen
       && !quitOpen && !confirmOpen && !timeExpiredOpen && !submissionBusy && !quitBusy && !timeDecisionBusy, practiceNowRef);
 
+  // A submission in another tab or an expired rehearsal can turn an in-flight
+  // PATCH into a successful read of a locked attempt. Stop all queued edits,
+  // including retries, without taking over a newer visit.
+  const stopEditing = useCallback((queue: ReturnType<typeof newSaveQueue>, attemptId: string, status?: Attempt['status']) => {
+    queue.invalidated = true;
+    if (!mountedRef.current || saveQueue.current !== queue || attemptRef.current?.id !== attemptId) return;
+    if (status === 'submitted') {
+      navigate(`/results/${attemptId}`, { replace: true });
+      void refresh().catch(() => undefined);
+    } else setLoadVersion(version => version + 1);
+  }, [navigate, refresh]);
+
   // Answers and flags are absolute. Practice moves also record distinct visits.
   // A flush reads failures *inside* the queue, after any newer corrections.
   const enqueueSave = useCallback((attemptId: string, payload: SavePayload | 'flush') => {
     const queue = saveQueue.current;
     const source = attemptRef.current;
     const practice = source?.activityType === 'practice';
-    const current = () => !queue.sectionChanged && mountedRef.current && saveQueue.current === queue && attemptRef.current?.id === attemptId;
+    const current = () => !queue.invalidated && mountedRef.current && saveQueue.current === queue && attemptRef.current?.id === attemptId;
     // Bind queued writes and retries to the section visible when the user acted.
     const queued = payload === 'flush' ? null
       : { ...payload, mutationInitiatedAt: payload.mutationInitiatedAt ?? Date.now(),
           ...(source?.activityType === 'full' && { expectedSectionIndex: source.currentSection }) };
     queue.tail = queue.tail.then(async () => {
-      if (queue.sectionChanged) return;
+      if (queue.invalidated) return;
       const pending = queued ? [queued] : Array.from(queue.failures.values(), failure => failure.payload);
       for (const write of pending) {
         if (!queued && !current()) return;
@@ -270,12 +282,15 @@ export function Exam() {
         let message = '';
         for (const item of batch) {
           try {
-            await api.save(attemptId, item);
+            const saved = await api.save(attemptId, item);
+            if (saved.status !== 'active') {
+              stopEditing(queue, attemptId, saved.status);
+              return;
+            }
             visits?.delete(item.currentIndex!);
           } catch (cause) {
             if (cause instanceof MockSectionConflict) {
-              if (current()) setLoadVersion(version => version + 1);
-              queue.sectionChanged = true;
+              stopEditing(queue, attemptId);
               return;
             }
             visits?.set(item.currentIndex!, item);
@@ -288,7 +303,7 @@ export function Exam() {
       if (current()) setSaveError(queue.failures.values().next().value?.message ?? '');
     });
     return queue.tail.then(() => current() && queue.failures.size === 0);
-  }, []);
+  }, [stopEditing]);
 
   const retrySave = async () => {
     const queue = saveQueue.current;
@@ -316,7 +331,7 @@ export function Exam() {
         // The adapters finalise rehearsals on expiry. Read the authoritative
         // state before retrying a write that might belong to an old section.
         await queue.tail;
-        if (!mountedRef.current || queue !== saveQueue.current) return;
+        if (queue.invalidated || !mountedRef.current || queue !== saveQueue.current) return;
         observed = await api.attempt(started.id);
         if (!mountedRef.current || queue !== saveQueue.current) return;
         if (observed.currentSection !== started.currentSection) {
@@ -384,12 +399,16 @@ export function Exam() {
       if (!await enqueueSave(started.id, 'flush')) return;
       const current = attemptRef.current;
       if (!current || current.id !== started.id || current.status !== 'active' || current.currentSection !== started.currentSection) return;
-      await api.save(current.id, {
+      const saved = await api.save(current.id, {
         ...(current.activityType === 'practice' && { reserveQuestions: true }),
         ...(current.activityType === 'full' && { expectedSectionIndex: current.currentSection }),
         currentIndex: current.currentIndex,
         elapsedSeconds: current.mode === 'untimed' ? elapsedRef.current : undefined,
       });
+      if (saved.status !== 'active') {
+        stopEditing(queue, current.id, saved.status);
+        return;
+      }
       if (!mountedRef.current || queue !== saveQueue.current || attemptRef.current?.id !== current.id) return;
       await refresh().catch(() => undefined);
       if (!mountedRef.current || queue !== saveQueue.current || attemptRef.current?.id !== current.id) return;
@@ -406,7 +425,7 @@ export function Exam() {
         if (mountedRef.current && attemptRef.current?.id === started.id) setQuitBusy(false);
       }
     }
-  }, [enqueueSave, navigate, refresh]);
+  }, [enqueueSave, navigate, refresh, stopEditing]);
 
   const switchToUntimed = useCallback(async () => {
     const started = attemptRef.current;
@@ -523,7 +542,7 @@ export function Exam() {
   // Validate the exact timestamp that will be sent, before updating local state.
   const beginMutation = useCallback(() => {
     const current = attemptRef.current;
-    if (!current || current.id !== attemptId || current.status !== 'active' || submissionAttemptRef.current
+    if (!current || current.id !== attemptId || current.status !== 'active' || saveQueue.current.invalidated || submissionAttemptRef.current
       || quitAttemptRef.current || timeDecisionAttemptRef.current || timeExpiredOpen) return null;
     const mutationInitiatedAt = practiceNowRef.current?.() ?? Date.now();
     if (current.mode === 'timed' && current.deadline !== null && mutationInitiatedAt >= current.deadline) return null;

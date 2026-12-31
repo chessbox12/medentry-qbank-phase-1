@@ -2317,6 +2317,60 @@ test('expiry retries the original pre-deadline answer before switching mode and 
   }
 });
 
+for (const [activityType, action] of [
+  ['practice', 'queued answer'], ['subtest', 'retry'], ['practice', 'Quit'], ['subtest', 'Quit'],
+] as const) {
+  test(`submission in another tab stops a pending ${activityType} ${action} and opens the saved result`, async ({ page, request }) => {
+    const root = 'http://127.0.0.1:4173/api/attempts';
+    const data = activityType === 'practice' ? { activityType, section: 'VR', questionCount: 4, mode: 'timed' }
+      : { activityType, definitionId: 'phase1-vr-mock' };
+    const created = await request.post(root, { data });
+    expect(created.ok()).toBeTruthy();
+    const { id } = await created.json() as Attempt;
+    const url = root + '/' + id;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let writes = 0;
+    await page.route('**/api/attempts/' + id, async route => {
+      if (route.request().method() !== 'PATCH') return route.continue();
+      writes++;
+      if (action === 'retry' && writes === 1) return route.fulfill({ status: 503, json: { error: 'Save interrupted' } });
+      await gate;
+      return route.continue();
+    });
+    try {
+      await page.goto('/attempt/' + id);
+      if (action === 'Quit') {
+        await page.getByRole('button', { name: 'Quit Question Bank' }).click();
+        await page.getByRole('button', { name: 'Quit', exact: true }).click();
+      } else {
+        await page.locator('.option-row').first().click();
+        if (action === 'retry') {
+          await expect(page.getByRole('alert')).toHaveText('Save interrupted');
+          await page.getByRole('button', { name: 'RETRY SAVE' }).click();
+        }
+        await page.getByRole('button', { name: 'Flag for review' }).click();
+        await page.getByRole('button', { name: 'Next', exact: true }).click();
+        await expect(page.locator('.exam-status')).toContainText('2 of');
+      }
+      const expectedWrites = action === 'retry' ? 2 : 1;
+      await expect.poll(() => writes).toBe(expectedWrites);
+      const submitted = await request.post(url + '/submit');
+      expect(submitted.ok()).toBeTruthy();
+      const { score, submittedAt } = await submitted.json() as Attempt;
+      release();
+      await expect(page).toHaveURL('/results/' + id);
+      await expect(page.locator('.exam-screen')).toHaveCount(0);
+      expect(writes).toBe(expectedWrites);
+      const saved = await (await request.get(url)).json() as Attempt;
+      expect(saved).toMatchObject({ status: 'submitted', score, submittedAt, currentIndex: 0, flags: [] });
+      expect(saved.responses).toEqual({});
+    } finally {
+      release();
+    }
+  });
+}
+
 test('initial load retry and a delayed save error stay scoped to the original visit', async ({ page, request }) => {
   const root = 'http://127.0.0.1:4173/api/attempts';
   const create = async (section: string) => {

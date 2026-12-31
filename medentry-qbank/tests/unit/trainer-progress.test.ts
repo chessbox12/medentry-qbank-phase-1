@@ -7,7 +7,7 @@ import {
   clockText, emptyStore, finishRound, loadProgress, parseStore, progressSession, saveProgress, storeKey, trainerFromSlug,
   type Pace, type Round, type TrainerStore,
 } from '../../src/trainers/progress.js';
-import { graphCount, keypadSequence } from '../../src/trainers/quantitative.js';
+import { equations, graphCount, keypadSequence } from '../../src/trainers/quantitative.js';
 import { readingDurationMs } from '../../src/trainers/verbal.js';
 
 const started = 1_800_000_000_000;
@@ -171,7 +171,8 @@ describe('Trainer results and persistence', () => {
     for (const id of trainerIds) {
       const draft = roundFor(id);
       const saved = finishRound(emptyStore(), draft, scoreRound(draft), started + 1).history[0];
-      const sameTime = { ...saved, seed: seed + 1 };
+      const other = { ...draft, seed: seed + 1 };
+      const sameTime = finishRound(emptyStore(), other, scoreRound(other), started + 1).history[0];
       const history = [saved, sameTime, { ...saved, completed: started + 10 }];
       const load = (round: Round) => parseStore(JSON.stringify({ history, draft: round }), id);
       expect(load(draft).history).toEqual([saved, sameTime]);
@@ -288,10 +289,33 @@ describe('Trainer results and persistence', () => {
 
   it('keeps invalid point totals out of the graph without losing valid neighbouring results', () => {
     const draft = { ...roundFor('arithmetic'), elapsedMs: 100_000 };
-    const correct = finishRound(emptyStore(), draft, { correct: 10, total: 10, explanation: 'Test' }, started + 1).history[0];
+    draft.data = Object.fromEntries(equations(draft.seed, draft.level).map(({ answer }, i) => ['answer' + i, String(answer)]));
+    const correct = finishRound(emptyStore(), draft, scoreRound(draft), started + 1).history[0];
+    expect(correct).toMatchObject({ correct: 10, total: 10, points: 200 });
     const invalid = [{ ...correct, started: 2, points: 250 },
       { ...correct, started: 3, correct: 0 }, { ...correct, started: 4, total: Number.MAX_SAFE_INTEGER + 1 }];
     expect(parseStore(JSON.stringify({ history: [invalid[0], correct, ...invalid.slice(1)] }), 'arithmetic').history).toEqual([correct]);
+  });
+
+  it('explains a missed target even when the displayed score and average speed round to the same values', async () => {
+    const { ResultsPanel } = await import('../../src/trainers/' + 'ResultsPanel.tsx');
+    for (const pace of [1, 1.5, 2] as const) {
+      const draft = roundFor('arithmetic', 1, pace);
+      draft.data = Object.fromEntries(equations(draft.seed, 1).map(({ answer }, i) => ['answer' + i, String(answer)]));
+      const review = (extra: number) => {
+        const round = { ...draft, elapsedMs: draft.limitMs + extra };
+        const { history } = finishRound(settings(1, pace), round, scoreRound(round), started + round.elapsedMs);
+        return renderToStaticMarkup(createElement(ResultsPanel, { history, result: history[0], retry: vi.fn(), open: vi.fn() }));
+      };
+      const onTime = review(0);
+      const late = review(123);
+      for (const result of [onTime, late]) expect(result).toContain('250 points');
+      expect(onTime).toContain('Novice');
+      expect(onTime).toContain('Within target');
+      expect(late).toContain('Beginner');
+      expect(late).toContain('Less than 1 second over target');
+      expect(review(65_000)).toContain('01:05 over target');
+    }
   });
 
   it('renders the last ten scores in order, all earlier review links and lifetime statistics', async () => {

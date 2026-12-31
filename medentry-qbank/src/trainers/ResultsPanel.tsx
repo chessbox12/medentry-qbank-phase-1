@@ -8,6 +8,13 @@ import '../styles/trainer-levels.css';
 
 const badges = [Ghost, SmilePlus, Award, Flame, Leaf, Crown, Gem];
 
+function targetFeedback(result: Result) {
+  const extra = result.elapsedMs - result.limitMs;
+  if (extra <= 0) return 'Within target';
+  if (extra < 1000) return 'Less than 1 second over target';
+  return clockText(extra) + ' over target';
+}
+
 function LevelCard({ value, settings }: { value: number | string; settings: () => void }) {
   const [show, setShow] = useState(false);
   return <button className="tr-level-card" aria-label="Level and timing"
@@ -130,6 +137,7 @@ function Evolution({ history, windowSize, open }: { history: Result[]; windowSiz
       <span>{active.id === 'keyword-scanning' ? 'Net matches' : active.id === 'numeric-keypad' ? 'Correct keys' : 'Correct responses'}: {active.correct}/{active.total}</span>
       <strong>{active.points} points</strong>
       <span>{clockText(active.elapsedMs)} · Level {displayLevel(active.level)}</span>
+      {active.elapsedMs > active.limitMs && <span>{targetFeedback(active)}</span>}
     </div>}
     </div>
   </div>;
@@ -209,7 +217,8 @@ export function ResultsPanel({ history, result, retry, open }: { history: Result
       <Smile size={22} className="tr-good" />
       <h3>{correct / total >= 0.8 ? 'Well Done' : 'Keep Practising'}</h3>
       <div><Check /><span>{scanning ? 'Net matches' : 'Accuracy'}<br />{correct} / {total} {scanning ? 'after penalties' : keypad ? 'correct keys' : 'correct answers'}</span></div>
-      <div><Check /><span>{result.id === 'speed-reading' ? 'Comprehension speed' : 'Speed'}<br />{(responseTimeMs(result) / total / 1000).toFixed(1)} sec/{keypad ? 'key' : scanning ? 'match' : 'question'}</span></div>
+      <div><Check /><span>{result.id === 'speed-reading' ? 'Comprehension speed' : 'Speed'}<br />{(responseTimeMs(result) / total / 1000).toFixed(1)} sec/{keypad ? 'key' : scanning ? 'match' : 'question'}
+        <br />{targetFeedback(result)}</span></div>
       <div><Star /><span>Total Score<br /><strong className="tr-good">{points} points</strong></span></div>
       <button className="tr-outline" onClick={retry}>TRY AGAIN <Play size={14} /></button>
       <details><summary>How scoring works</summary>

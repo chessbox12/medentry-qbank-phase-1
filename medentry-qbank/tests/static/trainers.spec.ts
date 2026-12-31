@@ -6,6 +6,40 @@ import { equations } from '../../src/trainers/quantitative.js';
 
 const root = '/medentry-qbank-phase-1/ucat/skill-trainers';
 
+test('Saved scores match the review answers, even after changing settings and reloading', async ({ page }) => {
+  const id = 'arithmetic';
+  const store = emptyStore();
+  const now = Date.UTC(2026, 11, 2, 12);
+  const round = startRound(id, store, 198, now);
+  round.elapsedMs = round.limitMs + 123;
+  round.data = Object.fromEntries(equations(round.seed, 1).map(({ answer }, i) => ['answer' + i, String(answer)]));
+  const valid = finishRound(store, round, scoreRound(round), now + round.elapsedMs).history[0];
+  const damaged = { ...valid, started: now - 500, elapsedMs: round.limitMs, data: {} };
+  const key = storeKey(id);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(root);
+  await page.evaluate(([key, state]) => localStorage.setItem(key, state), [key, JSON.stringify({ ...store, history: [valid, damaged] })]);
+  await page.goto(root + '/arithmetic-trainer');
+  await expect(page.getByText(/saved results could not be verified/)).toBeVisible();
+  await page.getByRole('button', { name: 'Level and timing' }).click();
+  await page.getByLabel('Time allowance').selectOption('1.5');
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await page.getByRole('button', { name: 'Progress', exact: true }).click();
+  const marks = page.getByRole('group', { name: 'Review scores' }).getByRole('button');
+  await expect(marks).toHaveCount(1);
+  await marks.focus();
+  await expect(page.getByRole('tooltip')).toContainText('Less than 1 second over target');
+  await page.keyboard.press('Enter');
+  const results = page.locator('.tr-results');
+  await expect(results).toContainText('10 / 10 correct answers');
+  await expect(results).toContainText('Less than 1 second over target');
+  await expect(results).toContainText('Beginner');
+  await expect.poll(() => results.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  expect(await page.evaluate(k => JSON.parse(localStorage.getItem(k)!), key))
+    .toMatchObject({ pace: 1.5, history: [valid], unverifiedHistory: [damaged] });
+});
+
 test('Graph points identify and open the saved round across ranges and narrow screens', async ({ page }) => {
   const store = { ...emptyStore(), automatic: false };
   const now = Date.UTC(2026, 11, 2, 12);

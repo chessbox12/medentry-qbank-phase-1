@@ -5,7 +5,7 @@ import type { Answers, ExerciseProps, ScoringProps } from '../../src/trainers/mo
 import { scoreRound, startRound } from '../../src/trainers/catalogue.js';
 import { emptyStore, parseStore } from '../../src/trainers/progress.js';
 import {
-  exactEvidence, inferenceItems, inferenceRound, keywordRound, keywordScore, readingDurationMs, readingFrame, readingPace,
+  evidenceSelection, exactEvidence, inferenceItems, inferenceRound, keywordRound, keywordScore, readingDurationMs, readingFrame, readingPace,
   readingRound, readingScrollDelta, scoreVerbal, selectEvidence, selection, toggleSelection,
 } from '../../src/trainers/verbal.js';
 
@@ -63,7 +63,8 @@ describe('Inference Trainer', () => {
       const level = seed % 10 + 1;
       const round = startRound('inference', { ...emptyStore(), level }, seed, 1000);
       const items = inferenceItems(seed, level, round.inferenceVersion);
-      expect(items).toEqual(inferenceItems(seed, level, 2));
+      expect(round.inferenceVersion).toBe(3);
+      expect(items).toEqual(inferenceItems(seed, level, 3));
       expect(items.map(q => q.answers.length)).toEqual([1, 2, 2]);
       expect(new Set(items.map(q => q.sentences[0])).size).toBe(3);
       clues.add(items[0].prompt);
@@ -87,6 +88,55 @@ describe('Inference Trainer', () => {
       expect(scoreRound(round).correct).toBe(0);
     }
     expect(clues.size).toBeGreaterThanOrEqual(20);
+  });
+
+  it('uses every non-opening slot for single clues without favouring a fixed sentence', () => {
+    for (const level of [1, 2, 3, 5, 7, 8, 10]) {
+      const counts = Array<number>(16 + Math.max(0, level - 7)).fill(0);
+      for (let seed = 0; seed < 512; seed++) {
+        const [first] = inferenceItems(seed, level, 3);
+        counts[first.answers[0] - 1]++;
+      }
+      const average = 512 / counts.length;
+      expect(Math.min(...counts)).toBeGreaterThan(average / 3);
+      expect(Math.max(...counts)).toBeLessThan(average * 2);
+    }
+  });
+
+  it('keeps the same lead, evidence, paragraphs and linked passages when redistributing single clues', () => {
+    for (let seed = 0; seed < 40; seed++) {
+      const level = seed % 10 + 1;
+      const [original, ...originalPairs] = inferenceItems(seed, level, 2);
+      const [current, ...pairs] = inferenceItems(seed, level, 3);
+      expect(current.sentences[0]).toBe(original.sentences[0]);
+      expect(current.sentences[current.answers[0]]).toBe(original.sentences[original.answers[0]]);
+      expect(current.breaks).toEqual(original.breaks);
+      expect(current.prompt).toBe(original.prompt);
+      expect(current.reason).toBe(original.reason);
+      expect([...current.sentences].sort()).toEqual([...original.sentences].sort());
+      expect(pairs).toEqual(originalPairs);
+    }
+  });
+
+  it('keeps version 2 and 3 answer keys stable across reloads in both paragraph orders', () => {
+    const samples = [
+      { seed: 0, level: 1, original: 16, current: 1, pairs: [[4, 12], [5, 13]] },
+      { seed: 9, level: 1, original: 4, current: 6, pairs: [[4, 13], [8, 13]] },
+      { seed: 0, level: 2, original: 4, current: 9, pairs: [[10, 6], [7, 13]] },
+      { seed: 2, level: 10, original: 13, current: 8, pairs: [[13, 5], [8, 14]] },
+    ];
+    for (const { seed, level, original, current, pairs } of samples) {
+      const round = startRound('inference', { ...emptyStore(), level }, seed, 1000);
+      for (const inferenceVersion of [2, 3]) {
+        const answers = [[inferenceVersion === 2 ? original : current], ...pairs];
+        const data = Object.fromEntries(answers.map((a, i) => ['question-' + i, a.join(',')]));
+        const draft = { ...round, data, inferenceVersion };
+        const saved = parseStore(JSON.stringify({ draft, history: [] }), 'inference').draft!;
+        expect(saved.inferenceVersion).toBe(inferenceVersion);
+        expect(inferenceItems(seed, level, saved.inferenceVersion).map(q => q.answers)).toEqual(answers);
+        expect(scoreRound(saved)).toMatchObject({ correct: 3, total: 3 });
+      }
+    }
   });
 
   it('replaces a single choice, keeps a repeated click and allows removing either half of a pair', () => {
@@ -127,7 +177,7 @@ describe('Inference Trainer', () => {
     expect(old).toContain('Select 2 sentences.');
     expect(old).toContain('<button class="tr-outline" disabled');
     const draft = startRound('inference', emptyStore(), 9, 1000);
-    const raw = JSON.stringify({ history: [], draft: { ...draft, inferenceVersion: 3 } });
+    const raw = JSON.stringify({ history: [], draft: { ...draft, inferenceVersion: 4 } });
     expect(parseStore(raw, 'inference').draft).toBeUndefined();
   });
 
@@ -174,7 +224,10 @@ describe('Inference Trainer', () => {
     expect(toggleSelection([0, 1], 2, 2)).toEqual([0, 1]);
     expect(toggleSelection([0, 1], 0, 2)).toEqual([1]);
     expect(toggleSelection([1], 0, 2)).toEqual([1, 0]);
-    expect(selection({ found: '0,,1,1,foo,-3,2.4' }, 'found')).toEqual([0, 1]);
+    const damaged = { 'question-0': '0,,1,1,foo,-3,2.4' };
+    expect(evidenceSelection(damaged, 'question-0', 16, 2)).toEqual([0, 1]);
+    expect(evidenceSelection(damaged, 'question-0', 16, 2, 2)).toEqual([]);
+    expect(evidenceSelection(damaged, 'question-0', 16, 2, 3)).toEqual([]);
     expect(selection({ found: '' }, 'found')).toEqual([]);
   });
 
@@ -196,6 +249,23 @@ describe('Inference Trainer', () => {
 });
 
 describe('Keyword Scanning Trainer', () => {
+  it('rejects a damaged selection as a whole in saved scores and highlighted words', async () => {
+    const round = startRound('keyword-scanning', emptyStore(), 27, 1000);
+    // Both words of “last row” may have been saved for one match.
+    for (const found of ['82,158,2', '82,158,3', '82,158,2,3', '3,2,158,82']) {
+      expect(scoreRound({ ...round, data: { found } })).toMatchObject({ correct: 3, total: 3 });
+    }
+    for (const suffix of [',999', ',82', ',', ',x', ',-1', ',01', ',1.5']) {
+      const draft = { ...round, data: { found: '82,158,2' + suffix } };
+      expect(scoreRound(draft)).toMatchObject({ correct: 0, total: 3 });
+      const active = await render('keyword-scanning', draft);
+      expect(active).not.toContain('is-selected');
+      const review = await render('keyword-scanning', { ...draft, review: true });
+      expect(review.match(/is-missed/g)).toHaveLength(4);
+      expect(review).not.toContain('is-correct');
+    }
+  });
+
   it('lengthens the same passage at each new target count', () => {
     for (let seed = 0; seed < 40; seed++) {
       const lengths = [1, 4, 7, 10].map(level => keywordRound(seed, level).words.length);

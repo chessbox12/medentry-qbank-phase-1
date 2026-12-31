@@ -5,7 +5,7 @@ import { scoreRound, startRound } from '../../src/trainers/catalogue.js';
 import { syllogism, venn } from '../../src/trainers/decision.js';
 import { stages } from '../../src/trainers/levels.js';
 import { trainerIds, type Answers, type ExerciseProps, type TrainerId } from '../../src/trainers/model.js';
-import { emptyStore, finishRound, parseStore } from '../../src/trainers/progress.js';
+import { emptyStore, finishRound, parseStore, practiceRank } from '../../src/trainers/progress.js';
 import { equations, graphRound, keypadSequence } from '../../src/trainers/quantitative.js';
 import { inferenceItems, inferenceRound, keywordRound, readingRound } from '../../src/trainers/verbal.js';
 
@@ -19,7 +19,7 @@ function exercise(id: TrainerId, seed: number, level: number) {
   }
   switch (id) {
     case 'inference': {
-      const questions = inferenceItems(seed, level, 2);
+      const questions = inferenceItems(seed, level, 3);
       return steps(questions.map(q => q.sentences), questions.map((q, i) => ({ ['question-' + i]: q.answers.join(',') })));
     }
     case 'keyword-scanning': {
@@ -63,11 +63,33 @@ function exercise(id: TrainerId, seed: number, level: number) {
 }
 
 describe('Trainer session scenarios', () => {
+  it.each(trainerIds)('%s excludes unverifiable scores and preserves the original record on the next save', id => {
+    const state = emptyStore();
+    const round = startRound(id, state, 137, 1000);
+    round.data = exercise(id, round.seed, round.level).full;
+    const perfect = finishRound(state, round, scoreRound(round), 1100).history[0];
+    expect(perfect.points).toBe(250);
+    const damaged = { ...perfect, data: {} };
+    const next = startRound(id, state, 138, 2000);
+    const blank = finishRound(state, next, scoreRound(next), 2100).history[0];
+    const draft = startRound(id, state, 139, 3000);
+    const restored = parseStore(JSON.stringify({ ...state, history: [blank, damaged], draft }), id);
+    expect(restored.history).toEqual([blank]);
+    expect(practiceRank(restored.history)).toBe('Beginner');
+    expect(restored.draft).toEqual(draft);
+    const saved = finishRound(restored, draft, scoreRound(draft), 3100);
+    const reloaded = parseStore(JSON.stringify(saved), id);
+    expect(reloaded.unverifiedHistory).toEqual([damaged]);
+    expect(reloaded.history).toHaveLength(2);
+    // A damaged duplicate must never suppress the valid copy.
+    expect(parseStore(JSON.stringify({ history: [damaged, perfect] }), id).history).toEqual([perfect]);
+  });
+
   it('keeps unversioned Inference drafts and results tied to their original evidence', () => {
     for (const { difficulty } of stages) {
       const state = { ...emptyStore(), level: difficulty };
       const draft = startRound('inference', state, 1024 + difficulty, 10_000);
-      expect(draft.inferenceVersion).toBe(2);
+      expect(draft.inferenceVersion).toBe(3);
       delete draft.inferenceVersion;
       const { questions } = inferenceRound(draft.seed, difficulty);
       draft.data = Object.fromEntries(questions.map((q, i) => ['question-' + i, q.answers.join(',')]));

@@ -334,14 +334,14 @@ export function inferenceRound(seed: number, level: number) {
 
 // The passage, evidence indices and explanation travel together in both modes.
 // Store only the seed and version, so review can reconstruct the same exercise.
-export function inferenceItems(seed: number, level: number, version?: 2) {
+export function inferenceItems(seed: number, level: number, version?: ScoringProps['inferenceVersion']) {
   if (version === undefined) {
     const { questions, sentences, paragraphBreak } = inferenceRound(seed, level);
     return questions.map(question => ({ ...question, sentences, breaks: [paragraphBreak] }));
   }
   const { random, stories } = inferenceSource(seed);
   const topics = random.shuffle(stories.map((_, topic) => topic)).slice(0, 3);
-  return topics.map((topic, i) => {
+  const items = topics.map((topic, i) => {
     // Draw new names and dates without repeating a topic in this round.
     const story = i === 0 ? stories[topic] : inferenceSource(random.index(0x100000000)).stories[topic];
     const [first, middle, last] = random.shuffle(story.clues);
@@ -371,6 +371,18 @@ export function inferenceItems(seed: number, level: number, version?: 2) {
       reason: fact.reason,
     };
   });
+  if (version === 3) {
+    // In v2 the single answer was always in paragraph one, three or five.
+    // Swap it into any slot after the lead, leaving the paragraph lengths
+    // and the two linked passages intact. Draw only after generating all
+    // three items so older drafts and the other questions keep their order.
+    const { sentences, answers } = items[0];
+    const from = answers[0];
+    const to = 1 + random.index(sentences.length - 1);
+    [sentences[from], sentences[to]] = [sentences[to], sentences[from]];
+    answers[0] = to;
+  }
+  return items;
 }
 
 // Original reading material. Keep the observation and the question in the same
@@ -629,9 +641,16 @@ export function keywordRound(seed: number, level: number) {
   return { words, breaks, targets: random.shuffle(targets), starts };
 }
 
-export function selection(data: Answers, key: string, size = Number.MAX_SAFE_INTEGER) {
+function legacySelection(data: Answers, key: string, size: number) {
   const values = (data[key] || '').split(',').filter(value => /^\d+$/.test(value));
   return [...new Set(values.map(Number).filter(index => index < size))];
+}
+
+// Rendering and scoring must both reject a damaged saved list. Otherwise
+// stripping an invalid entry can turn a corrupted answer into full marks.
+export function selection(data: Answers, key: string, size = Number.MAX_SAFE_INTEGER) {
+  const indices = legacySelection(data, key, size);
+  return indices.join(',') === (data[key] ?? '') ? indices : [];
 }
 
 export function toggleSelection(selected: number[], index: number, maximum: number) {
@@ -643,12 +662,10 @@ export function selectEvidence(selected: number[], index: number, required: numb
   return required === 1 ? [index] : toggleSelection(selected, index, required);
 }
 
-export function evidenceSelection(data: Answers, key: string, size: number, required: number, version?: 2) {
+export function evidenceSelection(data: Answers, key: string, size: number, required: number, version?: ScoringProps['inferenceVersion']) {
+  if (version === undefined) return legacySelection(data, key, size);
   const indices = selection(data, key, size);
-  // A damaged list such as "4,999" must not silently become a correct
-  // single choice. Keep the original decoder for historical rounds.
-  if (version === 2 && (indices.length > required || indices.join(',') !== (data[key] ?? ''))) return [];
-  return indices;
+  return indices.length > required ? [] : indices;
 }
 
 export function exactEvidence(selected: number[], answers: number[]) {

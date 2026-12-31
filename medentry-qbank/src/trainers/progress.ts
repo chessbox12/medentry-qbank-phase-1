@@ -1,5 +1,6 @@
 import { trainerIds, type ScoringProps, type Score, type TrainerId } from './model.js';
 import { advanceDifficulty, displayLevel, stages } from './levels.js';
+import { scoreRound } from './catalogue.js';
 
 export type Pace = 1 | 1.5 | 2;
 export interface Round extends ScoringProps { pace: Pace; started: number }
@@ -10,6 +11,8 @@ export interface TrainerStore {
   automatic: boolean;
   draft?: Round;
   history: Result[];
+  // Retain the original record across saves, separate from rank and reviews.
+  unverifiedHistory?: unknown[];
   unavailable?: boolean;
 }
 
@@ -31,7 +34,7 @@ function validStepTimes(r: Round) {
 }
 function validRound(r: Round, id: TrainerId) {
   return r && r.id === id && Number.isSafeInteger(r.seed) && validLevel(r.level) && [1, 1.5, 2].includes(r.pace)
-    && (r.inferenceVersion === undefined || (id === 'inference' && r.inferenceVersion === 2))
+    && (r.inferenceVersion === undefined || (id === 'inference' && [2, 3].includes(r.inferenceVersion)))
     && (r.syllogismVersion === undefined || (id === 'syllogisms' && [2, 3].includes(r.syllogismVersion)))
     && validTime(r.started) && validTime(r.elapsedMs) && validTime(r.limitMs) && r.limitMs > 0
     && r.data && typeof r.data === 'object' && !Array.isArray(r.data)
@@ -48,15 +51,32 @@ function pointsFor(round: Round, score: Score) {
 
 const identity = (r: Round) => r.started + ':' + r.seed;
 
+function verifiedResult(r: Result, id: TrainerId) {
+  if (!validRound(r, id) || !validTime(r.completed) || typeof r.explanation !== 'string'
+    || !Number.isSafeInteger(r.total) || r.total < 1 || !Number.isSafeInteger(r.correct)
+    || r.correct < 0 || r.correct > r.total || r.points !== pointsFor(r, r)) return false;
+  // The summary can still add up after saved answers are lost. Replay with
+  // the same generator version used by Review, including legacy exercises.
+  try {
+    const score = scoreRound(r);
+    return r.correct === score.correct && r.total === score.total;
+  } catch {
+    // Isolate a damaged result without making the entire trainer unreadable.
+    return false;
+  }
+}
+
 function decodeStore(raw: string | null, id: TrainerId): TrainerStore | undefined {
   if (raw === null) return emptyStore();
   const store = JSON.parse(raw);
   if (!store || !Array.isArray(store.history)) return undefined;
+  const unverified: unknown[] = Array.isArray(store.unverifiedHistory) ? [...store.unverifiedHistory] : [];
   const completed = new Set<string>();
   const history = store.history.filter((r: Result) => {
-    if (!validRound(r, id) || !validTime(r.completed) || typeof r.explanation !== 'string'
-      || !Number.isSafeInteger(r.total) || r.total < 1 || !Number.isSafeInteger(r.correct)
-      || r.correct < 0 || r.correct > r.total || r.points !== pointsFor(r, r)) return false;
+    if (!verifiedResult(r, id)) {
+      unverified.push(r);
+      return false;
+    }
     const key = identity(r);
     if (completed.has(key)) return false;
     completed.add(key);
@@ -67,6 +87,7 @@ function decodeStore(raw: string | null, id: TrainerId): TrainerStore | undefine
     automatic: store.automatic !== false,
     pace: [1, 1.5, 2].includes(store.pace) ? store.pace : 1,
     history,
+    ...(unverified.length ? { unverifiedHistory: unverified } : {}),
     draft: validRound(store.draft, id) && !completed.has(identity(store.draft)) ? store.draft : undefined,
   };
 }

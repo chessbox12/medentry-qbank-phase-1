@@ -45,7 +45,7 @@ export function startRound(id: TrainerId, store: TrainerStore, seed: number, sta
   const limitMs = id === 'speed-reading' ? base + readingDurationMs(seed, level)
     : id === 'graph-table' ? base * 2 * graphCount(level) : base;
   const round: Round = { id, seed, started, level, pace, limitMs, elapsedMs: 0, data: {} };
-  if (id === 'inference') round.inferenceVersion = 2;
+  if (id === 'inference') round.inferenceVersion = 3;
   if (id === 'syllogisms') round.syllogismVersion = 3;
   return round;
 }
