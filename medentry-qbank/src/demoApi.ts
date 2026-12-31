@@ -1,3 +1,4 @@
+import { adaptPool, checkPracticeOptions, questionLoad, type Challenge } from './adaptivePractice.js';
 import { BANK_VERSION, definitions, publicQuestion, questionIds as rehearsalIds, responseScore } from '../server/fixtures.js';
 import { activePracticeQuestion, practiceIds as questionIds, practiceQuestion as questionById, retryableIds } from './practiceBank.js';
 import type { Attempt, Bootstrap, ResponseValue, Section } from './types.js';
@@ -40,10 +41,13 @@ function practiceDurationSeconds(section: Section, questionCount: number) {
   return Math.max(1, Math.round((questionCount * timing.seconds) / timing.questions));
 }
 
-function remainingPracticeIds(section: Section, attempts: Attempt[], categories?: string[]) {
+function remainingPracticeIds(section: Section, attempts: Attempt[], categories?: string[], challenge?: Challenge) {
   const reserved = new Set(attempts.filter(a => a.activityType === 'practice' && a.status === 'active'
     && a.practiceReserved && a.bankVersion === BANK_VERSION && a.section === section).flatMap(a => a.questionIds[section]));
-  const available = questionIds(section).filter(id => !reserved.has(id));
+  const available = adaptPool(questionIds(section).filter(id => !reserved.has(id)), challenge, id => {
+    const item=questionById(id);
+    return item && { category:item.category, groupId:item.groupId, load:questionLoad(item) };
+  });
   const completed = attempts.filter(a => a.activityType === 'practice' && a.status === 'submitted'
     && a.bankVersion === BANK_VERSION && a.section === section);
   // A paused retry may reserve just one item from a passage or scenario.
@@ -109,6 +113,8 @@ type StartInput = {
   mode?: 'timed' | 'untimed';
   definitionId?: string;
   retryQuestionIds?: string[];
+  challenge?: Challenge;
+  extraTime?: number;
   expectedBankVersion?: string;
 };
 
@@ -375,7 +381,7 @@ function createAttempt(input: StartInput) {
   if (input.activityType === 'practice') {
     if (!section || !sections.includes(section)) throw new Error('Choose a valid subtest');
     if (section === 'DM') validateDmCategories(input.categories, Object.keys(categoryCounts(section)));
-    const sectionQuestions = input.retryQuestionIds === undefined ? remainingPracticeIds(section, attempts, input.categories)
+    const sectionQuestions = input.retryQuestionIds === undefined ? remainingPracticeIds(section, attempts, input.categories, input.challenge)
       : activePracticeIds(retryableIds(section), input.retryQuestionIds);
     const available = input.categories?.length
       ? sectionQuestions.filter((id) => input.categories?.includes(questionById(id)?.category ?? ''))
@@ -385,7 +391,7 @@ function createAttempt(input: StartInput) {
     ids[section] = available.slice(0, count);
     const nextNumber = attempts.filter(a => a.activityType === 'practice' && a.section === section).length + 1;
     label = `${sectionNames[section]} #${nextNumber}`;
-    durationSeconds = practiceDurationSeconds(section, count);
+    durationSeconds = Math.round(practiceDurationSeconds(section, count) * (input.extraTime ?? 1));
   } else if (input.activityType === 'subtest') {
     const definition = definitions.find((item) => item.id === input.definitionId && item.type === 'subtest');
     if (!definition?.available || !definition.section) throw new Error('This mock definition is unavailable');
@@ -445,6 +451,7 @@ function assertValidStartInput(input: StartInput) {
   if (!input || typeof input !== 'object' || !['practice', 'subtest', 'full'].includes(input.activityType)) {
     throw new Error('Choose a valid activity type');
   }
+  checkPracticeOptions(input);
   if (input.mode !== undefined && input.mode !== 'timed' && input.mode !== 'untimed') throw new Error('Choose a valid timing mode');
   if (input.activityType === 'practice') {
     if (input.definitionId !== undefined) throw new Error('Practice attempts cannot use a mock definition');

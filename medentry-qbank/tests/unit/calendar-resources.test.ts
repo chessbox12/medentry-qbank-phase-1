@@ -1,10 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { calendarResources, dayKey, filterResources, parsePlan, planDate, planTimes, updatePlan } from '../../src/calendarResources.js';
+import { calendarResources, dayKey, filterResources, parsePlan, planDate, planTimes, upcomingSession, updatePlan } from '../../src/calendarResources.js';
 import type { Bootstrap } from '../../src/types.js';
 
 const slot = { id: 'slot', resource: 'trainer-inference', date: '2028-02-29', time: '23:30' };
 
 describe('local calendar', () => {
+  it('finds the nearest usable reminder without relying on the order of saved sessions', () => {
+    const resources = calendarResources(null);
+    const now = { date: '2028-02-29', time: '22:30' };
+    const deleted = { ...slot, id: 'deleted', resource: 'attempt-removed', time: '22:30' };
+    const past = { ...slot, id: 'past', time: '22:00' };
+    const present = { ...slot, id: 'now', time: '22:30' };
+    const tomorrow = { ...slot, id: 'tomorrow', date: '2028-03-01', time: '00:00' };
+    expect(upcomingSession([past, deleted], resources, now)).toBeUndefined();
+    expect(upcomingSession([deleted, tomorrow, past, slot], resources, now)).toEqual({
+      id: 'slot', title: 'Inference Trainer', when: '2028-02-29 23:30',
+    });
+    expect(upcomingSession([tomorrow, slot, present], resources, now)?.id).toBe('now');
+    expect(upcomingSession([slot, tomorrow], resources, { ...now, time: '23:31' })?.id).toBe('tomorrow');
+  });
+
   it('searches only working resources, resolves saved attempts and uses mock section numbering', () => {
     const data = { bankVersion: 'v2', attempts: [
       null, { id: 'bad', label: 100, activityType: 'practice', status: 'submitted' },

@@ -1,3 +1,4 @@
+import { adaptPool, checkPracticeOptions, questionLoad, type Challenge } from '../src/adaptivePractice.js';
 import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -7,7 +8,7 @@ import type { ActivityType, Attempt, ResponseValue, Section } from '../src/types
 import { assertMockSection, MockSectionConflict } from './mock-section.js';
 import { assertValidQuestionResponse, practiceVisits, updatedFlags } from './response-validation.js';
 import { practiceClocks } from './practice-clock.js';
-import { practiceFilter } from './practice-selection.js';
+import { practiceFilter, rankCompletePassages } from './practice-selection.js';
 import { AttemptCompleted, historySummary, practiceCoverage } from './history.js';
 import { databaseIdentity, db, resetForTests } from './db.js';
 import { authorizeAttemptAsset, BANK_VERSION, definitions, isImportedSection, publicQuestion, QUESTION_SOURCE, questionById, questionIds, rehearsalQuestionIds, readImportedAsset, scopeImportedAssets } from './question-source.js';
@@ -39,6 +40,8 @@ type StartInput = {
   mode?: 'timed' | 'untimed';
   definitionId?: string;
   retryQuestionIds?: string[];
+  challenge?: Challenge;
+  extraTime?: number;
   expectedBankVersion?: string;
 };
 
@@ -51,12 +54,13 @@ function practiceDurationSeconds(section: Section, questionCount: number) {
 // only selection metadata here, so configuring Practice does not clone
 // every passage, option and explanation once per category and request.
 const selectionIndex = new Map(sections.flatMap(section => questionIds(section).map(id => {
-  const { category, groupId } = questionById(id)!;
-  return [id, { id, section, category, groupId }] as const;
+  const item=questionById(id)!;
+  const { category, groupId } = item;
+  return [id, { id, section, category, groupId, load:questionLoad(item) }] as const;
 })));
 const selectionMetadata = (id: string) => selectionIndex.get(id);
 
-function remainingPracticeIds(section: Section) {
+function remainingPracticeIds(section: Section, challenge?: Challenge) {
   const rows = db.prepare("SELECT question_ids FROM attempts WHERE activity_type='practice' AND status='active' AND practice_reserved=1 AND section=? AND bank_version=?")
     .all(section, BANK_VERSION) as Array<{ question_ids: string }>;
   const ids = questionIds(section);
@@ -64,7 +68,9 @@ function remainingPracticeIds(section: Section) {
   const available = ids.filter(id => !reserved.has(id));
   // Reserving a single retry also excludes its three siblings from new
   // passage sets. Retrying the missed item itself still uses the full index.
-  const eligible = section === 'VR' ? completePassageGroups(ids, available, selectionMetadata).flat() : available;
+  const eligible = section === 'VR'
+    ? rankCompletePassages(ids, available, challenge, selectionMetadata)
+    : adaptPool(available, challenge, selectionMetadata);
   if (!isImportedSection(section)) return eligible;
   const completed = db.prepare("SELECT question_ids FROM attempts WHERE activity_type='practice' AND status='submitted' AND section=? AND bank_version=?")
     .all(section, BANK_VERSION) as Array<{ question_ids: string }>;
@@ -294,6 +300,7 @@ function assertValidStartInput(input: StartInput) {
   if (!input || typeof input !== 'object' || !['practice', 'subtest', 'full'].includes(input.activityType)) {
     throw new Error('Choose a valid activity type');
   }
+  checkPracticeOptions(input);
   if (input.mode !== undefined && input.mode !== 'timed' && input.mode !== 'untimed') throw new Error('Choose a valid timing mode');
   if (input.activityType === 'practice') {
     if (input.definitionId !== undefined) throw new Error('Practice attempts cannot use a mock definition');
@@ -344,7 +351,7 @@ function createAttempt(input: StartInput) {
   if (input.activityType === 'practice') {
     if (!section || !sections.includes(section)) throw new Error('Choose a valid subtest');
     if (section === 'DM') validateDmCategories(input.categories, Object.keys(categoryCounts(section)));
-    const sectionQuestions = input.retryQuestionIds === undefined ? remainingPracticeIds(section)
+    const sectionQuestions = input.retryQuestionIds === undefined ? remainingPracticeIds(section, input.challenge)
       : activePracticeIds(questionIds(section), input.retryQuestionIds);
     const filtered = input.categories?.length ? sectionQuestions.filter((id) => input.categories?.includes(selectionMetadata(id)?.category ?? '')) : sectionQuestions;
     const preserveVrPassages = section === 'VR' && isImportedSection(section) && !Array.isArray(input.retryQuestionIds);
@@ -356,7 +363,7 @@ function createAttempt(input: StartInput) {
     if (!selected) throw new Error(`No complete Verbal Reasoning passage set contains exactly ${count} eligible questions.`);
     ids[section] = selected;
     label = `${sectionNames[section]} #${attemptCount('practice', section)}`;
-    durationSeconds = practiceDurationSeconds(section, count);
+    durationSeconds = Math.round(practiceDurationSeconds(section, count) * (input.extraTime ?? 1));
   } else if (input.activityType === 'subtest') {
     const definition = definitions.find((item) => item.id === definitionId && item.type === 'subtest');
     if (!definition?.available || !definition.section) throw new Error('This mock definition is unavailable');

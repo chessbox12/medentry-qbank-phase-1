@@ -1263,7 +1263,31 @@
   }
 }
 
+/* Leave the decision buttons in view while longer explanations and save
+ * failures scroll separately on short screens. */
+.finish-attempt-modal {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 40px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.finish-attempt-copy {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.finish-attempt-copy p:last-child {
+  margin-bottom: 0;
+}
+
+.finish-attempt-copy .error-text {
+  color: #b42318;
+}
+
 @media (max-width: 560px), (max-height: 400px) {
+  .finish-attempt-modal,
   .quit-attempt-modal {
     max-height: calc(100dvh - 40px);
     overflow-y: auto;
@@ -1271,11 +1295,13 @@
     padding: 16px;
   }
 
+  .finish-attempt-modal .modal-actions,
   .quit-attempt-modal .modal-actions {
     flex-wrap: wrap;
     margin-top: 16px;
   }
 
+  .finish-attempt-modal .button,
   .quit-attempt-modal .button {
     padding-inline: 12px;
   }

@@ -8,7 +8,8 @@ export type AnalyticsRow = {
   label: string;
   activityType: ActivityType;
   date: string;
-  /** Whole attempt duration. No question timings are recorded. */
+  /** Whole attempt duration, separate from the per-question visit clock. */
+  questionSeconds?: number;
   durationSeconds: number | null;
   number: number;
   section: Section;
@@ -48,7 +49,7 @@ export function inPeriod(date: string, days: number, now = new Date()): boolean 
   return day >= start.getTime();
 }
 
-export function analyticsRows(attempt: Attempt): AnalyticsRow[] {
+export function analyticsRows(attempt: Attempt, visits: Record<string,number> = {}): AnalyticsRow[] {
   if (attempt?.status !== 'submitted' || !['practice', 'subtest', 'full'].includes(attempt.activityType)
     || typeof attempt.id !== 'string' || !attempt.id.trim() || typeof attempt.label !== 'string'
     || !attempt.submittedAt || !Number.isFinite(localDay(attempt.submittedAt))) return [];
@@ -64,14 +65,41 @@ export function analyticsRows(attempt: Attempt): AnalyticsRow[] {
     const { state, earned } = responseOutcome(question, attempt.responses[question.id]);
     if (state === 'unavailable') return [];
     const meta = attempt.reviewMeta?.[question.id];
+    const ms = visits[question.id];
     rows.push({
       attemptId: attempt.id, label: attempt.label, activityType: attempt.activityType, date: attempt.submittedAt,
+      ...(Number.isSafeInteger(ms) && ms >= 0 ? {questionSeconds:ms/1000} : {}),
       durationSeconds, number: index + 1, section: question.section, category: question.category, earned, possible: 1, outcome: state,
       reason: typeof meta?.mistakeReason === 'string' ? meta.mistakeReason : '',
       bookmarked: meta?.bookmarked === true,
     });
   }
   return rows;
+}
+
+export function performanceGuidance(rows: AnalyticsRow[], section: string | null, period: number) {
+  const scope = section && ['VR','DM','QR','SJ'].includes(section) ? section : 'Overall';
+  const days = [7,30,90,365].includes(period) ? period : 365;
+  const selection = rows.filter(r=>inPeriod(r.date,days) &&
+    (scope==='Overall' || r.section===(scope==='SJ'?'SJT':scope)));
+  const title = scope+' · '+(days===365?'Last year':'Last '+days+' days');
+  if(!selection.length) return {title,missed:false,reviewPath:null,
+    text:'No completed questions in this view. Try one short practice set, then review each missed answer before repeating it.'};
+  const losses=new Map<string,number>();
+  let earned=0;
+  for(const row of selection) {
+    earned+=row.earned;
+    const key=row.section+' · '+row.category;
+    if(row.earned<1) losses.set(key,(losses.get(key)??0)+(1-row.earned));
+  }
+  const focus=[...losses].sort((a,b)=>b[1]-a[1])[0]?.[0];
+  const score=Math.round(100*earned/selection.length);
+  const summary=score+'% accuracy across '+selection.length+(selection.length===1?' question.':' questions.');
+  const focusSection=selection.find(r=>r.section+' · '+r.category===focus)?.section;
+  const reviewPath=focusSection ? '/ucat/analytics/error-log?section='+focusSection+'&days='+days : null;
+  return {title,missed:Boolean(focus),reviewPath,text:summary+(focus
+    ? ' Start with '+focus+'. This topic accounts for the most missed marks in the selected period. Review your errors, then try a short set on that topic.'
+    : ' You earned every mark in this selection. Try a timed mixed set to check your pacing.')};
 }
 
 function csvCell(value: string | number) {

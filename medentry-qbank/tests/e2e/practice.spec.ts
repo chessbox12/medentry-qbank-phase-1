@@ -72,7 +72,11 @@ test('Practice matches the retained unfinished banner, setup steps and switches 
       await expect(retry).toBeChecked();
       await expect.poll(() => page.locator('.switch-row').evaluateAll((rows) =>
         rows.every((row) => row.scrollWidth <= row.clientWidth))).toBe(true);
-    } else await expect(page.locator('.setup-rail')).toBeHidden();
+    } else {
+      await expect(page.locator('.setup-step').first()).toBeHidden();
+      await expect(retry).toBeVisible();
+      await expect(retry).toBeChecked();
+    }
   }
   await page.getByRole('button', { name: 'All Verbal Reasoning Question Types' }).click();
   await page.mouse.move(0, 0);
@@ -669,7 +673,7 @@ test('Category and timing states reflow and mobile Start recovers from failure',
     await expect.poll(async () => roundedBox(page.locator('.practice-page'))).toMatchObject({ x: viewport.pageX, width: viewport.pageWidth });
     if (!viewport.compact) await expect.poll(async () => Math.round((await page.locator('.setup-rail').boundingBox())?.width ?? -1)).toBe(viewport.railWidth);
     if (viewport.compact) {
-      await expect(page.locator('.setup-rail')).toBeHidden();
+      await expect(page.locator('.setup-rail .setup-step').first()).toBeHidden();
       await expect(page.getByRole('button', { name: 'Subtest', exact: true })).toBeVisible();
     } else {
       await expect(page.locator('.setup-rail')).toHaveCSS('display', 'block');
@@ -697,7 +701,7 @@ test('Category and timing states reflow and mobile Start recovers from failure',
   await page.setViewportSize({ width: 768, height: 700 });
   await expectGridColumns(page.locator('.size-grid'), 2);
   await expect.poll(async () => Math.round((await page.locator('.size-grid button').first().boundingBox())?.height ?? -1)).toBe(78);
-  await expect(page.locator('.setup-rail')).toBeHidden();
+      await expect(page.locator('.setup-rail .setup-step').first()).toBeHidden();
   await page.getByRole('button', { name: 'Category', exact: true }).click();
   await expect(page).toHaveURL(/practice\/category$/);
   const allCategories = page.getByRole('button', { name: 'All Verbal Reasoning Question Types' });
@@ -935,8 +939,10 @@ test('direct Time loads keep the section-specific duration selected through relo
     await expect(expectedOption).toHaveClass(/selected/);
     await expect(expectedOption).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.size-grid button[aria-pressed="true"]')).toHaveCount(1);
-    await expect(page.getByRole('checkbox', { name: 'Power Up with AI (unavailable in Phase 1)' })).toBeDisabled();
-    await expect(page.getByTitle('Power Up with AI is unavailable in the isolated Phase 1 build')).toBeVisible();
+    const adaptive = page.getByRole('checkbox', { name: 'Power Up with AI' });
+    await expect(adaptive).toBeEnabled();
+    await page.getByRole('button', {name: 'About Power Up with AI'}).click();
+    await expect(page.getByText(/Local adaptation uses/)).toBeVisible();
 
     await page.reload();
     await expect(page).toHaveURL(/practice\/time$/);

@@ -33,7 +33,7 @@ test('Practice changes from the desktop shell to the mobile shell at the observe
     } else {
       await expect(page.locator('.sidebar')).toBeHidden();
       await expect(page.getByRole('button', { name: 'Open QBank navigation' })).toBeVisible();
-      await expect(page.locator('.setup-rail')).toBeHidden();
+      await expect(page.locator('.setup-rail .setup-step').first()).toBeHidden();
       await expect(page.getByRole('button', { name: 'Subtest', exact: true })).toBeVisible();
     }
 

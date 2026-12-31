@@ -71,7 +71,7 @@ test('Practice Help supports the tour, skip, Escape, keyboard focus and safe res
 test('Practice Help exposes the real rail while touring on phone and releases it on dismissal', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/ucat/qbank/practice/subtest');
-  await expect(page.locator('.setup-rail')).toBeHidden();
+  await expect(page.locator('.setup-rail .setup-step').first()).toBeHidden();
   await page.getByRole('button', { name: 'Help', exact: true }).click();
   await expect.poll(() => page.locator('#platform-help').boundingBox()).toEqual({ x: 182, y: 56, width: 208, height: 160 });
   await page.getByRole('button', { name: 'Page Tour' }).click();
@@ -85,6 +85,6 @@ test('Practice Help exposes the real rail while touring on phone and releases it
     })).toBe(true);
     await page.getByRole('dialog').getByRole('button', { name: i < 3 ? 'NEXT' : 'GOT IT' }).click();
   }
-  await expect(page.locator('.setup-rail')).toBeHidden();
+  await expect(page.locator('.setup-rail .setup-step').first()).toBeHidden();
   await expect(page.getByRole('button', { name: 'Help', exact: true })).toBeFocused();
 });

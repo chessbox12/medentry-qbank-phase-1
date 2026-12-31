@@ -5,6 +5,13 @@
   box-shadow: 0 4px 24px rgb(32 32 32 / 12%);
 }
 .exam-screen .exam-mai-icon { width: 26px; height: 24px; transform: none; }
+/* On long questions leave the centre of the toolbar free for zoom. */
+.exam-toolbar:has(.exam-zoom):has(~ .exam-body[data-compact-mai] + .exam-mai) {
+  padding-right: 52px;
+}
+.exam-toolbar:has(.exam-zoom) ~ .exam-body[data-compact-mai] + .exam-mai {
+  inset: 54px 8px auto auto;
+}
 .exam-tools {
   position: fixed;
   bottom: 52px;
@@ -119,7 +126,7 @@
   z-index: 1;
 }
 .pace-widget [role="tooltip"] { visibility: hidden; pointer-events: none; }
-.pace-info:is(:hover,:focus-visible) + [role="tooltip"] { visibility: visible; }
+.pace-info[aria-expanded="true"] + [role="tooltip"] { visibility: visible; }
 .pace-warning { top: auto; bottom: 100%; }
 .exam-tour {
   position: absolute;

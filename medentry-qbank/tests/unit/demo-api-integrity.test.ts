@@ -18,6 +18,8 @@ type DemoApi = {
     mode?: 'timed' | 'untimed';
     definitionId?: string;
     retryQuestionIds?: unknown;
+    challenge?: 'lighter'|'stretch'|'standard';
+    extraTime?: number;
     expectedBankVersion?: string;
   }) => Promise<Attempt>;
   save: (id: string, input: {
@@ -68,6 +70,19 @@ describe('static demo attempt integrity', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it('preserves complete VR groups and applies extra time only to the selected practice set', async()=>{
+    const config={activityType:'practice', section:'VR' as const, questionCount:4, mode:'timed' as const};
+    const normal=await demoApi.start(config);
+    const timed=await demoApi.start({...config,challenge:'stretch',extraTime:1.25});
+    expect(timed.deadline!-Date.parse(timed.createdAt)).toBe(150000);
+    expect(normal.deadline!-Date.parse(normal.createdAt)).toBe(120000);
+    expect(new Set(timed.questions.map(q=>q.groupId)).size).toBe(1);
+    expect(new Set(timed.questions.map(q=>q.renderer)).size).toBe(1);
+    expect(new Set(timed.questions.map(q=>q.id)).size).toBe(4);
+    await expect(demoApi.start({...config,extraTime:-1})).rejects.toThrow('Invalid practice time');
+    expect((await demoApi.bootstrap()).attempts).toHaveLength(2);
   });
 
   it('continues the saved section and category only when the current bank supports it', async () => {

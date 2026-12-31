@@ -20,7 +20,11 @@ const bottom = [
   [ShellAnalyticsIcon, 'Analytics'], [ShellSkillTrainersIcon, 'Skill Trainers'], [ShellInterviewsIcon, 'Interviews'], [ShellUniversityIcon, 'University Admissions'], [ShellCommunityIcon, 'Community'],
 ] as const;
 
-const observedRoutes: Partial<Record<(typeof main)[number][1] | (typeof bottom)[number][1], string>> = {
+const observedRoutes: Record<(typeof main)[number][1] | (typeof bottom)[number][1], string> = {
+  'Live Teaching':'/teaching/classes/bookings',
+  'University Admissions':'/university-admission/new-guide',
+  Interviews:'/interviews',
+  Analytics:'/ucat/analytics/performance',
   Calendar: '/ucat/calendar',
   'Chat with Mai': '/ucat/chatbot',
   Learn: '/ucat/learn',
@@ -28,12 +32,11 @@ const observedRoutes: Partial<Record<(typeof main)[number][1] | (typeof bottom)[
   Community: '/community',
 };
 
-function StaticItem({ item, tag }: { item: readonly [React.ComponentType<{ size?: number; className?: string }>, string]; tag?: string }) {
+function StaticItem({ item, tag }: { item: (typeof main)[number] | (typeof bottom)[number]; tag?: string }) {
   const [Icon, label] = item;
-  const route = observedRoutes[label as keyof typeof observedRoutes];
+  const route = observedRoutes[label];
   const content = <><Icon size={16} /><span>{label}</span>{tag && <small>{tag}</small>}{['Live Teaching', 'Analytics', 'Interviews', 'University Admissions'].includes(label) && <ChevronDown size={12} className="nav-chevron" />}</>;
-  if (route) return <NavLink className="nav-static" aria-label={label} to={route}>{content}</NavLink>;
-  return <button className="nav-static" type="button" disabled aria-label={`${label} unavailable in this QBank evaluation`}>{content}</button>;
+  return <NavLink className="nav-static" aria-label={label} to={route}>{content}</NavLink>;
 }
 
 const compactPreference = 'medentry.sidebar.compact';

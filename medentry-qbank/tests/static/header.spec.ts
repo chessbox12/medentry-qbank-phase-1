@@ -66,3 +66,70 @@ test('published header switches visible colours, persists theme and opens only l
   await page.keyboard.press('Escape');
   await expect(bell).toBeFocused();
 });
+
+test('a deleted attempt never masks a future reminder and Calendar reveals the chosen slot', async ({ page, context }) => {
+  const base = '/medentry-qbank-phase-1/ucat';
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date(2030, 0, 1, 8, 0));
+  await page.goto(base + '/learn');
+  const other = await context.newPage();
+  await other.goto(base + '/learn');
+  await other.evaluate(() => localStorage.setItem('ucat.calendar.v1', JSON.stringify([
+    { id: 'gone', date: '2030-01-18', time: '09:00', resource: 'attempt-removed' },
+    { id: 'next', date: '2030-04-19', time: '13:00', resource: 'trainer-inference' },
+  ])));
+  await page.getByRole('button', { name: 'Notifications' }).click();
+  const reminder = page.getByRole('link', { name: /Upcoming study session/ });
+  await expect(reminder).toContainText('Inference Trainer · 2030-04-19 13:00');
+  await other.evaluate(() => localStorage.setItem('ucat.calendar.v1', JSON.stringify([
+    { id: 'next', date: '2030-05-21', time: '11:30', resource: 'trainer-inference' },
+  ])));
+  await expect(reminder).toContainText('2030-05-21 11:30');
+  await reminder.click();
+  await expect(page).toHaveURL(base + '/calendar');
+  const slot = page.getByRole('button', { name: '11:30 Inference Trainer' });
+  await expect(slot).toBeFocused();
+  await expect(slot).toBeInViewport();
+  await page.getByRole('button', { name: 'WEEK', exact: true }).click();
+  await page.getByRole('button', { name: 'Previous week' }).click();
+  await expect(slot).toHaveCount(0);
+  await page.getByRole('button', { name: 'Notifications' }).click();
+  await reminder.click();
+  await expect(slot).toBeFocused();
+  await expect(slot).toBeInViewport();
+  await slot.click();
+  await expect(page.getByRole('dialog').locator('input[type="date"]')).toHaveValue('2030-05-21');
+  await page.getByRole('dialog').getByRole('link', { name: 'OPEN' }).click();
+  await expect(page).toHaveURL(base + '/skill-trainers/inference-trainer');
+});
+
+test('hiding the bell indicator leaves unread results actionable after reload', async ({ page }) => {
+  const base = '/medentry-qbank-phase-1';
+  await page.goto(base + '/profile/settings');
+  await page.getByRole('tab', { name: 'Notifications', exact: true }).click();
+  await page.getByRole('switch', { name: 'Show unread result indicator' }).uncheck();
+  await page.goto(base + '/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: /^Verbal Reasoning/ }).click();
+  await page.getByRole('button', { name: /All Verbal Reasoning/ }).click();
+  await page.getByRole('button', { name: /— 4 Questions$/ }).click();
+  await page.getByRole('button', { name: 'START PRACTICE' }).click();
+  await expect(page.locator('.exam-status')).toContainText('1 of 4');
+  await page.keyboard.press('Alt+v');
+  await page.getByRole('dialog', { name: 'Navigator' }).getByRole('button', { name: 'Question 4', exact: true }).click();
+  await page.keyboard.press('Alt+n');
+  await page.getByRole('button', { name: 'End Review' }).click();
+  await page.getByRole('dialog', { name: 'End Review' }).getByRole('button', { name: 'Yes', exact: true }).click();
+  await expect(page.locator('.timing-chart a')).toHaveCount(4);
+  await page.reload();
+  const bell = page.getByRole('button', { name: 'Notifications', exact: true });
+  await bell.click();
+  await expect(bell.locator('i')).toHaveCount(0);
+  await expect(page.locator('#header-notices [data-unread=true]')).toHaveCount(1);
+  const mark = page.getByRole('button', { name: 'Mark all as read' });
+  await mark.click();
+  await expect(mark).toBeDisabled();
+  await page.reload();
+  await bell.click();
+  await expect(page.locator('#header-notices [data-unread=false]')).toHaveCount(1);
+  await expect(mark).toBeDisabled();
+});

@@ -1,6 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { AlertTriangle, ArrowRight, ChevronLeft, Info, Play } from 'lucide-react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useProfile } from '../profile';
+import { practiceLevel } from '../adaptivePractice';
 import { dmMaximumCategories } from '../../server/practice-selection';
 import { api } from '../api';
 import { ClearAttemptDialog } from '../components/ClearAttemptDialog';
@@ -168,6 +170,11 @@ export function Practice() {
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<'all' | 'stale' | null>(null);
   const [retryIncorrect, setRetryIncorrect] = useState(false);
+  const [adaptive,setAdaptive] = useState(false);
+  const [hint,setHint] = useState<'adaptive'|'retry'>();
+  const profile = useProfile();
+  const extraTime = [7/6, 1.25].includes(profile.extraTime) ? profile.extraTime : 1;
+  const recommendation = useMemo(()=>practiceLevel(data,activeSection),[data,activeSection]);
   const [actionError, setActionError] = useState('');
   const [removedAttemptIds, setRemovedAttemptIds] = useState<Set<string>>(() => new Set());
   const clearTriggerRef = useRef<HTMLButtonElement>(null);
@@ -348,6 +355,8 @@ export function Practice() {
       }
       const attempt = await api.start({ activityType: 'practice', section: activeSection, categories: selectedCategories,
         questionCount: mode === 'untimed' ? untimedCount : count,
+        ...(adaptive && !retryIncorrect ? {challenge:recommendation.level} : {}),
+        ...(mode==='timed' && extraTime!==1 ? {extraTime} : {}),
         mode, retryQuestionIds, expectedBankVersion: data.bankVersion });
       if (!isCurrent()) { void refresh().catch(() => undefined); return; }
       try { await refresh(); } catch { /* The destination loads the created attempt directly. */ }
@@ -491,7 +500,7 @@ export function Practice() {
         <div className={`practice-heading ${incomplete.length > 0 ? 'has-incomplete' : ''}`}>
           <h1>Practice</h1>
           {import.meta.env.DEV && import.meta.env.VITE_SAVED_REVIEW === 'true' &&
-            <a className="button outline" href="/ucat/qbank/saved">Review saved questions</a>}
+            <Link className="button outline" to="/ucat/qbank/saved">Review saved questions</Link>}
           {incomplete.length > 0 && <div className="incomplete-banner">
             <span>{staleIncomplete.length > 0 ? `${staleIncomplete.length} unfinished QBank practice ${staleIncomplete.length === 1 ? 'attempt uses' : 'attempts use'} an older question bank. Clear ${staleIncomplete.length === 1 ? 'it' : 'them'} to restart safely.` : `You have ${incomplete.length} incomplete QBank practice ${incomplete.length === 1 ? 'attempt' : 'attempts'}.`}</span>
             <div>
@@ -510,14 +519,30 @@ export function Practice() {
               <span>2</span><span>{showCategorySummary && <small>Category</small>}{showCategorySummary ? categorySummary : 'Category'}</span>
             </button>
             <div aria-current={step === 'time' ? 'step' : undefined} className={`setup-step ${step === 'time' ? 'current' : ''}`}><span>3</span><div>Time</div></div>
-            <label className="switch-row" title="Power Up with AI is unavailable in the isolated Phase 1 build">
-              <input type="checkbox" disabled aria-label="Power Up with AI (unavailable in Phase 1)" />
-              <i aria-hidden="true" /><span>Power Up with AI</span><Info size={16} aria-hidden="true" />
-            </label>
-            <label className="switch-row" title="Only include questions you previously missed in this selection">
-              <input type="checkbox" checked={retryIncorrect} disabled={busy || !data} onChange={(event) => { editConfiguration(); setRetryIncorrect(event.target.checked); }} />
-              <i aria-hidden="true" /><span>Retry incorrect</span><Info size={16} aria-hidden="true" />
-            </label>
+            {(['adaptive','retry'] as const).map(option=>{
+              const personalise = option==='adaptive';
+              const label = personalise ? 'Power Up with AI' : 'Retry incorrect';
+              const checked = personalise ? adaptive : retryIncorrect;
+              return <div className="practice-preference" key={option}>
+                <div className="practice-switch">
+                  <label className="switch-row"><input type="checkbox" checked={checked} disabled={busy || !data}
+                    onChange={event=>{
+                      editConfiguration();
+                      const on=event.target.checked;
+                      if(personalise){setAdaptive(on); if(on)setRetryIncorrect(false)}
+                      else {setRetryIncorrect(on); if(on)setAdaptive(false)}
+                    }} /><i aria-hidden="true"/><span>{label}</span></label>
+                  <button type="button" aria-label={'About '+label} aria-expanded={hint===option}
+                    onClick={()=>setHint(hint===option?undefined:option)}><Info size={16}/></button>
+                </div>
+                {hint===option && <p>{personalise
+                  ? 'Local adaptation uses up to five completed sets in this subtest. It estimates difficulty from reading length, statements, tables and diagrams. No external AI service is used.'
+                  : 'Practise missed questions from completed sets. This turns off adaptive selection.'}</p>}
+                {personalise && checked && <p role="status">{!section ? 'Select a subtest to see your level.' : recommendation.questions
+                  ? activeSection+' · '+recommendation.level+' level based on '+recommendation.questions+' recent questions.'
+                  : 'Standard level until your first completed set.'}</p>}
+              </div>;
+            })}
           </aside>
           <section className={`setup-content setup-content-${step}`} data-section={activeSection} key={step}>
             {step !== 'subtest' && <button type="button" className="practice-mobile-back" onClick={() => navigate(`${practiceRoot}/${step === 'time' ? 'category' : 'subtest'}`)}><ChevronLeft size={14} />{step === 'time' ? 'Category' : 'Subtest'}</button>}
@@ -565,6 +590,7 @@ export function Practice() {
               <div className="choice-row" role="tablist" aria-label="Practice timing"><button ref={timedTabRef} id="practice-tab-timed" role="tab" aria-selected={mode === 'timed'} aria-controls="practice-panel-timed" tabIndex={mode === 'timed' ? 0 : -1} className={mode === 'timed' ? 'selected' : ''} disabled={busy} onKeyDown={handleTimingKeys} onClick={() => chooseMode('timed')}>TIMED</button><button ref={untimedTabRef} id="practice-tab-untimed" role="tab" aria-selected={mode === 'untimed'} aria-controls="practice-panel-untimed" tabIndex={mode === 'untimed' ? 0 : -1} className={mode === 'untimed' ? 'selected' : ''} disabled={busy} onKeyDown={handleTimingKeys} onClick={() => chooseMode('untimed')}>UNTIMED</button></div>
               {mode === 'timed' ? <div id="practice-panel-timed" className="mode-panel" role="tabpanel" aria-label="TIMED" aria-labelledby="practice-tab-timed" key="timed">
                 <p className="time-prompt">How much time would you like to spend (approximately)?</p>
+                {extraTime!==1 && <p>Includes {extraTime===1.25?'25% extra time':'10 extra minutes per hour'}. <Link to="/profile/settings">Timing settings</Link></p>}
                 {!availableQuestionCount && <p className="unit-validation" role="status">{unavailableMessage}</p>}
                 {isDM && !retryIncorrect && categoriesAreValid && availableQuestionCount > 0 && availableQuestionCount < timedChoices.DM[0].questions &&
                   <p className="unit-validation" role="status">Timed practice needs at least 5 questions. Choose Untimed to practise {availableQuestionCount === 1 ? 'the available question' : `all ${availableQuestionCount} available questions`}.</p>}
@@ -572,7 +598,7 @@ export function Practice() {
                   <p className="unit-validation" role="status">Choose Untimed to retry {availableQuestionCount} incorrect {availableQuestionCount === 1 ? 'question' : 'questions'}.</p>}
                 <div className="size-grid">{timedChoices[activeSection].map(({ questions, durationSeconds }) => {
                   const unavailable = !supportsQuestionCount(questions);
-                  const duration = durationLabel(durationSeconds);
+                  const duration = durationLabel(Math.round(durationSeconds*extraTime));
                   return <button key={questions} className={count === questions && !unavailable ? 'selected' : ''} disabled={busy || unavailable} aria-pressed={count === questions && !unavailable} aria-label={`${duration} — ${questions} Questions${unavailable ? ' (unavailable)' : ''}`} title={unavailable ? 'This size is unavailable for the current selection.' : undefined} onClick={() => { editConfiguration(); setCount(questions); }}><strong>{duration}</strong><span>{questions}{'\u00a0'}Questions</span></button>;
                 })}</div>
                 <p className="practice-recommendation">If you would like to do longer timed practice, we recommend you do a <button onClick={() => navigate('/ucat/qbank/subtest-mocks')}>Subtest Mock</button> or a <button onClick={() => navigate('/ucat/qbank/full-exam-mocks')}>Full Mock</button>.</p>

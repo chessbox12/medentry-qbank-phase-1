@@ -11,6 +11,9 @@
     "src/components/Brand.tsx",
     "src/components/HelpMenu.tsx",
     "src/components/HeaderMenus.tsx",
+    "src/calendarResources.ts",
+    "src/studyTime.ts",
+    "src/profile.ts",
     "src/components/ShellIcons.tsx",
     "src/theme.ts",
     "src/theme-palette.ts",
@@ -45,6 +48,7 @@
       "sources": [
         "src/pages/Results.tsx",
         "src/pages/Review.tsx",
+        "src/styles/question-timing.css",
         "src/reviewSnapshot.ts",
         "src/questionTiming.ts",
         "src/errorReasons.ts"
@@ -61,6 +65,12 @@
         "src/pages/Review.tsx",
         "src/pages/Results.tsx",
         "src/components/CalculatorPanel.tsx",
+        "src/trainers/calculator.ts",
+        "src/components/PracticeChart.tsx",
+        "src/components/ReviewReport.tsx",
+        "src/components/ReviewGuide.tsx",
+        "src/styles/review-report.css",
+        "src/styles/question-timing.css",
         "src/reviewSnapshot.ts",
         "src/questionTiming.ts",
         "src/errorReasons.ts"
@@ -79,6 +89,7 @@
       "actual": "evaluation/local/practice-category.png",
       "sources": [
         "src/pages/Practice.tsx",
+        "src/adaptivePractice.ts",
         "src/components/ClearAttemptDialog.tsx"
       ],
       "maxMeanAbsoluteDifference": 5,

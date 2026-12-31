@@ -22,7 +22,7 @@ const serverApi = {
   submittedReviews: undefined,
   bootstrap: () => request<Bootstrap>('/api/bootstrap'),
   attempt: (id: string, signal?: AbortSignal) => request<Attempt>(`/api/attempts/${id}`, { signal }),
-  start: (data: { activityType: 'practice' | 'subtest' | 'full'; section?: Section; categories?: string[]; questionCount?: number; mode?: 'timed' | 'untimed'; definitionId?: string; retryQuestionIds?: string[]; expectedBankVersion?: string }) =>
+  start: (data: { activityType: 'practice' | 'subtest' | 'full'; section?: Section; categories?: string[]; questionCount?: number; mode?: 'timed' | 'untimed'; definitionId?: string; retryQuestionIds?: string[]; challenge?: import('./adaptivePractice').Challenge; extraTime?: number; expectedBankVersion?: string }) =>
     request<Attempt>('/api/attempts', { method: 'POST', body: JSON.stringify(data) }),
   save: (id: string, data: SaveInput) => request<Attempt>(`/api/attempts/${id}`, {
     method: 'PATCH',

@@ -28,17 +28,19 @@ import {
   ThumbsDown,
   ThumbsUp,
   Timer,
-  Trash2,
   Users,
   X,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { useAnalytics } from '../useAnalytics';
+import { performanceGuidance } from '../analytics';
+import { ChatOptions } from '../components/ChatOptions';
 import CommunityPage from './CommunityLocal';
 import LiveTeachingPage from './TeachingLocal';
 import { Shell, activityNames, sectionNames } from '../components/Shell';
 import { WorkHeatMap, workCounts } from '../components/WorkHeatMap';
 import { useAppState } from '../context';
-import { calendarResources, filterResources, planDate, resourceTypes, type CalendarResource } from '../calendarResources';
+import { calendarResources, filterResources, parsePlan, planDate, planKey, resourceTypes, type CalendarResource } from '../calendarResources';
 import { useProfile } from '../profile';
 import { useStudyClock } from '../studyTime';
 import { PlanButton, StudyCell, StudyPlanner } from '../components/StudyPlanner';
@@ -195,7 +197,25 @@ type StudyTurn = {
   helpful?: boolean;
 };
 
+function StudyResults({params}:{params:URLSearchParams}) {
+  const {rows, loading, failure, retry} = useAnalytics();
+  if(loading) return <p role="status">Checking completed sets…</p>;
+  const result = performanceGuidance(rows,params.get('section'),Number(params.get('days')));
+  return <div className="study-reply">
+    <span className="study-avatar"><BarChart3 size={20} aria-hidden="true"/></span>
+    <div className="study-bubble">
+      <strong>{result.title}</strong>
+      {failure && <p role="alert">{failure} <button type="button" onClick={retry}>Retry</button></p>}
+      {(!failure || rows.length>0) && <p>{result.text}</p>}
+      {result.reviewPath && <Link to={result.reviewPath}>Review errors</Link>}
+      <Link to="/ucat/qbank/practice/subtest">Open Practice</Link>
+    </div>
+  </div>;
+}
+
 function StudyChat() {
+  const [params,setParams] = useSearchParams();
+  const analysing = params.get('from')==='performance';
   const [turns, setTurns] = useState<StudyTurn[]>([]);
   const [draft, setDraft] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
@@ -222,11 +242,16 @@ function StudyChat() {
       <header>
         <h1 aria-label="Chat with Mai">Chat</h1>
         <Link to="/ucat/learn">Open Learn <BookOpen size={15} aria-hidden="true" /></Link>
-        <button type="button" aria-label="Clear chat" title="Clear chat" disabled={!turns.length && !draft}
-          onClick={() => { setTurns([]); setDraft(''); input.current?.focus(); }}><Trash2 size={17} /></button>
+        <ChatOptions canClear={!!(turns.length || draft || analysing)} clear={() => {
+          setTurns([]);
+          setDraft('');
+          if (analysing) setParams({}, { replace: true });
+          input.current?.focus();
+        }} />
       </header>
       <div ref={log} className="study-log" role="log" aria-label="Study guide conversation" tabIndex={0}>
-        {!turns.length && <div className="study-reply">
+        {analysing && <StudyResults params={params}/>}
+        {!analysing && !turns.length && <div className="study-reply">
           <span className="study-avatar"><BookOpen size={20} aria-hidden="true" /></span>
           <div className="study-bubble">
             <strong>Local UCAT study guide</strong>
@@ -259,7 +284,7 @@ function StudyChat() {
       </div>
       <form autoComplete="off" onSubmit={event => { event.preventDefault(); send(draft); }}>
         <div>
-          <textarea ref={input} rows={1} maxLength={1000} autoComplete="off" spellCheck={false}
+          <textarea ref={input} rows={1} maxLength={500} autoComplete="off" spellCheck={false}
             value={draft} aria-label="Message" placeholder="How can I help?" aria-describedby="study-disclaimer"
             onChange={event => setDraft(event.target.value)}
             onKeyDown={event => {
@@ -638,6 +663,8 @@ function CalendarResources({ items }: { items: CalendarResource[] }) {
 
 function CalendarPage() {
   const { data } = useAppState();
+  const { key, state } = useLocation();
+  const requestedSlot = state?.studySlotId;
   const resources = calendarResources(data);
   const { timezone } = useProfile();
   const clock = useStudyClock(timezone);
@@ -649,12 +676,28 @@ function CalendarPage() {
   const label = view === 'month' ? monthFormatter.format(anchor) : weekFormatter.formatRange(days[0], days[6]).replace(/\s+/g, ' ');
   const current = view === 'month' ? sameMonth(anchor, today) : days.some((day) => sameDate(day, today));
 
-  useEffect(() => {
-    // A fresh Calendar opens on this month, even when Chrome restores a
-    // scroll position from the much taller weekly timetable on reload.
+  useLayoutEffect(() => {
+    // Resolve the reminder against the current plan. A different tab may
+    // have moved the session while the notifications panel was open.
+    let target: string | undefined;
+    if (typeof requestedSlot === 'string') {
+      try {
+        const slot = parsePlan(localStorage.getItem(planKey))?.find(row => row.id === requestedSlot);
+        const date = slot && planDate(slot.date);
+        if (date && slot) {
+          setAnchor(date);
+          target = 'study-slot-' + slot.id;
+        }
+      } catch { /* The planner shows its own storage warning. */ }
+    }
     let frame: number | undefined;
     const revealMonth = () => {
-      frame = window.requestAnimationFrame(() => window.scrollTo(0, 0));
+      frame = window.requestAnimationFrame(() => {
+        const item = target && document.getElementById(target);
+        if (!item) return window.scrollTo(0, 0);
+        item.focus({ preventScroll: true });
+        item.scrollIntoView({ block: 'center', inline: 'nearest' });
+      });
     };
     if (document.readyState === 'complete') revealMonth();
     else window.addEventListener('load', revealMonth, { once: true });
@@ -662,7 +705,7 @@ function CalendarPage() {
       window.removeEventListener('load', revealMonth);
       if (frame !== undefined) window.cancelAnimationFrame(frame);
     };
-  }, []);
+  }, [key, requestedSlot]);
 
   function move(offset: number) {
     setAnchor(view === 'week'

@@ -88,7 +88,10 @@ function examShortcut(event: KeyboardEvent, resetPendingScroll: () => void) {
     || target?.closest('input:not([type="radio"]), textarea, select, [role="textbox"], [contenteditable]:not([contenteditable="false"])')) return;
 
   if (!event.altKey) {
-    if (target?.closest('.calculator')) return;
+    // The timing list and tour can scroll separately from the question.
+    // Let the focused tool handle plain keys without selecting an answer
+    // or redirecting its native scroll to the first available exam pane.
+    if (target?.closest('.calculator, .exam-tools')) return;
     // C clears the calculator. Moving focus to its own launcher must
     // never turn a clear keystroke into an answer on the question behind it.
     if (target?.closest('[aria-keyshortcuts="Alt+C"]') && screen.querySelector('.calculator')) return;
@@ -646,6 +649,16 @@ export function Exam() {
   useDialogFocus(navigatorOpen, '.navigator-overlay[role="dialog"]',
     navigatorReturnToEnd ? '.navigator-panel footer button:last-child' : undefined);
   useDialogFocus(confirmOpen, '.modal-backdrop[aria-labelledby="finish-attempt-title"]');
+  // During submission both controls are disabled, so the browser can drop
+  // focus onto the document. Only restore a lost focus after a failed save.
+  useLayoutEffect(() => {
+    if (!confirmOpen || submissionBusy || !error) return;
+    const dialog = document.querySelector<HTMLElement>('[aria-labelledby="finish-attempt-title"]');
+    dialog?.querySelector<HTMLElement>('[role="alert"]')?.scrollIntoView({ block: 'nearest' });
+    if (document.activeElement === document.body || document.activeElement === dialog) {
+      dialog?.querySelector<HTMLButtonElement>('.button.outline')?.focus();
+    }
+  }, [confirmOpen, submissionBusy, error]);
   useDialogFocus(quitOpen, '.modal-backdrop[aria-labelledby="quit-attempt-title"]');
   useDialogFocus(timeExpiredOpen, '.time-expired-backdrop[aria-labelledby="time-expired-title"]');
   // Expiry can replace a confirmed Quit or End Review while its final save
@@ -711,7 +724,28 @@ export function Exam() {
       </div>
     </div>
   </div>;
-  const finishDialog = confirmOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="finish-attempt-title" tabIndex={-1}><div className="modal">{isPractice ? <><h2 id="finish-attempt-title">End Review</h2><p>You have chosen to end the current review, but have {incomplete} incomplete questions. If you click Yes, you will NOT be able to return to this review.</p><p>Are you sure you want to end this review?</p>{error && <p className="error-text" role="alert">{error}</p>}<div className="modal-actions"><button className="button primary" disabled={submissionBusy} aria-busy={submissionBusy} onClick={() => confirmPracticeAction(completeSection)}>Yes</button><button className="button outline" disabled={submissionBusy} onClick={() => setConfirmOpen(false)}>No</button></div></> : <><h2 id="finish-attempt-title">{isLastFullSection ? 'Submit full mock?' : attempt.activityType === 'full' ? 'End this section?' : 'End review?'}</h2><p>You have {incomplete} incomplete {incomplete === 1 ? 'question' : 'questions'}. {isLastFullSection ? 'All sections will remain locked and the final result will be created once.' : attempt.activityType === 'full' ? 'This section will be locked and cannot be reopened.' : 'Submitting reveals answers and makes this result immutable.'}</p>{error && <p className="error-text" role="alert">{error}</p>}<div className="modal-actions"><button className="button outline" disabled={submissionBusy} onClick={() => { setConfirmOpen(false); setNavigatorReturnToEnd(true); setNavigatorOpen(true); }}>CANCEL</button><button className="button primary" disabled={submissionBusy} aria-busy={submissionBusy} onClick={completeSection}>{isLastFullSection ? 'SUBMIT' : attempt.activityType === 'full' ? 'END SECTION' : 'SUBMIT'}</button></div></>}</div></div>;
+  const incompleteCount = `${incomplete} incomplete ${incomplete === 1 ? 'question' : 'questions'}`;
+  const finishDialog = confirmOpen && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="finish-attempt-title" tabIndex={-1}>
+    <div className="modal finish-attempt-modal">
+      <h2 id="finish-attempt-title">{isPractice ? 'End Review' : isLastFullSection ? 'Submit full mock?' : attempt.activityType === 'full' ? 'End this section?' : 'End review?'}</h2>
+      <div className="finish-attempt-copy">
+        {isPractice ? <>
+          <p>You have chosen to end the current review, but have {incompleteCount}. If you click Yes, you will NOT be able to return to this review.</p>
+          <p>Are you sure you want to end this review?</p>
+        </> : <p>You have {incompleteCount}. {isLastFullSection ? 'All sections will remain locked and the final result will be created once.' : attempt.activityType === 'full' ? 'This section will be locked and cannot be reopened.' : 'Submitting reveals answers and makes this result immutable.'}</p>}
+        {error && <p className="error-text" role="alert">{error}</p>}
+      </div>
+      <div className="modal-actions">
+        {isPractice ? <>
+          <button className="button primary" disabled={submissionBusy} aria-busy={submissionBusy} onClick={() => confirmPracticeAction(completeSection)}>Yes</button>
+          <button className="button outline" disabled={submissionBusy} onClick={() => setConfirmOpen(false)}>No</button>
+        </> : <>
+          <button className="button outline" disabled={submissionBusy} onClick={() => { setConfirmOpen(false); setNavigatorReturnToEnd(true); setNavigatorOpen(true); }}>CANCEL</button>
+          <button className="button primary" disabled={submissionBusy} aria-busy={submissionBusy} onClick={completeSection}>{attempt.activityType === 'full' && !isLastFullSection ? 'END SECTION' : 'SUBMIT'}</button>
+        </>}
+      </div>
+    </div>
+  </div>;
   const timeExpiredDialog = timeExpiredOpen && <div className="time-expired-backdrop" role="dialog" aria-modal="true" aria-labelledby="time-expired-title" aria-busy={decisionPending} tabIndex={-1}>
     <div className="time-expired-modal">
       <h2 id="time-expired-title">Time Expired</h2>
@@ -789,7 +823,7 @@ export function Exam() {
           onClick={advance}>Next <ExamArrowRightIcon className="exam-glyph exam-arrow-icon" /></button>
       </div>
     </footer>
-    {navigatorOpen && <Navigator attempt={attempt} ids={ids} current={attempt.currentIndex} seenQuestionIds={seenQuestionIds} referenceContract={isPractice} onJump={(index) => { move(index); setNavigatorOpen(false); }} onClose={() => setNavigatorOpen(false)} onEnd={() => { setNavigatorOpen(false); setConfirmOpen(true); }} />}
+    {(navigatorOpen || confirmOpen) && <Navigator suspended={confirmOpen} attempt={attempt} ids={ids} current={attempt.currentIndex} seenQuestionIds={seenQuestionIds} referenceContract={isPractice} onJump={(index) => { move(index); setNavigatorOpen(false); }} onClose={() => setNavigatorOpen(false)} onEnd={() => { setNavigatorOpen(false); setConfirmOpen(true); }} />}
     {quitDialog}
     {finishDialog}
     {isPractice ? timeExpiredDialog : expiredRehearsal}
@@ -1094,8 +1128,11 @@ function QuestionTable({ table }: { table: NonNullable<PublicQuestion['table']> 
   return <div className="question-table-wrap"><table className="question-table"><caption>{table.caption}</caption><thead><tr>{table.columns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>{table.rows.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody></table></div>;
 }
 
-function Navigator({ attempt, ids, current, seenQuestionIds, referenceContract, onJump, onClose, onEnd }: { attempt: Attempt; ids: string[]; current: number; seenQuestionIds: Set<string>; referenceContract: boolean; onJump: (index: number) => void; onClose: () => void; onEnd: () => void }) {
+function Navigator({ suspended, attempt, ids, current, seenQuestionIds, referenceContract, onJump, onClose, onEnd }: { suspended: boolean; attempt: Attempt; ids: string[]; current: number; seenQuestionIds: Set<string>; referenceContract: boolean; onJump: (index: number) => void; onClose: () => void; onEnd: () => void }) {
   const [filter, setFilter] = useState<'all' | 'incomplete' | 'flagged'>('all');
+  // Keep the selected filter through End Review without exposing a second
+  // dialog. Exiting the Navigator altogether still resets the next visit.
+  if (suspended) return null;
   if (referenceContract) {
     const incomplete = ids.filter((id) => !isComplete(attempt.questions.find((question) => question.id === id), attempt.responses[id])).length;
     return <div className="navigator-overlay" role="dialog" aria-modal="true" aria-labelledby="question-navigator-title" tabIndex={-1}><div className="navigator-panel practice-navigator-panel"><header><div><h2 id="question-navigator-title">Navigator</h2><p>- select a question to go to it</p></div></header><QuestionStatusTable attempt={attempt} ids={ids} current={current} seenQuestionIds={seenQuestionIds} onJump={onJump} /><div className="navigator-reference-summary">{incomplete} Unseen/Incomplete</div><footer className="navigator-reference-footer"><button className="button primary" onClick={onClose}>Close</button></footer></div></div>;

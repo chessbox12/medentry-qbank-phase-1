@@ -2,6 +2,33 @@ import { expect, test } from '@playwright/test';
 
 const setup = '/medentry-qbank-phase-1/ucat/qbank/practice/subtest';
 
+test('the inline clock moves keyboard focus with the visible row and only jumps on Enter', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(setup);
+  await page.getByRole('button', { name: /^Verbal Reasoning/ }).click();
+  await page.getByRole('button', { name: 'T/F/CT', exact: true }).click();
+  await page.getByRole('button', { name: /— 4 Questions$/ }).click();
+  await page.getByRole('button', { name: 'START PRACTICE' }).click();
+  const status = page.locator('.exam-status');
+  await expect(status).toContainText('1 of 4');
+  await page.getByRole('button', { name: 'Question timing', exact: true }).click();
+  await page.getByRole('button', { name: 'TIMING TRAINER', exact: true }).click();
+  await page.getByRole('button', { name: 'Time by question', exact: true }).click();
+  const rows = page.getByRole('region', { name: 'Time by question' }).getByRole('button');
+  await rows.first().focus();
+  for (const [key, index] of [['End', 3], ['ArrowDown', 3], ['PageUp', 2], ['Home', 0],
+    ['ArrowUp', 0], ['PageDown', 1], ['ArrowDown', 2]] as const) {
+    await page.keyboard.press(key);
+    await expect(rows.nth(index)).toBeFocused();
+    await expect(rows.nth(index)).toBeInViewport({ ratio: 0.99 });
+    await expect(status).toContainText('1 of 4');
+  }
+  await page.keyboard.press('Enter');
+  await expect(status).toContainText('3 of 4');
+  await expect(rows).toHaveCount(0);
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+});
+
 for (const mode of ['TIMED', 'UNTIMED']) {
   test(mode + ' saves TFCT choices and visit times through reload, Results and Review', async ({ page }) => {
     await page.clock.install();

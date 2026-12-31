@@ -28,35 +28,32 @@ for (const comparison of manifest.comparisons) {
 
   const captureTime = statSync(actualPath).mtimeMs;
   const staleSources = sourcePaths.filter(path => statSync(path).mtimeMs > captureTime);
-  if (staleSources.length) {
-    results.push({
-      id: comparison.id,
-      status: 'failed',
-      error: `Stale local image: ${comparison.actual} predates one or more rendering sources`,
-      newerSources: staleSources.map(path => path.slice(projectRoot.length + 1)),
-    });
+  // Report an obsolete reference on the first run, even when the local image
+  // also needs to be regenerated. Never score either image in this state.
+  const stale = staleSources.length > 0;
+  const problems = stale ? [`Stale local image: ${comparison.actual} predates one or more rendering sources.`] : [];
+  const newerSources = staleSources.map(path => path.slice(projectRoot.length + 1));
+  function capture(path, side) {
+    try { return PNG.sync.read(readFileSync(path)); }
+    catch { problems.push(`Could not read the ${side} PNG.`); }
+  }
+  const reference = capture(referencePath, 'reference');
+  const actual = capture(actualPath, 'local');
+  if (!reference || !actual) {
+    results.push({ id: comparison.id, status: 'failed', error: problems.join(' '), newerSources });
     failed = true;
     continue;
   }
-
-  const reference = PNG.sync.read(readFileSync(referencePath));
-  const actual = PNG.sync.read(readFileSync(actualPath));
   if (reference.width !== actual.width || reference.height !== actual.height) {
-    results.push({
-      id: comparison.id,
-      status: 'failed',
-      error: `Dimension mismatch: reference ${reference.width}x${reference.height}, actual ${actual.width}x${actual.height}`,
-    });
-    failed = true;
-    continue;
+    problems.push(`Dimension mismatch: reference ${reference.width}x${reference.height}, actual ${actual.width}x${actual.height}.`);
   }
-
   const stateErrors = captureStateErrors(reference, actual, comparison.stateProbes, comparison.expectedDimensions);
-  if (stateErrors.length > 0) {
+  if (stateErrors.length) problems.push(`Capture state mismatch: ${stateErrors.join(', ')}.`);
+  if (problems.length) {
     const setup = comparison.id === 'practice-category'
       ? ' Use 1440 × 1130 with an unfinished VR practice attempt and hover Reading Comprehension.' : '';
     results.push({ id: comparison.id, status: 'failed',
-      error: `Capture state mismatch: ${stateErrors.join(', ')}. ${captureDiagnosis(stateErrors)}${setup}` });
+      error: [...problems, captureDiagnosis(stateErrors, stale)].filter(Boolean).join(' ') + setup, newerSources });
     failed = true;
     continue;
   }

@@ -4,7 +4,7 @@ import { BookOpen, CalendarDays, ChartNoAxesCombined, ChevronRight, CircleCheck,
 import { Shell } from '../components/Shell';
 import { useAppState } from '../context';
 import { studyZones, useStudyClock } from '../studyTime';
-import { useProfile, saveProfile, type Profile } from '../profile';
+import { pauseStudy, useProfile, saveProfile, type Profile } from '../profile';
 import '../styles/local-account.css';
 
 const account = [
@@ -78,6 +78,10 @@ function Options({ update }: { update: (fields:Partial<Profile>)=>void }) {
         {toggle('Colour Accessibility Mode','accessible')}
       </>}
       {tab===1 && <>{toggle('Zoom In/Out Buttons','zoom')}{toggle('Hide Percentile Rankings/Scaled Scores','hideRanks')}
+        <label>Extra time for timed practice<select value={info.extraTime} onChange={event=>update({extraTime:Number(event.target.value)})}>
+          <option value={1}>Standard</option><option value={7/6}>10 extra minutes per hour</option>
+          <option value={1.25}>25% extra time</option></select></label>
+        <p>Applies to new timed practice sets only. Mock clocks and existing sessions keep their original timing.</p>
         <Link to="/ucat/qbank/full-exam-mocks">View full mocks</Link></>}
       {tab===2 && <>{toggle('Show unread result indicator','notifications')}{toggle('Show upcoming study sessions','reminders')}
         <p>Notifications appear in this browser. No emails are sent.</p></>}
@@ -133,7 +137,7 @@ export default function LocalAccount() {
   useEffect(()=>{window.scrollTo(0,0)},[pathname]);
   if(pathname==='/signed-out')return <main className="local-account local-exit"><h1>Session ended</h1>
     <p>Your progress is saved on this device. This local workspace has no connected account.</p>
-    <Link to="/" replace className="button primary">Return to study</Link></main>;
+    <Link to="/" replace onClick={()=>pauseStudy(false)} className="button primary">Return to study</Link></main>;
   return <Shell><section className="page-card local-account" key={pathname}>
     {section ? <AccountPage section={section}/> :
       pathname==='/contact-us' ? <Contact/> :

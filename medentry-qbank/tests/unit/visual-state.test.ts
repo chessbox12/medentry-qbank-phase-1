@@ -33,12 +33,29 @@ test('distinguishes an obsolete reference from a regression without ignoring eit
   expect(captureDiagnosis(captureStateErrors(current, current, probes))).toBe('');
 });
 
+test('a stale local image cannot certify either the current layout or a new capture', () => {
+  expect(captureDiagnosis(['reference card top'], true)).toContain('Recapture the reference privately');
+  expect(captureDiagnosis(['actual card top'], true)).toContain('Refresh the local image');
+  expect(captureDiagnosis([], true)).toContain('Refresh the local image');
+});
+
 test('all comparisons reject stale shared shell or theme renders', () => {
   const manifest = JSON.parse(readFileSync('evaluation/visual-manifest.json', 'utf8'));
   expect(manifest.sharedSources).toEqual(expect.arrayContaining([
     'src/components/Shell.tsx', 'src/components/HeaderMenus.tsx', 'src/styles/header-menus.css',
-    'src/theme.ts', 'src/theme-palette.ts', 'vite.config.ts',
+    'src/theme.ts', 'src/theme-palette.ts', 'src/profile.ts', 'src/calendarResources.ts', 'src/studyTime.ts', 'vite.config.ts',
   ]));
+});
+
+test('changes to chart styles, review controls and adaptive practice invalidate their own captures', () => {
+  const manifest = JSON.parse(readFileSync('evaluation/visual-manifest.json', 'utf8'));
+  const sources = (id: string) => manifest.comparisons.find((entry: { id: string }) => entry.id === id).sources;
+  expect(sources('attempt-details')).toContain('src/styles/question-timing.css');
+  expect(sources('answer-review')).toEqual(expect.arrayContaining([
+    'src/components/PracticeChart.tsx', 'src/components/ReviewReport.tsx', 'src/components/ReviewGuide.tsx',
+    'src/styles/review-report.css', 'src/styles/question-timing.css', 'src/trainers/calculator.ts',
+  ]));
+  expect(sources('practice-category')).toContain('src/adaptivePractice.ts');
 });
 
 test('invalid coordinates cannot wrap to another row or match a transparent pixel', () => {

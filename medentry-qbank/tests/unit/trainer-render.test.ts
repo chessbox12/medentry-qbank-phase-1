@@ -49,6 +49,11 @@ describe('Trainer views', () => {
     raw = '{bad';
     expect(page()).toContain('could not save or restore progress');
     const store = emptyStore();
+    raw = JSON.stringify({ ...store, draft: { ...startRound(id, store, 12345, 1000), elapsedMs: -1 } });
+    const damaged = page();
+    expect(damaged).toContain('A saved round couldn’t be resumed');
+    expect(damaged).toContain('START');
+    expect(damaged).not.toContain('RESUME');
     raw = JSON.stringify({ ...store, draft: startRound(id, store, 12345, 1000) });
     const paused = page();
     expect(paused).toContain('RESUME');

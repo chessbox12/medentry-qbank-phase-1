@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { analyticsRows, inPeriod, type AnalyticsRow } from './analytics';
 import { api } from './api';
+import { readDurations } from './questionTiming';
 
 const initial = { rows: [] as AnalyticsRow[], loading: true, failure: '' };
 
@@ -25,7 +26,7 @@ export function useAnalytics() {
             const attempt = local ? local.get(id) : await api.attempt(id);
             if (!attempt) return [];
             if (attempt.id !== id || !attempt.submittedAt || !inPeriod(attempt.submittedAt, 0)) return [];
-            return analyticsRows(attempt);
+            return analyticsRows(attempt,readDurations(id));
           }));
           for (const result of batch) {
             if (result.status === 'fulfilled' && result.value.length) rows.push(...result.value);

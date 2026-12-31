@@ -167,6 +167,28 @@ describe('Trainer results and persistence', () => {
     expect(parseStore('{}', id)).toEqual(emptyStore());
   });
 
+  it.each(trainerIds)('preserves a damaged %s draft through a new round without scoring or duplicating it', id => {
+    const damaged = { ...roundFor(id), elapsedMs: -1, data: { marker: 'synthetic' } };
+    let raw = JSON.stringify({ ...emptyStore(), draft: damaged });
+    vi.stubGlobal('localStorage', {
+      getItem: () => raw,
+      setItem: (_: string, value: string) => { raw = value; },
+    });
+    const session = progressSession(id);
+    const state = session.read();
+    expect(state).toMatchObject({ unverifiedDrafts: [damaged], history: [], draft: undefined });
+    const fresh = startRound(id, state, seed + 1, started + 10);
+    session.write({ ...state, draft: fresh });
+    const resumed = session.read();
+    expect(resumed).toMatchObject({ draft: fresh, unverifiedDrafts: [damaged] });
+    session.write(finishRound(resumed, fresh, scoreRound(fresh), started + 20));
+    const saved = session.read();
+    expect(saved.history).toHaveLength(1);
+    expect(saved.history[0].seed).toBe(fresh.seed);
+    expect(saved.draft).toBeUndefined();
+    expect(saved.unverifiedDrafts).toEqual([damaged]);
+  });
+
   it('never counts one saved round twice or resumes a completed round from a stale draft', () => {
     for (const id of trainerIds) {
       const draft = roundFor(id);

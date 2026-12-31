@@ -299,6 +299,9 @@ function Session({ id }: { id: TrainerId }) {
         {unsaved && <> <button className="text-button" onClick={retrySave}>Try saving again</button></>}
       </p>}
       {conflict && <p role="status">Progress changed in another tab. The latest saved round is shown.</p>}
+      {setup && !!store.unverifiedDrafts?.length && <p role="status">
+        A saved round couldn’t be resumed. Its data is still in this browser. You can start a new round.
+      </p>}
       {setup && !!store.unverifiedHistory?.length && <p role="status">
         Some saved results could not be verified. They are still stored in this browser and excluded from your scores and rank.
       </p>}

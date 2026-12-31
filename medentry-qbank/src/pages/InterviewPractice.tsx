@@ -284,11 +284,11 @@ export default function InterviewPractice() {
         <h2>My Sessions</h2>
         {!history.length && <p>Complete a practice session to review it here.</p>}
         {history.map(s => <article key={s.id}><h3>{new Date(s.date).toLocaleString()}</h3>
-          <p>{s.answers.length} stations</p>
+          <p>{s.answers.length} {s.answers.length===1?'station':'stations'}</p>
           <button className="button" onClick={() => { setReview(s); setView('Review'); }}>Review</button>
         </article>)}
       </> : view === 'Analytics' ? <>
-        <h2>Analytics</h2><p>{history.length} sessions · {all.length} stations completed</p>
+        <h2>Analytics</h2><p>{history.length} {history.length===1?'session':'sessions'} · {all.length} {all.length===1?'station':'stations'} completed</p>
         {themes.map((theme, i) => {
           const rows = all.filter(a => a.theme === i);
           const avg = rows.length ? Math.round(rows.reduce((sum, a) => sum + a.seconds, 0) / rows.length) : 0;

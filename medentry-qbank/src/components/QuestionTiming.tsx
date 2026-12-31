@@ -49,9 +49,52 @@ type Props = {
 const hints = [
   ['Answer questions', 'Select an option or drag Yes or No from the bank onto a statement. You can change your answers before you finish.'],
   ['Navigate', 'Use Alt+N and Alt+P to move between questions. Alt+V opens the navigator. Flag a question with Alt+F.'],
-  ['Use your time', 'Choose Timing Trainer to follow the seconds spent on the current question. The number turns red past the suggested pace.'],
+  ['Use your time', 'Choose Timing Trainer for the current question. Press the clock to check all your question times and jump back to a question.'],
   ['Review', 'Use Next on the last question to check questions you skipped or flagged before submitting.'],
 ];
+
+function PaceInfo({ section, target }: { section: Section; target: number }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const [hint, setHint] = useState<'hidden' | 'preview' | 'pinned'>('hidden');
+  useEffect(() => {
+    if (hint === 'hidden') return;
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !button.current?.contains(event.target)) setHint('hidden');
+    };
+    // A hover preview can be open while focus is on another control.
+    // Consume only this Escape, before the window closes the time list.
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented ||
+          document.querySelector('dialog[open], [aria-modal="true"], .calculator')) return;
+      event.preventDefault();
+      setHint('hidden');
+    };
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [hint]);
+  return <>
+    <button ref={button} className="pace-info" type="button" aria-label="Suggested pace"
+      aria-describedby="pace-explanation" aria-expanded={hint !== 'hidden'} aria-controls="pace-explanation"
+      onClick={() => setHint(value => value === 'pinned' ? 'hidden' : 'pinned')}
+      onPointerEnter={event => {
+        if (event.pointerType === 'mouse') setHint(value => value === 'hidden' ? 'preview' : value);
+      }}
+      onPointerLeave={event => {
+        if (!event.currentTarget.matches(':focus-visible')) setHint(value => value === 'preview' ? 'hidden' : value);
+      }}
+      onFocus={event => {
+        if (event.currentTarget.matches(':focus-visible')) setHint(value => value === 'hidden' ? 'preview' : value);
+      }}
+      onBlur={() => setHint('hidden')}>
+      <Info size={14} aria-hidden />
+    </button>
+    <span id="pace-explanation" role="tooltip">Standard {section} pace · {Math.round(target)} seconds per question. Select the clock for individual times.</span>
+  </>;
+}
 
 function PaceBar({ id, ids, question, section, current, checkpoint, close, expand, expanded, jump }: Props & {
   close: () => void; expand: () => void; expanded: boolean;
@@ -69,10 +112,7 @@ function PaceBar({ id, ids, question, section, current, checkpoint, close, expan
   }, [id, question, checkpoint]);
   const target = pace[section];
   return <div className="pace-widget" role="group" aria-label="Timing Trainer">
-    <button className="pace-info" aria-label="Suggested pace" aria-describedby="pace-explanation">
-      <Info size={14} aria-hidden />
-    </button>
-    <span id="pace-explanation" role="tooltip">Suggested max time to spend on this Subtest divided by questions</span>
+    <PaceInfo section={section} target={target} />
     <button className="pace-track" aria-live="off" aria-label="Time by question" aria-expanded={expanded} onClick={expand}>
       {expanded ? <span aria-hidden>←</span> : <>
         <i aria-hidden style={{ width: Math.min(100, elapsed * 100 / target) + '%' }} />
@@ -98,7 +138,26 @@ function VisitList({ id, ids, current, jump, live = false }: Pick<Props, 'id' | 
   }, [live, current]);
   const times = readDurations(id);
   return <section aria-label="Time by question" className={live ? 'visit-summary visit-live' : 'visit-summary'}>
-    <div className="visit-list">
+    <div className="visit-list" onKeyDown={live ? event => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
+          event.shiftKey || event.nativeEvent.isComposing || !(event.target instanceof HTMLButtonElement)) return;
+      const rows = Array.from(event.currentTarget.querySelectorAll('button'));
+      const index = rows.indexOf(event.target);
+      if (index < 0) return;
+      // The live strip shows a single row. Enter must select the row the
+      // learner just scrolled to, even when the question behind it is long.
+      let next: number;
+      switch (event.key) {
+        case 'ArrowDown': case 'PageDown': next = Math.min(index + 1, rows.length - 1); break;
+        case 'ArrowUp': case 'PageUp': next = Math.max(0, index - 1); break;
+        case 'Home': next = 0; break;
+        case 'End': next = rows.length - 1; break;
+        default: return;
+      }
+      event.preventDefault();
+      rows[next].focus({ preventScroll: true });
+      event.currentTarget.scrollTop = rows[next].offsetTop;
+    } : undefined}>
       {ids.map((key, i) => <button type="button" key={key} ref={i === current ? selected : undefined}
         aria-current={i === current ? 'step' : undefined} onClick={() => jump(i)}>
         <span>{live ? 'Q' : 'Question '}{i + 1}</span>
@@ -168,7 +227,11 @@ export function QuestionTiming(props: Props) {
     setTrainer(!trainer);
     expand(false);
     setTour(null);
-    requestAnimationFrame(() => rail.current?.querySelector<HTMLButtonElement>(trainer ? '.trainer-toggle' : '.pace-info')?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => {
+      // Expiry or the calculator can take focus before this frame runs.
+      if (document.querySelector('dialog[open], [aria-modal="true"]:not(dialog), .calculator')) return;
+      rail.current?.querySelector<HTMLButtonElement>(trainer ? '.trainer-toggle' : '.pace-info')?.focus({ preventScroll: true });
+    });
   };
   if (!open) return <button ref={launcher} className="exam-mai" aria-label="Question timing" title="Question tools" aria-expanded="false"
     onClick={toggle}><ExamMaiIcon className="exam-glyph exam-mai-icon" /></button>;

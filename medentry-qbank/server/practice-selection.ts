@@ -2,6 +2,7 @@ import type { Attempt, PublicQuestion, ReviewQuestion, Section } from '../src/ty
 import { definitions, questionById, questionIds as rehearsalIds, responseScore } from './fixtures.js';
 import { hasValidScore, validSection } from '../src/scoreIntegrity.js';
 import { isValidQuestionResponse } from './response-validation.js';
+import { adaptPool, type Challenge } from '../src/adaptivePractice.js';
 
 export const dmMaximumCategories = 4;
 
@@ -276,6 +277,15 @@ export function completePassageGroups(
   return [...groups.entries()]
     .filter(([groupId, group]) => !invalidGroupIds.has(groupId) && group.length > 0 && group.every((id) => eligible.has(id)))
     .map(([, group]) => group);
+}
+
+// Validate membership against the full source first. completePassageGroups
+// returns source order, so running it after ranking erases the chosen level.
+export function rankCompletePassages(
+  ids: string[], available: string[], challenge: Challenge | undefined,
+  lookup: (id: string) => { id: string; groupId?: string; category: string; load: number } | undefined,
+) {
+  return adaptPool(completePassageGroups(ids, available, lookup).flat(), challenge, lookup);
 }
 
 function hasValidDistinctGroups(groups: string[][]) {

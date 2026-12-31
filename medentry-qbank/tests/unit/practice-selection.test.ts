@@ -1,5 +1,58 @@
 import { describe, expect, it } from 'vitest';
-import { activePracticeIds, completePassageGroups, passageUnitQuestionCounts, reachablePassageQuestionCounts, selectExactPassageQuestions, validateDmCategories } from '../../server/practice-selection.js';
+import { activePracticeIds, completePassageGroups, leastSeenFirst, passageUnitQuestionCounts, rankCompletePassages, reachablePassageQuestionCounts, selectExactPassageQuestions, validateDmCategories } from '../../server/practice-selection.js';
+
+it('retains adaptive VR order after excluding incomplete passages and prioritises unseen units', () => {
+  const group = (prefix: string) => [1, 2, 3, 4].map(n => prefix + n);
+  const light = group('a'), hardest = group('b'), medium = group('c'), other = group('d');
+  const source = [...medium, ...other, ...light, ...hardest];
+  const lookup = (id: string) => ({
+    id, groupId: id[0], category: id[0] === 'd' ? 'TFCT' : 'Reading',
+    load: id[0] === 'a' ? 5 : id[0] === 'c' ? 10 : 15,
+  });
+  const ranked = rankCompletePassages(source, source, 'stretch', lookup);
+  expect(ranked).toEqual([...hardest, ...other, ...medium, ...light]);
+  expect(rankCompletePassages(source, source, 'lighter', lookup)).toEqual([...light, ...other, ...medium, ...hardest]);
+  expect(rankCompletePassages(source, source, 'standard', lookup)).toEqual(source);
+  expect(rankCompletePassages(source, source.filter(id => id !== 'b3'), 'stretch', lookup))
+    .toEqual([...medium, ...other, ...light]);
+  const reordered = leastSeenFirst(ranked, [['b2']], id => lookup(id).groupId);
+  expect(reordered).toEqual([...other, ...medium, ...light, ...hardest]);
+  const reading = reordered.filter(id => lookup(id).category === 'Reading');
+  expect(selectExactPassageQuestions(completePassageGroups(reordered, reading, lookup), 4)).toEqual(medium);
+});
+
+it('keeps four-item VR passages atomic for every overlap of reservations and prior exposures', () => {
+  const loads = [2, 12, 6, 6]; // Include an equal-load tie to exercise bank order.
+  const groups = loads.map((_, i) => [0, 1, 2, 3].map(j => i + '-' + j));
+  const source = groups.flat();
+  const lookup = (id: string) => ({
+    id, groupId: id[0], category: 'Reading', load: loads[Number(id[0])],
+  });
+  const member = (mask: number, i: number) => Number(Boolean(mask & (1 << i)));
+  for (let reserved = 0; reserved < 16; reserved++) {
+    const available = groups.flatMap((unit, i) => member(reserved, i) ? unit.filter((_, j) => j !== i) : unit);
+    for (const level of [undefined, 'standard', 'lighter', 'stretch'] as const) {
+      const ranked = rankCompletePassages(source, available, level, lookup);
+      const direction = level === 'stretch' ? -1 : level === 'lighter' ? 1 : 0;
+      // The fixture path uses the ranking directly. The imported path also
+      // prioritises lower exposure, even for a one-question retry.
+      for (const seen of [null, ...Array.from({ length: 16 }, (_, mask) => mask)]) {
+        const exposure = (i: number) => member(seen ?? 0, i);
+        const history = groups.filter((_, i) => exposure(i)).map(unit => [unit[1]]);
+        const ids = seen === null ? ranked : leastSeenFirst(ranked, history, id => lookup(id).groupId);
+        const eligible = loads.map((_, i) => i).filter(i => !member(reserved, i));
+        const expected = eligible.sort((a, b) =>
+          exposure(a) - exposure(b) || direction * (loads[a] - loads[b]) || a - b
+        ).flatMap(i => groups[i]);
+        expect(ids).toEqual(expected);
+        const units = completePassageGroups(ids, ids, lookup);
+        for (let n = 4; n <= expected.length; n += 4) {
+          expect(selectExactPassageQuestions(units, n)).toEqual(expected.slice(0, n));
+        }
+      }
+    }
+  }
+});
 
 it('accepts each legal DM subset and All, never a stale or repeated label', () => {
   const bank = ['a', 'b', 'c', 'd', 'e', 'f'];

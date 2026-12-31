@@ -811,16 +811,32 @@ test('Practice Prescore keeps submission failures visible and permits a safe ret
 
   try {
     await page.route(`**/api/attempts/${attempt.id}/submit`, failSubmit);
+    await page.setViewportSize({ width: 320, height: 360 });
     await page.goto(`/attempt/${attempt.id}`);
     await page.getByRole('button', { name: /Navigator/i }).click();
     await page.getByRole('dialog', { name: 'Navigator' }).getByRole('button', { name: 'Question 4', exact: true }).click();
     await page.getByRole('button', { name: /Next/i }).click();
     await page.getByRole('button', { name: 'End Review' }).click();
     const endReview = page.getByRole('dialog', { name: 'End Review' });
-    await endReview.getByRole('button', { name: 'Yes', exact: true }).click();
+    const yes = endReview.getByRole('button', { name: 'Yes', exact: true });
+    const no = endReview.getByRole('button', { name: 'No', exact: true });
+    await expect(yes).toBeFocused();
+    await page.keyboard.press('Enter');
     await expect(endReview.getByRole('alert')).toHaveText('Temporary submission failure');
+    await expect(no).toBeFocused();
+    await expect(endReview.getByRole('alert')).toBeInViewport();
+    for (const size of [{ width: 320, height: 360 }, { width: 568, height: 320 }]) {
+      await page.setViewportSize(size);
+      await expect(yes).toBeInViewport({ ratio: 1 });
+      await expect(no).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => endReview.locator('.modal').evaluate(dialog => {
+        const bounds = dialog.getBoundingClientRect();
+        return bounds.top >= 0 && bounds.bottom <= innerHeight && bounds.left >= 0 && bounds.right <= innerWidth;
+      })).toBe(true);
+    }
 
-    await endReview.getByRole('button', { name: 'No', exact: true }).click();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'End Review' })).toBeFocused();
     await expect(page.getByRole('heading', { name: 'Verbal Reasoning Review Prescore' })).toBeVisible();
     await expect(page.getByRole('alert')).toHaveText('Temporary submission failure');
     await expect(page.getByRole('button', { name: 'RETRY SAVE' })).toHaveCount(0);
@@ -2433,13 +2449,36 @@ test('local mock final Next opens review without ending the section or grading',
     const url = root + '/' + attempt.id;
     try {
       expect((await request.patch(url, { data: { currentIndex: attempt.questionIds.VR.length - 1 } })).ok()).toBeTruthy();
+      await page.setViewportSize({ width: 568, height: 320 });
       await page.goto('/attempt/' + attempt.id);
+      await page.getByRole('button', { name: 'Flag for review' }).click();
+      await page.getByRole('radio').first().check();
       const next = page.getByRole('button', { name: 'Next', exact: true });
       await next.press('Enter');
       const dialog = page.getByRole('dialog', { name: 'Question Navigator' });
-      await expect(dialog.getByRole('button', { name: 'END REVIEW' })).toBeEnabled();
+      const end = dialog.getByRole('button', { name: 'END REVIEW' });
+      const flagged = dialog.getByRole('button', { name: 'Review Flagged' });
+      await flagged.click();
+      const total = attempt.questionIds.VR.length;
+      for (const cancel of ['Escape', 'CANCEL']) {
+        await expect(dialog.locator('.navigator-grid button')).toHaveCount(1);
+        await expect(dialog.locator('.navigator-grid button')).toHaveAccessibleName(`Question ${total}, answered, flagged`);
+        await end.press('Enter');
+        await expect(dialog).toHaveCount(0);
+        const confirmation = page.getByRole('dialog', { name: activityType === 'full' ? 'End this section?' : 'End review?' });
+        await expect(confirmation).toContainText(`${total - 1} incomplete question`);
+        const back = confirmation.getByRole('button', { name: 'CANCEL' });
+        await expect(back).toBeFocused();
+        if (cancel === 'Escape') await page.keyboard.press('Escape');
+        else await back.click();
+        await expect(end).toBeFocused();
+        await expect(flagged).toHaveAttribute('aria-pressed', 'true');
+      }
       await page.keyboard.press('Escape');
       await expect(next).toBeFocused();
+      await next.press('Enter');
+      await expect(dialog.getByRole('button', { name: 'Review All' })).toHaveAttribute('aria-pressed', 'true');
+      await page.keyboard.press('Escape');
       expect(await (await request.get(url)).json()).toMatchObject({ status: 'active', currentSection: 0, submittedAt: null });
     } finally {
       await request.delete(url);
@@ -2599,6 +2638,94 @@ test('isolated Full Mock handoffs survive reload and catalogue round trips witho
     await page.unroute(`**/api/attempts/${attempt.id}/section/submit`, countSectionSubmit).catch(() => undefined);
     await page.unroute(`**/api/attempts/${attempt.id}/section/begin`, countSectionBegin).catch(() => undefined);
     await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`);
+  }
+});
+
+test('timing list keeps its own scroll and yields to the expiry decision', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api';
+  const start = await request.post(root + '/attempts', {
+    data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'timed' },
+  });
+  expect(start.ok()).toBeTruthy();
+  const { id, deadline } = await start.json() as Attempt;
+  const url = root + '/attempts/' + id;
+  try {
+    await page.setViewportSize({ width: 390, height: 480 });
+    await page.route('**/api/attempts/' + id, async route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const response = await route.fetch();
+      const body = await response.json() as Attempt;
+      const stimulus = Array.from({ length: 20 }, (_, i) => 'Sample paragraph ' + (i + 1) + ' for the keyboard scrolling test.').join('\n\n');
+      await route.fulfill({ response, json: { ...body, questions: body.questions.map(item => ({ ...item, stimulus })) } });
+    });
+    await page.goto('/attempt/' + id);
+    await page.getByRole('button', { name: 'Question timing' }).click();
+    await page.getByRole('button', { name: 'TIMING TRAINER', exact: true }).click();
+    const clock = page.getByRole('button', { name: 'Time by question', exact: true });
+    await clock.click();
+    const list = page.locator('.visit-live .visit-list');
+    const rows = list.getByRole('button');
+    await expect(rows).toHaveCount(4);
+    const first = rows.first();
+    await first.focus();
+    const question = page.locator('.question-layout');
+    await expect.poll(() => question.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+    const before = await question.evaluate(el => el.scrollTop);
+    const offset = () => list.evaluate(el => el.scrollTop);
+    for (const [down, up] of [['PageDown', 'PageUp'], ['ArrowDown', 'ArrowUp']]) {
+      await page.keyboard.press(down);
+      await expect(rows.nth(1)).toBeFocused();
+      await expect.poll(offset).toBe(48);
+      expect(await question.evaluate(el => el.scrollTop)).toBe(before);
+      await page.keyboard.press(up);
+      await expect(first).toBeFocused();
+      await expect.poll(offset).toBe(0);
+      expect(await question.evaluate(el => el.scrollTop)).toBe(before);
+    }
+    await page.keyboard.press('End');
+    await expect(rows.last()).toBeFocused();
+    await expect.poll(offset).toBe(144);
+    await page.keyboard.press('Home');
+    await expect(first).toBeFocused();
+    await expect.poll(offset).toBe(0);
+    expect(await question.evaluate(el => el.scrollTop)).toBe(before);
+    for (const key of ['a', 'b', 'c']) await page.keyboard.press(key);
+    await expect(first).toBeFocused();
+    await expect(page.locator('.option-row.selected')).toHaveCount(0);
+    await page.keyboard.press('Alt+c');
+    await expect(page.getByRole('button', { name: 'Close calculator' })).toBeFocused();
+    expect((await request.post(root + '/test/expire/' + id)).ok()).toBeTruthy();
+    await page.evaluate(end => {
+      const previous = Date.now;
+      try {
+        Date.now = () => end;
+        window.dispatchEvent(new Event('pageshow'));
+      } finally { Date.now = previous; }
+    }, deadline!);
+    const decision = page.getByRole('dialog', { name: 'Time Expired' });
+    const resume = decision.getByRole('button', { name: 'Switch to untimed mode' });
+    await expect(page.locator('.calculator')).toHaveCount(0);
+    await expect(resume).toBeFocused();
+    for (const key of ['Escape', 'a', 'Alt+c', 'Alt+n', 'Alt+f']) await page.keyboard.press(key);
+    await expect(resume).toBeFocused();
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    await expect(clock).toHaveAttribute('aria-expanded', 'true');
+    expect(await (await request.get(url)).json()).toMatchObject({ currentIndex: 0, responses: {}, flags: [] });
+    await page.keyboard.press('Enter');
+    await expect(decision).toBeHidden();
+    await first.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(rows.nth(1)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.exam-status')).toContainText('2 of 4');
+    await expect(clock).toHaveAttribute('aria-expanded', 'false');
+    await page.keyboard.press('Alt+n');
+    await expect(page.locator('.exam-status')).toContainText('3 of 4');
+    await page.keyboard.press('a');
+    await expect(page.getByRole('radio').first()).toBeChecked();
+    await expect.poll(async () => (await (await request.get(url)).json()).currentIndex).toBe(2);
+  } finally {
+    await request.delete(url);
   }
 });
 

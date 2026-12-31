@@ -62,7 +62,7 @@ function Guide() {
         <label className="admission-option"><input type="checkbox" checked={onlySaved}
           onChange={e => setOnlySaved(e.target.checked)} /> Show Selected</label>
         <button className="text-button" onClick={() => { setCriteria(['','','']); setQuery(''); setOnlySaved(false); }}>Reset filters</button>
-        <span role="status">{displayed.length} results · {selection.length} selected</span>
+        <span role="status">{displayed.length} {displayed.length===1?'result':'results'} · {selection.length} selected</span>
       </div>
       {error && <p role="alert">Your selection is available until you leave this page. Browser storage is unavailable.</p>}
       {!displayed.length && <p>No courses match these filters. Try a different search or reset the filters.</p>}

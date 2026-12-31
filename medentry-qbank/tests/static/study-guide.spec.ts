@@ -1,4 +1,42 @@
 import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+
+test('Chat options keep private reports separate from conversations', async ({ page }) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto('/medentry-qbank-phase-1/ucat/chatbot');
+  const draft = page.getByRole('textbox', {name:'Message'});
+  await expect(draft).toHaveAttribute('maxlength','500');
+  await draft.fill('Private draft');
+  const menu = page.getByRole('button', {name:'Chat options'});
+  const image = await menu.screenshot();
+  await menu.click();
+  await page.getByRole('menuitem',{name:'Report Problem'}).click();
+  const report = page.getByRole('dialog',{name:'Report a problem'});
+  const download = report.getByRole('button',{name:'Download report'});
+  await expect(download).toBeDisabled();
+  await report.getByPlaceholder('Describe the issue').fill('Example <issue>');
+  const file = report.locator('input[type=file]');
+  await file.setInputFiles({name:'bad.png',mimeType:'image/png',buffer:Buffer.from('not a picture')});
+  await expect(report.getByRole('alert')).toBeVisible();
+  await expect(download).toBeDisabled();
+  await report.getByRole('button',{name:'Remove attachment'}).click();
+  await file.setInputFiles({name:'example.png',mimeType:'image/png',buffer:image});
+  await expect(report.getByRole('img',{name:'Attachment preview'})).toBeVisible();
+  const complete = page.waitForEvent('download');
+  await download.click();
+  const contents = await readFile(await (await complete).path(), 'utf8');
+  expect(contents).toContain('Example &lt;issue&gt;');
+  expect(contents).toContain('data:image/png;base64,');
+  expect(contents).not.toContain('Private draft');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await expect(draft).toHaveValue('Private draft');
+  await menu.click();
+  await page.keyboard.press('End');
+  await expect(page.getByRole('menuitem', {name:'Clear the chat'})).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(draft).toHaveValue('');
+});
 
 test('Pages opens a local study guide from Home and keeps follow-ups private', async ({ page }) => {
   const base = '/medentry-qbank-phase-1';

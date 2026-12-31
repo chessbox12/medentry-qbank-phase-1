@@ -14,6 +14,7 @@ export interface TrainerStore {
   history: Result[];
   // Retain the original record across saves, separate from rank and reviews.
   unverifiedHistory?: unknown[];
+  unverifiedDrafts?: unknown[];
   unavailable?: boolean;
 }
 
@@ -73,6 +74,7 @@ function decodeStore(raw: string | null, id: TrainerId): TrainerStore | undefine
   const store = JSON.parse(raw);
   if (!store || !Array.isArray(store.history)) return undefined;
   const unverified: unknown[] = Array.isArray(store.unverifiedHistory) ? [...store.unverifiedHistory] : [];
+  const unverifiedDrafts: unknown[] = Array.isArray(store.unverifiedDrafts) ? [...store.unverifiedDrafts] : [];
   const completed = new Set<string>();
   const history = store.history.filter((r: Result) => {
     if (!verifiedResult(r, id)) {
@@ -84,13 +86,18 @@ function decodeStore(raw: string | null, id: TrainerId): TrainerStore | undefine
     completed.add(key);
     return true;
   });
+  // A single damaged draft must not disappear when the learner saves a
+  // setting or begins another round. Keep it separate from scored history.
+  const draft = validRound(store.draft, id) ? store.draft : undefined;
+  if (store.draft != null && !draft) unverifiedDrafts.push(store.draft);
   return {
     level: validLevel(store.level) ? store.level : 1,
     automatic: store.automatic !== false,
     pace: [1, 1.5, 2].includes(store.pace) ? store.pace : 1,
     history,
     ...(unverified.length ? { unverifiedHistory: unverified } : {}),
-    draft: validRound(store.draft, id) && !completed.has(identity(store.draft)) ? store.draft : undefined,
+    ...(unverifiedDrafts.length ? { unverifiedDrafts } : {}),
+    draft: draft && !completed.has(identity(draft)) ? draft : undefined,
   };
 }
 

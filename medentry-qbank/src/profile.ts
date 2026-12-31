@@ -1,7 +1,18 @@
 import { useSyncExternalStore } from 'react';
 export const profileKey = 'ucat.profile.local.v1';
+const pausedKey='ucat.tab.paused';
+let paused=false;
+try { paused=sessionStorage.getItem(pausedKey)==='yes'; } catch { /* tab memory only */ }
+export function pauseStudy(pause:boolean) {
+  paused=pause;
+  try {
+    if (pause) sessionStorage.setItem(pausedKey,'yes');
+    else sessionStorage.removeItem(pausedKey);
+  } catch { /* storage blocked, still works until the next page load */ }
+}
+export function studyPaused(){ return paused; }
 const initial = { name: '', level: 'Intermediate', preference: 'Mixed', year: 'Unsure', notifications: true,
-  accessible: false, hideRanks: false, reminders: true, zoom: false, group: '', goal: '', timezone: 'Local time' };
+  accessible: false, hideRanks: false, reminders: true, zoom: false, extraTime: 1, group: '', goal: '', timezone: 'Local time' };
 export type Profile = typeof initial;
 function snapshot() {
   try { return localStorage.getItem(profileKey); } catch { return null; }

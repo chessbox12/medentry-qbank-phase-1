@@ -82,7 +82,7 @@ export default function AnalyticsPage() {
       <div className="analytics-mai-boundary">
         <span className="sidebar-catalogue-icon" aria-hidden="true"><MessageCircle size={24} /></span>
         <strong>Ask Mai about my performance and recommended next steps</strong>
-        <Link className="button primary" to="/ucat/chatbot">ASK MAI</Link>
+        <Link className="button primary" to={'/ucat/chatbot?from=performance&section='+performanceSection+'&days='+periods[timeRange]}>ASK MAI</Link>
       </div>
 
       {loading && <p role="status">Loading saved results…</p>}
@@ -170,16 +170,16 @@ function QuestionTypes({ rows, title }: { rows: AnalyticsRow[]; title: string })
   const attempts = [...groupBy(rows, row => row.attemptId).values()];
   const included = recent === 'half' ? attempts.slice(0, Math.ceil(attempts.length / 2)) :
     recent === '90' ? attempts.filter(group => inPeriod(group[0].date, 90)) : attempts;
-  // Only whole-attempt time is measured. Never apportion mixed attempts to
-  // individual categories or report an estimate as a question timer.
   const groups = groupBy(included.flat(), row => sectionNames[row.section]);
+  // Prefer measured visits. Whole-set averages are valid only for legacy
+  // single-topic sets with no individual measurements.
   const timed = new Map(included.filter(group => group[0].durationSeconds !== null
-    && group.every(row => row.section === group[0].section && row.category === group[0].category))
+    && group.every(row => row.questionSeconds === undefined && row.section === group[0].section && row.category === group[0].category))
     .map(group => [group[0].attemptId, group[0].durationSeconds! / group.length]));
   function metric(items: AnalyticsRow[]) {
     if (!timing) return percent(items);
-    const measured = items.filter(row => timed.has(row.attemptId));
-    const total = measured.reduce((sum, row) => sum + timed.get(row.attemptId)!, 0);
+    const measured = items.map(row=>row.questionSeconds ?? timed.get(row.attemptId)).filter((s):s is number=>s!==undefined);
+    const total = measured.reduce((sum, seconds) => sum + seconds, 0);
     return measured.length ? Number((total / measured.length).toFixed(1)) + 's' : '—';
   }
   const id = title.replaceAll(' ', '-').toLowerCase() + '-title';
@@ -191,7 +191,7 @@ function QuestionTypes({ rows, title }: { rows: AnalyticsRow[]; title: string })
         <option value="all">All Time</option>
       </select>
     </div>
-    <div className="analytics-legend"><span>{timing ? 'Mean time per question in single-category attempts' : 'My Performance'}</span></div>
+    <div className="analytics-legend"><span>{timing ? 'Mean recorded question time · older single-topic sets use the set average' : 'My Performance'}</span></div>
     <div className="performance-types">
       {questionTypeSections.map(section => {
         const items = groups.get(section) ?? [];

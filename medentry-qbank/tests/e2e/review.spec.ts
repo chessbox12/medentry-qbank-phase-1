@@ -2820,8 +2820,9 @@ test('Review matches retained shell and preserves filters, notes, bookmarks, ans
     chevron: { width: 16, height: 16, radius: '50%' },
     text: '',
   });
-  await expect(compactRail.locator(':scope > a')).toHaveCount(10);
-  await expect(compactRail.locator(':scope > button')).toHaveCount(1);
+  await expect(compactRail.locator(':scope > a')).toHaveCount(11);
+  await expect(compactRail.locator(':scope > button')).toHaveCount(0);
+  await expect(compactRail.getByRole('link',{name:'University Admissions'})).toHaveAttribute('href','/university-admission/new-guide');
   await expect(compactRail.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/');
   await expect(compactRail.getByRole('link', { name: 'QBank' })).toHaveAttribute('href', '/ucat/qbank/practice/subtest');
   expect(await compactRail.locator('[data-shell-icon]').evaluateAll((icons) => icons.map((icon) => icon.getAttribute('data-shell-icon')))).toEqual([

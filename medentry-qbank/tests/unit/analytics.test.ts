@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Attempt, ReviewQuestion } from '../../src/types.js';
 
-const { analyticsRows, analyticsCsv, inPeriod } = await import('../../src/' + 'analytics.ts');
+const { analyticsRows, analyticsCsv, inPeriod, performanceGuidance } = await import('../../src/' + 'analytics.ts');
 
 function submission(): Attempt {
   const date = '2026-02-12T06:00:00.000Z';
@@ -32,6 +32,22 @@ function submission(): Attempt {
 }
 
 describe('Performance analytics', () => {
+  it('uses measured question visits across mixed topics without filling unknown times',()=>{
+    const rows = analyticsRows(submission(),{v:1234,d:25555,q:-2,s:NaN});
+    expect(rows.map((row:{questionSeconds?:number})=>row.questionSeconds)).toEqual([1.234,25.555,undefined,undefined]);
+  });
+
+  it('restricts coaching to the selected period and section and retains partial credit',()=>{
+    const rows = analyticsRows({...submission(),submittedAt:new Date().toISOString()});
+    const result=performanceGuidance(rows,'DM',7);
+    expect(result.text).toContain('33%');
+    expect(result.reviewPath).toBe('/ucat/analytics/error-log?section=DM&days=7');
+    expect(performanceGuidance(rows,'Overall',90).reviewPath).toBe('/ucat/analytics/error-log?section=QR&days=90');
+    expect(result.text).toContain('Syllogisms');
+    expect(result.text).not.toMatch(/Private|Test category|answer-/);
+    expect(performanceGuidance(rows,'VR',30).missed).toBe(false);
+    expect(performanceGuidance([],null,0).text).toContain('No completed');
+  });
   it('retains submitted positions and exact fractional credit across sections, without question content', () => {
     const rows = analyticsRows(submission());
     expect(rows).toMatchObject([

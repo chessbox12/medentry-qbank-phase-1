@@ -8,7 +8,7 @@ const guidance = [
   'Choose the subtest you want to practise in this session.',
   'Choose a category within your subtest. You can practise a particular question type or select all available types.',
   'Choose how much time to allow for practice, or select an untimed session.',
-  'Power Up with AI uses recent performance to tailor practice. Personalised selection is unavailable locally.',
+  'Power Up with AI adjusts practice using your recent scores in the chosen subtest. This local estimate uses question structure and reading length.',
 ];
 
 const reviewSteps = [

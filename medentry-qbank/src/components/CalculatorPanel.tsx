@@ -109,7 +109,10 @@ export function CalculatorPanel({ onClose, ref }: { onClose: () => void; ref?: R
       window.removeEventListener('blur', endGesture);
       window.removeEventListener('resize', endGesture);
       window.removeEventListener('keydown', closeWithEscape);
-      if (returnFocus?.isConnected && !returnFocus.matches(':disabled')) returnFocus.focus();
+      // Expiry can close the calculator and mount a decision in one render.
+      // Its layout effect has already focused the dialog before this cleanup.
+      if (returnFocus?.isConnected && !returnFocus.matches(':disabled')
+        && !document.querySelector('dialog[open], [aria-modal="true"]:not(dialog)')) returnFocus.focus();
     };
   }, []);
 

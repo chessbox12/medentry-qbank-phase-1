@@ -42,6 +42,55 @@ function fixture(section: ImportSection, source: unknown) {
 }
 
 describe('private saved question review', () => {
+  it('rejects other client addresses, malformed origins and mismatched ports before reading a saved item', async () => {
+    const { root } = fixture('QR', [
+      { ...sample('QR'), prompt_or_combined_text: 'Test <em>prompt</em>' }, sample('QR', 'second'),
+    ]);
+    type Endpoint = (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void>;
+    let handler: Endpoint | undefined;
+    const configure = savedReviewPlugin().configureServer;
+    if (typeof configure !== 'function') throw Error('Missing saved review handler');
+    const register = (path: string, next: Endpoint) => {
+      expect(path).toBe('/__saved-review');
+      handler = next;
+    };
+    await configure.call({} as never, { config: { root }, middlewares: { use: register } } as unknown as import('vite').ViteDevServer);
+    // Drive the registered middleware in memory so we can vary the socket
+    // peer and destination independently of Host. The HTTP test below
+    // additionally checks Vite's real listener and browser request headers.
+    const headers = { host: '127.0.0.1:4173', 'sec-fetch-site': 'same-origin', 'x-saved-review': '1' };
+    function send(extra: Record<string, string> = {}, remoteAddress = '127.0.0.1', method = 'GET') {
+      const req = { method, url: '/QR/all/1', headers: { ...headers, ...extra },
+        socket: { remoteAddress, localPort: 4173 } };
+      return new Promise<{ status: number; cache?: string; body?: string }>((resolve, reject) => {
+        const out = new Map<string, string>();
+        const res = {
+          statusCode: 200,
+          setHeader(name: string, value: string) { out.set(name.toLowerCase(), value); },
+          end(body?: string) { resolve({ status: res.statusCode, cache: out.get('cache-control'), body }); },
+        };
+        if (!handler) throw Error('Missing route');
+        handler(req as unknown as import('node:http').IncomingMessage,
+          res as unknown as import('node:http').ServerResponse).catch(reject);
+      });
+    }
+    for (const response of await Promise.all([
+        send({ host: '127.0.0.1:5173' }), send({}, '192.0.2.1'), send({ origin: 'https://example.org' }),
+        send({ 'sec-fetch-site': 'cross-site' }), send({ 'x-saved-review': '' }), send({}, '127.0.0.1', 'POST'),
+    ])) {
+      expect(response).toEqual({ status: 404, cache: 'no-store', body: undefined });
+    }
+    const response = await send();
+    expect(response).toMatchObject({ status: 200, cache: 'no-store' });
+    const data = JSON.parse(response.body!);
+    expect(data).toMatchObject({ total: 2, position: 1, row: { answer: 'B' } });
+    expect(data.rows).toBeUndefined();
+    const view = await import('../../src/pages/' + 'SavedReview.tsx');
+    const html = renderToStaticMarkup(createElement(view.SavedCandidate, { row: data.row }));
+    expect(html).toContain('Test &lt;em&gt;prompt&lt;/em&gt;');
+    expect(html).not.toContain('Synthetic explanation');
+  });
+
   it('only serves individual same-origin loopback requests and renders text without exposing the key', async () => {
     const { root } = fixture('QR', [
       { ...sample('QR'), prompt_or_combined_text: 'Test <em>prompt</em>' }, sample('QR', 'second'),

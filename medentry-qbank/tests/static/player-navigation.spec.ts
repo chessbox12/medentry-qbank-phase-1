@@ -103,3 +103,61 @@ test('Yes and No stay usable on a phone with Timing Trainer open', async ({ page
   await page.reload();
   await expect(targets).toHaveText(['Yes', '', '', '', 'No']);
 });
+
+test.describe('Touch controls during Decision Making', () => {
+  test.use({ hasTouch: true });
+
+  test('compact timing leaves zoom accessible and the pace hint dismisses independently', async ({ page }) => {
+    await page.goto(base + '/profile/settings');
+    await page.getByRole('tab', { name: 'UCAT Practice Mocks' }).click();
+    await page.getByRole('switch', { name: 'Zoom In/Out Buttons' }).check();
+    await page.goto(base + '/ucat/qbank/practice/subtest');
+    await page.getByRole('button', { name: /^Decision Making/ }).click();
+    await page.getByRole('checkbox', { name: /Syllogisms/ }).check();
+    await page.getByRole('button', { name: 'CONTINUE', exact: true }).click();
+    await page.getByRole('tab', { name: 'UNTIMED' }).click();
+    await page.getByRole('spinbutton').fill('1');
+    await page.getByRole('button', { name: 'START PRACTICE' }).click();
+    await expect(page.locator('.yesno-target')).toHaveCount(5);
+    const timing = page.getByRole('button', { name: 'Question timing', exact: true });
+    const reset = page.getByRole('button', { name: 'Reset zoom' });
+    for (const [width, height] of [[320, 360], [568, 320], [390, 844], [1280, 720], [390, 360]]) {
+      await page.setViewportSize({ width, height });
+      if (height <= 360) await expect(page.locator('.exam-body')).toHaveAttribute('data-compact-mai', '');
+      await expect.poll(() => page.locator('.exam-toolbar button, .exam-mai').evaluateAll(list =>
+        list.length === 6 && list.every(item => {
+          const box = item.getBoundingClientRect();
+          return [box.left + 2, box.left + box.width / 2, box.right - 2].every(x =>
+            item.contains(document.elementFromPoint(x, box.top + box.height / 2)));
+        }))).toBe(true);
+      await page.getByRole('button', { name: 'Zoom in', exact: true }).tap();
+      await expect(reset).toHaveText('110%');
+      await reset.tap();
+      await expect(reset).toHaveText('100%');
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await timing.tap();
+    await page.getByRole('button', { name: 'TIMING TRAINER', exact: true }).tap();
+    const breakdown = page.getByRole('button', { name: 'Time by question', exact: true });
+    await expect(breakdown).toHaveAttribute('aria-expanded', 'false');
+    const info = page.getByRole('button', { name: 'Suggested pace' });
+    const hint = page.getByRole('tooltip');
+    await info.tap();
+    await expect(hint).toBeInViewport({ ratio: 1 });
+    await info.tap();
+    await expect(hint).toBeHidden();
+    await info.press('Enter');
+    await expect(hint).toBeVisible();
+    await info.press('Escape');
+    await expect(hint).toBeHidden();
+    await expect(info).toBeFocused();
+    await breakdown.tap();
+    await expect(breakdown).toHaveAttribute('aria-expanded', 'true');
+    await expect(info).toBeHidden();
+    await breakdown.press('Escape');
+    await expect(breakdown).toBeFocused();
+    await expect(breakdown).toHaveAttribute('aria-expanded', 'false');
+    await breakdown.press('Escape');
+    await expect(timing).toBeFocused();
+  });
+});

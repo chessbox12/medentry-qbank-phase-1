@@ -9,5 +9,6 @@
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["vite.config.ts", "vitest.config.ts", "playwright.config.ts", "playwright.static.config.ts", "server", "scripts/question-import", "scripts/visual-state.ts", "tests", "src/types.ts", "src/theme-palette.ts", "src/studyGuide.ts", "src/reviewGuide.ts", "src/demoApi.ts", "src/historyQuestions.ts", "src/calendarResources.ts", "src/studyTime.ts", "src/practiceBank.ts", "src/practiceTopics.ts", "src/practiceJudgement.ts", "src/questionTiming.ts", "src/scoreIntegrity.ts", "src/practiceContinuation.ts", "src/trainers/**/*.ts"]
+  "files": ["src/chatReport.ts"],
+  "include": ["vite.config.ts", "vitest.config.ts", "playwright.config.ts", "playwright.static.config.ts", "server", "scripts/question-import", "scripts/visual-state.ts", "tests", "src/types.ts", "src/theme-palette.ts", "src/studyGuide.ts", "src/reviewGuide.ts", "src/demoApi.ts", "src/adaptivePractice.ts", "src/historyQuestions.ts", "src/calendarResources.ts", "src/studyTime.ts", "src/practiceBank.ts", "src/practiceTopics.ts", "src/practiceJudgement.ts", "src/questionTiming.ts", "src/scoreIntegrity.ts", "src/practiceContinuation.ts", "src/trainers/**/*.ts"]
 }

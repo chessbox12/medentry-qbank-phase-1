@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { BarChart3, Info, X } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { inPeriod, type AnalyticsRow } from '../analytics';
 import { Shell, sectionNames } from '../components/Shell';
 import { addReason, customReasons, defaultReasons, unspecified } from '../errorReasons';
@@ -9,7 +9,7 @@ import type { Section } from '../types';
 import '../styles/analytics-errors.css';
 
 const sections: Section[] = ['VR', 'DM', 'QR', 'SJT'];
-const periods = { 'All Time': 0, 'Last 7 Days': 7, 'Last 30 Days': 30, 'Last 12 Months': 365 };
+const periods = { 'All Time': 0, 'Last 7 Days': 7, 'Last 30 Days': 30, 'Last 90 Days': 90, 'Last 12 Months': 365 };
 const advice = new Map([
   ["Didn't read fast enough", 'Read the question first. Choose a distinctive word, find it in the passage and read the surrounding sentences before deciding.'],
   ["Didn't understand vocabulary", 'Replace the unfamiliar word with a short phrase that fits the sentence. Check that the next sentence still makes sense.'],
@@ -182,8 +182,12 @@ function ErrorBreakdown({ section, rows }: { section: Section; rows: AnalyticsRo
 
 export default function AnalyticsErrorsPage() {
   const { rows, loading, failure, retry } = useAnalytics();
-  const [section, setSection] = useState<Section>('VR');
-  const [range, setRange] = useState<keyof typeof periods>('All Time');
+  const [params,setParams]=useSearchParams();
+  const section=sections.find(s=>s===params.get('section')) ?? 'VR';
+  const range=(Object.keys(periods) as (keyof typeof periods)[]).find(label=>
+    String(periods[label])===params.get('days')) ?? 'All Time';
+  const setSection=(next:Section)=>setParams({section:next,days:String(periods[range])},{replace:true});
+  const setRange=(next:keyof typeof periods)=>setParams({section,days:String(periods[next])},{replace:true});
   const now = new Date();
   const visible = rows.filter(row => row.section === section && inPeriod(row.date, periods[range], now));
   return <Shell>

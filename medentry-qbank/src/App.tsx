@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useLayoutEffect, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useMatch, useNavigationType } from 'react-router-dom';
-import { useProfile } from './profile';
+import { pauseStudy, studyPaused, useProfile } from './profile';
 import { AppStateProvider } from './context';
 import { Practice } from './pages/Practice';
 import { Exam } from './pages/Exam';
@@ -81,12 +81,15 @@ export default function App() {
   const resultsId = useMatch('/results/:id')?.params.id;
   const practiceStep = useMatch('/ucat/qbank/practice/:step')?.params.step;
   const navigation = useNavigationType();
+  const exited = Boolean(useMatch('/signed-out'));
+  useLayoutEffect(()=>{ if(exited)pauseStudy(true); },[exited]);
   useLayoutEffect(() => {
     // History rows can be far down the page. A new Results visit starts at
     // the summary. Preserve native Back/Forward restoration from Review.
     if ((resultsId || practiceStep) && navigation !== 'POP') window.scrollTo(0, 0);
   }, [resultsId, practiceStep, navigation]);
 
+  if(!exited && studyPaused())return <Navigate to="/signed-out" replace/>;
   return (
     <AppStateProvider>
       <Routes>

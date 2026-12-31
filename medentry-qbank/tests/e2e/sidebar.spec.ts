@@ -57,7 +57,7 @@ test('Home opens the study guide and fits the reference composer at both widths'
   await expect(input).toBeFocused();
   await page.setViewportSize({ width: 320, height: 480 });
   await input.fill('x'.repeat(1100));
-  await expect(input).toHaveValue('x'.repeat(1000));
+  await expect(input).toHaveValue('x'.repeat(500));
   await send.click();
   await expect(guide.locator('.study-question')).toHaveCount(2);
   await expect.poll(() => guide.getByRole('log').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
@@ -94,7 +94,8 @@ test('Study guide handles composition, feedback and history without sending or p
   await expect(yes).toHaveAttribute('aria-pressed', 'false');
   await expect(no).toHaveAttribute('aria-pressed', 'true');
   await input.fill('Draft stays here');
-  await guide.getByRole('button', { name: 'Clear chat' }).click();
+  await guide.getByRole('button', { name: 'Chat options' }).click();
+  await guide.getByRole('menuitem', { name: 'Clear the chat' }).click();
   await expect(input).toHaveValue('');
   await expect(input).toBeFocused();
   await expect(guide.locator('.study-question')).toHaveCount(0);
@@ -468,6 +469,14 @@ test('Notifications remember read submissions and show a later completion separa
   await bell.click();
   await expect(first).toHaveAttribute('href', '/results/finished-1');
   await expect(panel).not.toContainText('Verbal Reasoning #2');
+  await expect(read).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await page.goto('/profile/settings');
+  await page.getByRole('tab', { name: 'Notifications' }).click();
+  await page.getByRole('switch', { name: 'Show unread result indicator' }).uncheck();
+  await expect(bell.locator('[aria-label="Unread results"]')).toHaveCount(0);
+  await bell.click();
+  await expect(first).toHaveAttribute('data-unread', 'true');
   await expect(read).toBeEnabled();
   await read.click();
   await expect(read).toBeDisabled();
@@ -1127,7 +1136,7 @@ test('Analytics Performance keeps filters accessible with no completed attempts'
   await expect(page.getByRole('heading', { name: 'Performance', exact: true })).toBeVisible();
   await expect(page.locator('.analytics-page')).toHaveAttribute('data-reference-status', 'functional-partial');
   await expect(page.getByRole('button', { name: 'EXPORT RESULTS' })).toBeDisabled();
-  await expect(page.getByRole('link', { name: 'ASK MAI', exact: true })).toHaveAttribute('href', '/ucat/chatbot');
+  await expect(page.getByRole('link', { name: 'ASK MAI', exact: true })).toHaveAttribute('href', '/ucat/chatbot?from=performance&section=Overall&days=365');
   for (const heading of ['Performance Over Time', 'Mock Performance', 'Performance by Question Type', 'Timing by Question Type']) {
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
   }

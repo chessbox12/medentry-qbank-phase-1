@@ -95,6 +95,20 @@ export function parsePlan(raw: string | null): StudySlot[] | null {
   } catch { return null; }
 }
 
+// Clearing an attempt leaves its calendar entry available for manual removal.
+// Skip that entry when suggesting the next session that can actually open.
+export function upcomingSession(plan: StudySlot[], resources: CalendarResource[], now: Pick<StudySlot, 'date' | 'time'>) {
+  const available = new Map(resources.map(item => [item.id, item.title]));
+  const cutoff = now.date + ' ' + now.time;
+  let next: { id: string; title: string; when: string } | undefined;
+  for (const { id, resource, date, time } of plan) {
+    const when = date + ' ' + time;
+    const title = available.get(resource);
+    if (title && when >= cutoff && (!next || when < next.when)) next = { id, title, when };
+  }
+  return next;
+}
+
 export function updatePlan(current: StudySlot[], previous: StudySlot | null, next: StudySlot | null) {
   const original = previous && current.find(row => row.id === previous.id);
   if (previous && (!original || original.resource !== previous.resource

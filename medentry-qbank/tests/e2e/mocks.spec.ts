@@ -69,8 +69,8 @@ for (const catalogue of [
       await expectInsideViewport(page, empty.locator('.mock-filter-hint'));
       await page.keyboard.press('End');
       await current('Unattempted');
-      await expect(page.locator('.mock-row.official .catalog-attempt')).toHaveCount(catalogue.count);
-      await expectAllDisabled(page.locator('.mock-row.official .catalog-attempt'));
+      await expect(page.locator('.mock-row.official .catalog-details')).toHaveCount(catalogue.count);
+      await expectCatalogDetails(page.locator('.mock-row.official .catalog-details'));
       await page.keyboard.press('Home');
       await current('All');
       await page.keyboard.press('ArrowRight');
@@ -108,10 +108,10 @@ test('SJT catalogue direct loads and reloads retain unavailable official actions
         await expect(heading).toHaveCSS('font-weight', '600');
         await expect(heading).toHaveCSS('line-height', '24px');
       }
-      const official = page.locator('.mock-row.official .catalog-attempt');
+      const official = page.locator('.mock-row.official .catalog-details');
       await expect(official).toHaveCount(6);
-      await expectAllDisabled(official);
-      await expect(official).toHaveText(Array(6).fill('UNAVAILABLE'));
+      await expectCatalogDetails(official);
+      await expect(official).toHaveText(Array(6).fill('DETAILS'));
       await expectNoHorizontalOverflow(page);
     }
   }
@@ -194,7 +194,7 @@ test('Full Mocks help opens the Learn guide in the same tab and returns without 
     await expect.poll(() => guide.boundingBox()).toMatchObject({ x, y, height: 20 });
     await expectBox(guide.locator('svg'), { width: 14, height: 14 });
     await expect(page.locator('.mock-row.rehearsal').getByRole('button', { name: 'Rehearsal guide' })).toHaveCount(1);
-    await expect(page.locator('.mock-row.official button:enabled')).toHaveCount(0);
+    await expect(page.locator('.mock-row.official button:enabled:not(.catalog-details)')).toHaveCount(0);
     if (width === 390) await guide.press('Enter');
     else await guide.click();
     await expect(page).toHaveURL(destination);
@@ -202,7 +202,7 @@ test('Full Mocks help opens the Learn guide in the same tab and returns without 
     await page.goBack();
     await expect(page).toHaveURL(catalogue);
     await expect(guide).toBeVisible();
-    await expect(page.locator('.mock-row.official .catalog-attempt:disabled')).toHaveCount(26);
+    await expect(page.locator('.mock-row.official .catalog-details:enabled')).toHaveCount(26);
   }
   await page.setViewportSize({ width: 667, height: 320 });
   await rehearsalGuide.click();
@@ -268,6 +268,11 @@ test('Full Mocks rehearsal guide blocks the phone menu, restores focus and relea
 });
 
 test('Full Mocks help remains reachable with no available rehearsal or launch action', async ({ page }) => {
+  const starts: string[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'POST' && path.endsWith('/api/attempts')) starts.push(path);
+  });
   await page.route('**/api/bootstrap', async route => {
     const response = await route.fetch();
     const body = await response.json() as { definitions: Array<Record<string, unknown>> };
@@ -277,13 +282,74 @@ test('Full Mocks help remains reachable with no available rehearsal or launch ac
     await route.fulfill({ response, json: body });
   });
   await page.goto('/ucat/qbank/full-exam-mocks');
-  await expect(page.locator('.mock-row.official .catalog-attempt:disabled')).toHaveCount(26);
+  await expect(page.locator('.mock-row.official .catalog-details:enabled')).toHaveCount(26);
   await expect(page.locator('.mock-row.rehearsal')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Rehearsal guide', exact: true })).toHaveCount(0);
   await expect(page.locator('.launch-panel')).toContainText('No rehearsal is available');
-  await expect(page.locator('.launch-panel button:enabled, .mock-row button:enabled')).toHaveCount(0);
+  const paper = page.getByRole('article', { name: 'Practice Test A' });
+  await paper.getByRole('button', { name: 'Attempt', exact: true }).press('Enter');
+  await expect(paper).toContainText('This official paper is unavailable here.');
+  await expect(paper.getByRole('button', { name: 'View full mock' })).toHaveCount(0);
+  await expect(page.locator('.launch-panel button:enabled, .mock-row button:enabled:not(.catalog-details)')).toHaveCount(0);
+  const details = page.locator('.mock-row.official .catalog-details');
+  await expectCatalogDetails(details);
+  for (const button of await details.all()) {
+    const label = (await button.getAttribute('aria-label'))!.replace(/^About /, '');
+    await button.press('Enter');
+    const info = page.getByRole('dialog', { name: label, exact: true });
+    await expect(info).toContainText('does not use an attempt');
+    await page.keyboard.press('Escape');
+    await expect(info).toBeHidden();
+    await expect(button).toBeFocused();
+  }
+  expect(starts).toEqual([]);
+  await expect(page).toHaveURL('/ucat/qbank/full-exam-mocks');
   await page.getByRole('link', { name: 'How to use mocks', exact: true }).click();
   await expect(page).toHaveURL('/ucat/learn/using-the-practice-section/1');
+});
+
+test('VUE View full mock reveals a filtered-out rehearsal and keeps it on reload without starting or replacing it', async ({ page, request }) => {
+  const path = '/ucat/qbank/full-exam-mocks';
+  const mockId = 'phase1-full-rehearsal';
+  const target = path + '#mock-' + mockId;
+  const row = page.locator('.mock-row.rehearsal');
+  const writes: string[] = [];
+  page.on('request', req => {
+    if (req.method() !== 'GET' && new URL(req.url()).pathname.startsWith('/api/attempts')) writes.push(req.method());
+  });
+  const reveal = async (paper: string, filter: string, action: string) => {
+    await page.getByRole('tab', { name: filter, exact: true }).click();
+    await expect(row).toHaveCount(0);
+    const entry = page.getByRole('article', { name: 'Practice Test ' + paper });
+    await entry.getByRole('button', { name: 'Attempt', exact: true }).press('Enter');
+    await entry.getByRole('button', { name: 'View full mock' }).press('Enter');
+    await expect(page).toHaveURL(target);
+    await expect(page.getByRole('tab', { name: 'All', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(row).toBeFocused();
+    await expect(row).toBeInViewport();
+    await expect(row.getByRole('button', { name: action, exact: true })).toBeEnabled();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(writes).toEqual([]);
+  };
+  await page.goto(path + '#vue-A');
+  await expect(page.locator('#vue-A')).toBeFocused();
+  await reveal('A', 'Continue', 'ATTEMPT');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await reveal('B', 'Attempted', 'ATTEMPT');
+  const active = await startAttempt(request, { activityType: 'full', definitionId: mockId });
+  await page.reload();
+  await expect(row).toBeFocused();
+  await reveal('C', 'Attempted', 'CONTINUE');
+  expect((await request.post(apiRoot + '/test/stale/' + active.id)).ok()).toBeTruthy();
+  await page.reload();
+  await expect(row).toBeFocused();
+  await reveal('D', 'Continue', 'RESTART');
+  await page.reload();
+  await expect(page).toHaveURL(target);
+  await expect(row).toBeFocused();
+  await expect(row).toBeInViewport();
+  await expectStaleMockRetained(request, active.id);
+  expect(writes).toEqual([]);
 });
 
 test('Subtest score controls retain the chosen metric and fit all three labels on phones', async ({ page }) => {
@@ -380,9 +446,9 @@ test('mock catalogues match retained desktop geometry and isolate rehearsal acti
   expect(subtestLabels.at(-1)).toContain('Phase 1 Rehearsal');
   await expect(page.locator('.mock-row.official')).toHaveCount(10);
   await expect(page.locator('.mock-row.rehearsal')).toHaveCount(1);
-  await expect(page.locator('.catalog-attempt')).toHaveCount(10);
-  await expectAllDisabled(page.locator('.catalog-attempt'));
-  await expect(page.locator('.catalog-attempt').first()).toHaveText('UNAVAILABLE');
+  await expect(page.locator('.catalog-details')).toHaveCount(10);
+  await expectCatalogDetails(page.locator('.catalog-details'));
+  await expect(page.locator('.catalog-details').first()).toHaveText('DETAILS');
   await expect(page.locator('.rehearsal-badge')).toContainText('ISOLATED REHEARSAL');
 
   for (const viewport of [
@@ -440,7 +506,7 @@ test('mock catalogues match retained desktop geometry and isolate rehearsal acti
   await instructionsTrigger.click();
   const guide = page.getByRole('dialog', { name: 'How to use mocks' });
   const instructionsClose = guide.getByRole('button', { name: 'GOT IT' });
-  await expect(guide).toContainText('Official mock instructions, breaks and transitions remain unverified');
+  await expect(guide).toContainText('Official catalogue entries remain unavailable without verified question sets');
   await expect(instructionsClose).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(instructionsClose).toBeFocused();
@@ -773,33 +839,35 @@ test('official mock shells stay unavailable under pointer, keyboard and stale cl
     await page.goto('/ucat/qbank/subtest-mocks');
     await expect(page.getByText('Stale Enabled Official Mock', { exact: true })).toHaveCount(0);
     await expect(page.locator('.mock-row.official')).toHaveCount(10);
-    await expect(page.locator('.mock-row.official .catalog-attempt')).toHaveCount(10);
-    await expectAllDisabled(page.locator('.mock-row.official .catalog-attempt'));
+    await expect(page.locator('.mock-row.official .catalog-details')).toHaveCount(10);
+    await expectCatalogDetails(page.locator('.mock-row.official .catalog-details'));
     await expect(page.locator('.mock-row.official').getByRole('button', { name: /ATTEMPT|CONTINUE|RESTART|RETRY|REVIEW/ })).toHaveCount(0);
     await expect(page.locator('.mock-row.rehearsal')).toContainText('ISOLATED REHEARSAL');
     await expect(page.locator('.mock-row.rehearsal').getByRole('button', { name: 'CONTINUE' })).toBeEnabled();
 
-    for (const button of await page.locator('.mock-row.official .catalog-attempt').all()) {
-      await button.evaluate((element: HTMLButtonElement) => element.click());
+    for (const button of await page.locator('.mock-row.official .catalog-details').all()) {
+      await button.click();
+      await expect(page.getByRole('dialog')).toContainText('no verified question set');
+      await page.getByRole('button', {name:'GOT IT'}).click();
     }
     await page.getByRole('tab', { name: 'All', exact: true }).focus();
     for (let index = 0; index < 32; index += 1) {
       await page.keyboard.press('Tab');
-      await expect(page.locator('.mock-row.official button:focus')).toHaveCount(0);
+      await expect(page.locator('.mock-row.official button:focus:not(.catalog-details)')).toHaveCount(0);
     }
     expect(createRequests).toBe(0);
 
     await page.getByRole('button', { name: /Decision Making/ }).click();
     await expect(page.locator('.mock-row.official')).toHaveCount(6);
-    await expect(page.locator('.mock-row.official .catalog-attempt')).toHaveCount(6);
-    await expectAllDisabled(page.locator('.mock-row.official .catalog-attempt'));
+    await expect(page.locator('.mock-row.official .catalog-details')).toHaveCount(6);
+    await expectCatalogDetails(page.locator('.mock-row.official .catalog-details'));
     await expect(page.locator('.mock-row.rehearsal')).toContainText('ISOLATED REHEARSAL');
     await expect(page.locator('.mock-row.rehearsal').getByRole('button', { name: 'ATTEMPT' })).toBeVisible();
 
     await page.getByRole('link', { name: 'Full Mocks', exact: true }).click();
     await expect(page.locator('.mock-row.official')).toHaveCount(26);
-    await expect(page.locator('.mock-row.official .catalog-attempt')).toHaveCount(26);
-    await expectAllDisabled(page.locator('.mock-row.official .catalog-attempt'));
+    await expect(page.locator('.mock-row.official .catalog-details')).toHaveCount(26);
+    await expectCatalogDetails(page.locator('.mock-row.official .catalog-details'));
     await expect(page.locator('.rehearsal-kicker')).toHaveText('ISOLATED PHASE 1 REHEARSAL');
     await expect(page.getByRole('button', { name: 'LAUNCH NEXT MOCK (P1FD)' })).toBeEnabled();
     await expect(page.locator('.vue-row a')).toHaveCount(0);
@@ -815,8 +883,10 @@ test('official mock shells stay unavailable under pointer, keyboard and stale cl
       await attempt.click();
       await expect(attempt).toHaveAttribute('aria-expanded', 'false');
     }
-    for (const button of await page.locator('.mock-row.official .catalog-attempt').all()) {
-      await button.evaluate((element: HTMLButtonElement) => element.click());
+    for (const button of await page.locator('.mock-row.official .catalog-details').all()) {
+      await button.click();
+      await expect(page.getByRole('dialog')).toContainText('no verified question set');
+      await page.getByRole('button', {name:'GOT IT'}).click();
     }
     await page.goto('/ucat/qbank/history/subtest');
     for (const label of ['VR Subtest Mock 1', 'Retired mock', 'Wrong section']) {
@@ -2348,6 +2418,56 @@ test('a failed stale replacement removes the dead identity and leaves a recovera
   expect((await request.delete(`${apiRoot}/attempts/${replacementId}`)).ok()).toBeTruthy();
 });
 
+test('Subtest Past attempts keeps each saved result distinct from the latest and active rehearsal', async ({ page, request }) => {
+  const vr = { activityType: 'subtest', definitionId: 'phase1-vr-mock' };
+  const first = await submitAttempt(request, vr);
+  const second = await submitAttempt(request, vr);
+  const latest = await submitAttempt(request, vr);
+  await submitAttempt(request, { activityType: 'subtest', definitionId: 'phase1-dm-mock' });
+  const active = await startAttempt(request, vr);
+  const writes: string[] = [];
+  page.on('request', req => {
+    if (req.method() === 'POST') writes.push(new URL(req.url()).pathname);
+  });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/subtest-mocks');
+  const row = page.locator('.mock-row.rehearsal');
+  const trigger = row.getByRole('button', { name: 'Past attempts (2)' });
+  const list = row.getByRole('group', { name: 'Previous submissions' });
+  const dialog = page.getByRole('dialog', { name: 'Review Attempt' });
+  const review = dialog.getByRole('button', { name: 'REVIEW' });
+  await expect(row.getByRole('button', { name: 'CONTINUE' })).toBeVisible();
+  await trigger.press('Enter');
+  await expect(list.getByRole('button')).toHaveText([/^Attempt 2 · /, /^Attempt 1 · /]);
+  await page.keyboard.press('Tab');
+  await expect(list.getByRole('button', { name: /^Attempt 2/ })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await trigger.press('Enter');
+  await page.setViewportSize({ width: 320, height: 480 });
+  await expectInsideViewport(page, list);
+  await expectNoHorizontalOverflow(page);
+  await list.getByRole('button', { name: /^Attempt 2/ }).click();
+  await expect(review).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'RETRY' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(list).toBeHidden();
+  for (const [ordinal, attempt] of [[1, first], [2, second]] as const) {
+    await trigger.click();
+    await list.getByRole('button', { name: new RegExp('^Attempt ' + ordinal) }).click();
+    await review.click();
+    await expect(page).toHaveURL('/results/' + attempt.id);
+    await page.goto('/ucat/qbank/subtest-mocks');
+  }
+  await row.getByRole('button', { name: 'REVIEW', exact: true }).click();
+  await review.click();
+  await expect(page).toHaveURL('/results/' + latest.id);
+  expect(writes).toEqual([]);
+  expect((await (await request.get(apiRoot + '/attempts/' + active.id)).json()).status).toBe('active');
+});
+
 test('mock catalogue keeps the latest submitted result when older review metadata changes', async ({ page, request }) => {
   const older = await submitAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
   await page.waitForTimeout(20);
@@ -2399,8 +2519,12 @@ async function submitAttempt(request: APIRequestContext, data: Record<string, un
   return response.json();
 }
 
-async function expectAllDisabled(locator: Locator) {
-  for (const item of await locator.all()) await expect(item).toBeDisabled();
+async function expectCatalogDetails(locator: Locator) {
+  for (const item of await locator.all()) {
+    await expect(item).toBeEnabled();
+    await expect(item).toHaveAttribute('aria-haspopup','dialog');
+    await expect(item).toHaveAccessibleName(/^About /);
+  }
 }
 
 async function expectBox(locator: Locator, expected: { x?: number; y?: number; width?: number; height?: number }) {

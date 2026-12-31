@@ -92,7 +92,10 @@
 .tour-skip:hover { background: #fff4f3; }
 @media (max-width: 768px) {
   .help-links { right: 0; }
+  body:has(.practice-tour[open]) .practice-page .setup-step { display:flex; }
   body:has(.practice-tour[open]) .practice-page .setup-rail {
+    padding:0;
+    border-right:1px solid #f2f2f2;
     display: block;
     position: fixed;
     width: min(260px, 100vw);

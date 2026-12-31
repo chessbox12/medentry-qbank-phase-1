@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Bell, ChevronDown, Compass, LogOut, Moon, Settings, ShoppingBag, Sun, User } from 'lucide-react';
 import { useAppState } from '../context';
 import { restoreTheme, themeKey } from '../theme';
-import { calendarResources, parsePlan, planKey } from '../calendarResources';
+import { calendarResources, parsePlan, planKey, upcomingSession } from '../calendarResources';
 import { studyTime, watchStudyMinute } from '../studyTime';
 import { useProfile } from '../profile';
 
@@ -35,8 +35,8 @@ export function HeaderMenus({ dismissNavigation }: { dismissNavigation: () => vo
   const notices = (data?.attempts ?? []).filter(a => a.status === 'submitted' && a.id && a.label)
     .sort((a, b) => (Date.parse(b.submittedAt ?? b.createdAt) || 0) - (Date.parse(a.submittedAt ?? a.createdAt) || 0))
     .slice(0, 10);
-  const [nextSession, setNextSession] = useState('');
-  const unread = profile.notifications && notices.some(a => !seen.includes(a.id));
+  const [nextSession, setNextSession] = useState<ReturnType<typeof upcomingSession>>();
+  const unread = notices.some(a => !seen.includes(a.id));
 
   useEffect(() => {
     const sync = (event: StorageEvent) => {
@@ -74,16 +74,12 @@ export function HeaderMenus({ dismissNavigation }: { dismissNavigation: () => vo
 
   useEffect(() => {
     if (panel !== 'notifications' || !profile.reminders) return;
+    const resources = calendarResources(data ?? null);
     const refresh = () => {
       try {
-        const { date, time } = studyTime(profile.timezone, Date.now());
-        const cutoff = date + ' ' + time;
         const plan = parsePlan(localStorage.getItem(planKey)) ?? [];
-        const resources = new Map(calendarResources(data ?? null).map(r => [r.id, r]));
-        const item = plan.find(s => s.date + ' ' + s.time >= cutoff && resources.has(s.resource));
-        const resource = item && resources.get(item.resource);
-        setNextSession(item && resource ? resource.title + ' · ' + item.date + ' ' + item.time : '');
-      } catch { setNextSession(''); }
+        setNextSession(upcomingSession(plan, resources, studyTime(profile.timezone, Date.now())));
+      } catch { setNextSession(undefined); }
     };
     const sync = (event: StorageEvent) => { if (event.key === planKey || !event.key) refresh(); };
     const stop = watchStudyMinute(refresh);
@@ -128,13 +124,13 @@ export function HeaderMenus({ dismissNavigation }: { dismissNavigation: () => vo
     <button type="button" ref={bell} className="header-bell" aria-label="Notifications" title="Notifications"
       aria-expanded={panel === 'notifications'} aria-controls={panel === 'notifications' ? 'header-notices' : undefined}
       onClick={() => toggle('notifications')}>
-      <Bell size={16} className="red-icon" />{unread && <i aria-label="Unread results" />}
+      <Bell size={16} className="red-icon" />{profile.notifications && unread && <i aria-label="Unread results" />}
     </button>
     {panel === 'notifications' && <section id="header-notices" className="header-panel header-notices" aria-label="Notifications">
       <div><button type="button" disabled={!unread} onClick={() => mark(notices.map(a => a.id))}>Mark all as read</button></div>
       {error && <p role="alert">Recent results couldn’t be refreshed.</p>}
-      {profile.reminders && nextSession && <Link to="/ucat/calendar" onClick={()=>setPanel(undefined)}>
-        <strong>Upcoming study session</strong><span>{nextSession}</span></Link>}
+      {profile.reminders && nextSession && <Link to="/ucat/calendar" state={{ studySlotId: nextSession.id }} onClick={()=>setPanel(undefined)}>
+        <strong>Upcoming study session</strong><span>{nextSession.title} · {nextSession.when}</span></Link>}
       {notices.length ? notices.map(a => <Link key={a.id} to={'/results/' + encodeURIComponent(a.id)} aria-label={a.label}
         data-unread={!seen.includes(a.id)} onClick={() => { mark([a.id]); setPanel(undefined); }}>
         <strong>{a.label}</strong><span>Results ready · Review questions</span>

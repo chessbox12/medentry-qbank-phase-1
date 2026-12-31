@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowRight, ChartNoAxesColumnIncreasing, Info, Search } from 'lucide-react';
+import { ArrowRight, ChartNoAxesColumnIncreasing, ChevronDown, Info, Search } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useProfile } from '../profile';
 import { api } from '../api';
@@ -85,7 +85,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   const { data, loading, error, refresh } = useAppState();
   const navigate = useNavigate();
   const { sectionId } = useParams();
-  const { hash } = useLocation();
+  const { hash, key: locationKey, pathname, search } = useLocation();
   const requestedSection = mockSections.find((_, index) => String(index + 1) === sectionId);
   const section = requestedSection ?? 'VR';
   const sectionRail = useSelectionRail<HTMLElement>(section, Boolean(data) && kind === 'subtest');
@@ -94,6 +94,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   const filterPanelId = useId();
   const [busy, setBusy] = useState('');
   const [instructionsOpen, setInstructionsOpen] = useState(false);
+  const [detail,setDetail] = useState<Definition>();
   const [reviewId, setReviewId] = useState('');
   const [restartCandidate, setRestartCandidate] = useState('');
   const [actionError, setActionError] = useState('');
@@ -133,13 +134,15 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   const reached = useRef('');
   useLayoutEffect(() => {
     if (!hash) { reached.current = ''; return; }
-    if (hash === reached.current || (!/^#vue-[A-D]$/.test(hash) && !fixtureDefinitions.some(d => '#mock-' + d.id === hash))) return;
+    // A repeat visit from a different paper can target the same rehearsal.
+    // Reveal once per navigation, after the selected filter mounts its row.
+    if (locationKey === reached.current || (!/^#vue-[A-D]$/.test(hash) && !fixtureDefinitions.some(d => '#mock-' + d.id === hash))) return;
     const card = document.getElementById(hash.slice(1));
     if (!card) return;
-    reached.current = hash;
+    reached.current = locationKey;
     card.focus({ preventScroll: true });
     card.scrollIntoView({ block: 'center', behavior: 'instant' });
-  }, [hash, fixtureDefinitions]);
+  }, [hash, locationKey, fixtureDefinitions, filter]);
   // A quit rehearsal keeps running while the catalogue is open. Let the
   // adapter decide whether the deadline leads to results or a section break.
   const nextDeadline = data?.attempts.reduce((earliest, attempt) => {
@@ -182,9 +185,10 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   };
   const activeFor = (definition: Definition) => definition.rehearsal ? data?.attempts.find((attempt) =>
     matchesRehearsal(attempt, definition) && attempt.status !== 'submitted' && !removedAttemptIds.has(attempt.id)) : undefined;
-  const completedFor = (definition: Definition) => definition.available && definition.rehearsal === true ? data?.attempts
+  const submissionsFor = (definition: Definition) => definition.available && definition.rehearsal === true && data ? data.attempts
     .filter((attempt) => matchesRehearsal(attempt, definition) && attempt.status === 'submitted')
-    .sort((left, right) => submissionTime(right) - submissionTime(left))[0] : undefined;
+    .sort((left, right) => submissionTime(right) - submissionTime(left)) : [];
+  const completedFor = (definition: Definition) => submissionsFor(definition)[0];
   const isStale = (attempt: NonNullable<ReturnType<typeof activeFor>>) => Boolean(data && attempt.bankVersion !== data.bankVersion);
   const restart = async (definition: Definition, attemptId: string) => {
     if (!definition.available || definition.rehearsal !== true || actionRef.current) return;
@@ -313,23 +317,39 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
       <div role="tabpanel" id={filterPanelId} aria-labelledby={`${filterPanelId}-${filter}`} tabIndex={0}>
         {visibleDefinitions.map((definition) => {
           const active = activeFor(definition);
-          const completed = completedFor(definition);
+          const submissions = submissionsFor(definition);
+          const completed = submissions[0];
           const restartRequired = Boolean(active && isStale(active));
           return <div className={`mock-row ${!definition.available ? 'disabled' : ''} ${definition.rehearsal ? 'rehearsal' : 'official'}`}
             id={definition.rehearsal ? 'mock-' + definition.id : undefined} tabIndex={definition.rehearsal ? -1 : undefined}
             key={definition.id}><div>
             <strong>{definition.label}</strong>
-            <span className="mock-reference">Mock Ref. {definition.reference} <Info size={13} />{definition.rehearsal && <em className="rehearsal-badge">ISOLATED REHEARSAL</em>}</span>
+            <span className="mock-reference">Mock Ref. {definition.reference}
+              {definition.available && <button type="button" className="mock-info" aria-label={'About '+definition.label} aria-haspopup="dialog"
+                onClick={event=>{
+                  instructionsTriggerRef.current=event.currentTarget;
+                  setDetail(definition);
+                  setInstructionsOpen(true);
+                }}><Info size={14} aria-hidden="true"/></button>}
+              {definition.rehearsal && <em className="rehearsal-badge">ISOLATED REHEARSAL</em>}</span>
+            {kind === 'subtest' && submissions.length > 1 &&
+              <PastAttempts attempts={submissions.slice(1)} busy={Boolean(busy)} onReview={setReviewId} />}
             {kind === 'full' && definition.available && definition.rehearsal === true &&
               <button type="button" className="rehearsal-guide" aria-haspopup="dialog" onClick={event => {
                 instructionsTriggerRef.current = event.currentTarget;
+                setDetail(undefined);
                 setInstructionsOpen(true);
               }}>Rehearsal guide</button>}
           </div><div className="mock-actions">
             {completed && <><span className="score-label">{hasValidScore(completed.score, completed) ? `Raw score: ${completed.score.earned}/${completed.score.possible}` : 'Raw score unavailable'}</span>
               <button className="text-button green" disabled={Boolean(busy)} aria-haspopup="dialog"
                 onClick={() => setReviewId(completed.id)}>REVIEW</button></>}
-            {active ? restartRequired ? <><span className="stale-attempt-note" role="status">Question bank updated · restart required</span><button className="button outline" disabled={Boolean(busy)} onClick={() => setRestartCandidate(active.id)}>RESTART</button></> : <button className="button outline" disabled={Boolean(busy)} onClick={() => navigate(`/attempt/${active.id}`)}>CONTINUE</button> : definition.available ? <button className="button outline" disabled={Boolean(busy)} onClick={() => start(definition)}>{completed ? kind === 'full' ? 'RETAKE' : 'RETRY' : 'ATTEMPT'}</button> : <button className="button outline catalog-attempt" disabled aria-label={`${definition.label} unavailable until Phase 2`}>UNAVAILABLE</button>}
+            {active ? restartRequired ? <><span className="stale-attempt-note" role="status">Question bank updated · restart required</span><button className="button outline" disabled={Boolean(busy)} onClick={() => setRestartCandidate(active.id)}>RESTART</button></> : <button className="button outline" disabled={Boolean(busy)} onClick={() => navigate(`/attempt/${active.id}`)}>CONTINUE</button> : definition.available ? <button className="button outline" disabled={Boolean(busy)} onClick={() => start(definition)}>{completed ? kind === 'full' ? 'RETAKE' : 'RETRY' : 'ATTEMPT'}</button> : <button type="button" className="button outline catalog-details" aria-haspopup="dialog"
+              aria-label={'About '+definition.label} onClick={event=>{
+                instructionsTriggerRef.current=event.currentTarget;
+                setDetail(definition);
+                setInstructionsOpen(true);
+              }}><Info size={14} aria-hidden="true"/>DETAILS</button>}
           </div></div>;
         })}
         {!visibleDefinitions.length && <div className="mock-filter-empty" role="status">
@@ -340,14 +360,12 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
       </div>
     </div>
     {kind === 'full' && <VuePracticeTests onRehearsal={fixtureDefinitions.length ? () => {
-      setFilter('all');
-      requestAnimationFrame(() => {
-        const row = document.getElementById('mock-' + fixtureDefinitions[0].id);
-        row?.scrollIntoView({ block: 'center' });
-        row?.focus({ preventScroll: true });
-      });
+      selectFilter('all');
+      // Replace a Calendar paper fragment so reload keeps the selected
+      // rehearsal. This is navigation only, even for an unfinished sitting.
+      navigate({ pathname, search, hash: '#mock-' + fixtureDefinitions[0].id }, { replace: true });
     } : undefined} />}
-    {instructionsOpen && <RehearsalGuide close={closeInstructions} />}
+    {instructionsOpen && <RehearsalGuide close={closeInstructions} detail={detail}/>}
     {review && <ReviewAttempt key={review.id} attempt={review} close={() => setReviewId('')}
       latest={fixtureDefinitions.some(definition => completedFor(definition)?.id === review.id)} />}
     {pendingDefinition && pendingAttempt && isStale(pendingAttempt) &&
@@ -363,7 +381,56 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   </div></Shell>;
 }
 
-function RehearsalGuide({ close }: { close: () => void }) {
+function PastAttempts({ attempts, busy, onReview }: {
+  attempts: HistoryItem[];
+  busy: boolean;
+  onReview: (id: string) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const listId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const container = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!expanded) return;
+    // Wait for click rather than blur so collapsing the list cannot move
+    // REVIEW or CONTINUE out from under a pointer that is still pressed.
+    const outside = (event: MouseEvent) => {
+      if (event.target instanceof Node && !container.current?.contains(event.target)) setExpanded(false);
+    };
+    document.addEventListener('click', outside);
+    return () => document.removeEventListener('click', outside);
+  }, [expanded]);
+  const dismiss = () => {
+    setExpanded(false);
+    // The native review dialog should return to a control that still exists.
+    trigger.current?.focus();
+  };
+  return <div ref={container} className="mock-past-attempts"
+    onKeyDown={event => {
+      if (expanded && event.key === 'Escape') {
+        event.preventDefault();
+        dismiss();
+      }
+    }}>
+    <button ref={trigger} type="button" disabled={busy} aria-expanded={expanded} aria-controls={listId}
+      onClick={() => setExpanded(open => !open)}>
+      Past attempts ({attempts.length}) <ChevronDown size={14} aria-hidden="true" />
+    </button>
+    <div id={listId} hidden={!expanded} role="group" aria-label="Previous submissions">
+      {expanded && attempts.map((attempt, index) => {
+        const time = submissionTime(attempt);
+        return <button type="button" key={attempt.id} disabled={busy} aria-haspopup="dialog"
+          onClick={() => { dismiss(); onReview(attempt.id); }}>
+          Attempt {attempts.length - index} · {Number.isFinite(time)
+            ? new Date(time).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })
+            : 'Submission date unavailable'}
+        </button>;
+      })}
+    </div>
+  </div>;
+}
+
+function RehearsalGuide({ close,detail }: { close: () => void; detail?:Definition }) {
   const ref = useRef<HTMLDialogElement>(null);
   const dismiss = useRef<HTMLButtonElement>(null);
   const heading = useId();
@@ -388,12 +455,19 @@ function RehearsalGuide({ close }: { close: () => void }) {
     onCancel={event => { event.preventDefault(); close(); }}
     onPointerDown={event => { if (event.target === event.currentTarget) event.preventDefault(); }}
     onKeyDown={event => {
-      if (event.key === 'Tab') { event.preventDefault(); dismiss.current?.focus(); }
+      if (event.key === 'Tab' && (!detail || detail.available)) { event.preventDefault(); dismiss.current?.focus(); }
     }}>
-    <span className="rehearsal-badge">PHASE 1 REHEARSAL GUIDE</span>
-    <h2 id={heading}>How to use mocks</h2>
-    <p>Choose an available rehearsal and complete each section under timed conditions. You can resume an unfinished rehearsal from this page or History.</p>
-    <p>Official mock instructions, breaks and transitions remain unverified and are not reproduced here. Official catalogue shells stay unavailable until their verified Phase 2 definitions are imported. This rehearsal uses only isolated temporary questions.</p>
+    <span className="rehearsal-badge">{detail ? 'Mock Ref. '+detail.reference : 'PHASE 1 REHEARSAL GUIDE'}</span>
+    <h2 id={heading}>{detail?.label ?? 'How to use mocks'}</h2>
+    {detail && !detail.available ? <>
+      <p>There is no verified question set for this entry in the local catalogue. Opening these details does not use an attempt.</p>
+      <p>For independent practice, choose a local rehearsal or use QBank Practice. Completed sets are available in History.</p>
+      <div className="modal-actions"><Link to="/ucat/learn/using-the-practice-section/1">Study guide</Link>
+        <Link to={detail.type==='full'?'/ucat/qbank/history/full-exam':'/ucat/qbank/history/subtest'}>View history</Link></div>
+    </> : <>
+      <p>Choose an available rehearsal and complete each section under timed conditions. You can resume an unfinished rehearsal from this page or History.</p>
+      <p>Official catalogue entries remain unavailable without verified question sets. Local rehearsals use original practice questions.</p>
+    </>}
     <div className="modal-actions"><button ref={dismiss} type="button" className="button primary" onClick={close}>GOT IT</button></div>
   </dialog>;
 }

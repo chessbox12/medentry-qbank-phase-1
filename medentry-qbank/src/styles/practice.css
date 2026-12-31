@@ -207,13 +207,18 @@ dialog.clear-attempt-dialog::backdrop { background: rgb(0 0 0 / 45%); }
 .setup-step::after { top: calc(50% + 8px); }
 .setup-step:not(:first-child) > span:first-child::before { bottom: calc(50% + 8px); }
 
-.setup-step + .switch-row { margin-top: 16px; }
+.setup-step + .practice-preference { margin-top: 16px; }
+.practice-switch { display:flex; align-items:center; }
+.practice-switch > button { flex:none; width:36px; height:36px; border:none; display:grid; place-items:center; border-radius:50%; background:transparent; color:inherit; cursor:pointer; margin-right:12px; }
+.practice-switch > button:is(:hover,[aria-expanded=true]) { background:#80808024; }
+.practice-preference p { margin:0 14px 14px; font-size:13px; line-height:1.45; overflow-wrap:anywhere; }
 
 .practice-page .switch-row {
   position: relative;
   display: flex;
   gap: 0;
-  padding: 24px 26px 24px 24px;
+  flex:1; min-width:0;
+  padding: 24px 0 24px 24px;
   color: #202020;
 }
 
@@ -227,6 +232,13 @@ dialog.clear-attempt-dialog::backdrop { background: rgb(0 0 0 / 45%); }
 .switch-row > span { min-width: 0; padding-right: 4px; }
 .switch-row:has(input:disabled) { cursor: not-allowed; }
 .switch-row input:focus-visible + i { outline: 2px solid #2e72a8; outline-offset: 3px; }
+.practice-page .switch-row input { width:40px; height:24px; margin:0; cursor:pointer; z-index:1; }
+@media (max-width:768px) {
+  .practice-page .setup-rail { display:flex; flex-wrap:wrap; min-height:0; border:0; padding:0 16px; }
+  .practice-page .setup-step { display:none; }
+  .practice-page .practice-preference { margin:0; flex:1 1 210px; min-width:0; }
+  .practice-page .practice-switch .switch-row { padding:10px 0 10px 8px; }
+}
 
 /* Keep both the label and info glyph within the 160px setup rail. */
 @media (min-width: 769px) and (max-width: 1023px) {
@@ -234,7 +246,7 @@ dialog.clear-attempt-dialog::backdrop { background: rgb(0 0 0 / 45%); }
     display: grid;
     grid-template-columns: 1fr auto;
     gap: 6px;
-    padding: 16px;
+    padding: 16px 0 16px 16px;
   }
   .switch-row > span { grid-column: 1 / -1; grid-row: 2; }
   .switch-row > svg { grid-column: 2; grid-row: 1; }

@@ -46,9 +46,11 @@ test('shell and all four QBank destinations render at desktop and mobile sizes',
   await expect(page.getByRole('heading', { name: 'Full Mocks' })).toBeVisible();
   await expect(page.getByText('Full Diagnostic Mock', { exact: true })).toBeVisible();
   await expect(page.getByText('Full Mock 1', { exact: true })).toBeVisible();
-  await expect(page.locator('.catalog-attempt').first()).toBeDisabled();
+  await page.getByRole('button',{name:'About Full Diagnostic Mock',exact:true}).click();
+  await expect(page.getByRole('dialog')).toContainText('no verified question set');
+  await page.getByRole('button',{name:'GOT IT'}).click();
   await page.getByRole('button', { name: 'Rehearsal guide' }).click();
-  await expect(page.getByRole('dialog', { name: 'How to use mocks' })).toContainText('isolated temporary questions');
+  await expect(page.getByRole('dialog', { name: 'How to use mocks' })).toContainText('original practice questions');
   await page.getByRole('button', { name: 'GOT IT' }).click();
   await page.getByRole('button', { name: 'Percentile' }).click();
   await expect(page.getByRole('img', { name: 'Overall Percentile performance chart' })).toBeVisible();
@@ -407,7 +409,7 @@ test('Practice category and Retry Incorrect controls constrain the fixture query
   const seed = await seeded.json();
   expect((await request.post(`${endpoint}/${seed.id}/submit`)).ok()).toBeTruthy();
   await page.goto('/ucat/qbank/practice/subtest');
-  await expect(page.getByLabel('Power Up with AI (unavailable in Phase 1)')).toBeDisabled();
+  await expect(page.getByRole('checkbox', {name:'Power Up with AI'})).toBeEnabled();
   await page.locator('.switch-row', { hasText: 'Retry incorrect' }).click();
   await expect(page.getByLabel('Retry incorrect')).toBeChecked();
   await page.getByRole('button', { name: /Verbal Reasoning/ }).click();
