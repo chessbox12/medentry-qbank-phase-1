@@ -1316,8 +1316,13 @@ test('Calendar filters local resources, expands trainer rows and opens an exerci
   await expect(links.nth(6)).toBeFocused();
   await expect(more).toHaveCount(0);
   await type.selectOption('Official UCAT Practice Exams');
-  await expect(panel.getByText('No resources available')).toBeVisible();
-  await expect(panel.getByRole('link')).toHaveCount(0);
+  const papers = panel.getByRole('link');
+  await expect(papers).toHaveCount(4);
+  for (const [i, paper] of ['A', 'B', 'C', 'D'].entries()) {
+    await expect(papers.nth(i)).toHaveText('VUE Practice Test ' + paper);
+    await expect(papers.nth(i)).toHaveAttribute('href', '/ucat/qbank/full-exam-mocks#vue-' + paper);
+    await expect(papers.nth(i)).not.toHaveAttribute('target', '_blank');
+  }
   await type.selectOption('Skills Trainers');
   await expect(links).toHaveCount(8);
   await search.fill('absent resource');
