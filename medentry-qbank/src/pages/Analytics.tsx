@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ChevronDown, ExternalLink, MessageCircle } from 'lucide-react';
+import { ChevronDown, MessageCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { sectionNames, Shell } from '../components/Shell';
 import { analyticsCsv, inPeriod, type AnalyticsRow } from '../analytics';
@@ -82,7 +82,7 @@ export default function AnalyticsPage() {
       <div className="analytics-mai-boundary">
         <span className="sidebar-catalogue-icon" aria-hidden="true"><MessageCircle size={24} /></span>
         <strong>Ask Mai about my performance and recommended next steps</strong>
-        <a className="button primary" href="https://masterucat.medentry.edu.au/ucat/chatbot" target="_blank" rel="noopener noreferrer" title="Open Mai on MedEntry. Local results are not shared.">ASK MAI <ExternalLink aria-hidden="true" size={14} /></a>
+        <Link className="button primary" to="/ucat/chatbot">ASK MAI</Link>
       </div>
 
       {loading && <p role="status">Loading saved results…</p>}

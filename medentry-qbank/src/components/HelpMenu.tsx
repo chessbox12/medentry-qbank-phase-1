@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowRight, BookOpen, CircleHelp, Info, MessageSquareText, Video } from 'lucide-react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import '../styles/help.css';
 
 const guidance = [
@@ -67,9 +67,9 @@ export function HelpMenu({ dismissNavigation }: { dismissNavigation: () => void 
         setOpen(false);
         setTour(true);
       }}><BookOpen />Page Tour</button>}
-      <a href="https://masterucat.medentry.edu.au/walkthrough-videos" target="_blank" rel="noopener noreferrer"><Video />Platform Tutorials</a>
-      <a href="https://medentry.edu.au/contact-us" target="_blank" rel="noopener noreferrer"><Info />Contact MedEntry</a>
-      <a href="https://masterucat.medentry.edu.au/platform-updates" target="_blank" rel="noopener noreferrer"><MessageSquareText />Platform Updates</a>
+      <Link to="/walkthrough-videos"><Video />Platform Tutorials</Link>
+      <Link to="/contact-us"><Info />Contact MedEntry</Link>
+      <Link to="/platform-updates"><MessageSquareText />Platform Updates</Link>
     </div>}
     {tour && createPortal(<PageTour review={review} close={() => {
       restoreFocus.current = true;

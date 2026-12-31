@@ -1,4 +1,14 @@
 :root { color-scheme: light; }
+:root[data-high-contrast] { --red: #bd291d; --red-dark:#a42014; --blue:#00558b; --muted:#444; }
+:root[data-high-contrast] :is(a,button,input,textarea,select):focus-visible { outline:3px solid #da8500 !important; outline-offset:2px; }
+:root[data-high-contrast] .app-shell :is(a,button)[aria-current=page],
+:root[data-high-contrast] .app-shell button:is([aria-selected=true],[aria-pressed=true]) { text-decoration: underline; text-underline-offset: 3px; }
+:root[data-high-contrast] .exam-toolbar { background:#00558b; }
+.header-account .local-user > span { max-width: 160px; text-overflow: ellipsis; overflow:hidden; white-space:nowrap; }
+.exam-toolbar .exam-zoom { display:flex; gap:4px; align-items:center; }
+.exam-toolbar .exam-zoom button { font-size:14px; min-width:24px; text-decoration:none; justify-content:center; }
+.exam-toolbar .exam-zoom button:disabled { opacity:.6; }
+@media (max-width:490px) { .exam-toolbar:has(.exam-zoom) > button { font-size:12px; gap:2px; } .exam-toolbar:has(.exam-zoom) > button svg { display:none; } }
 :root[data-theme="dark"] { color-scheme: dark; }
 :root[data-theme="dark"] :is(.exam-screen, .calculator, .calculator-panel) { color-scheme: light; color: #202020; }
 :root[data-theme="dark"] :is(.tr-verbal-piece.is-selected, .tr-verbal-piece.is-correct,

@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+
 import { Info } from 'lucide-react';
 import { sectionNames } from './Shell';
 import '../styles/vue-practice.css';
@@ -159,7 +160,9 @@ function ResultsDialog({ paper, scores, close, saved }: {
   </dialog>;
 }
 
-function PracticeTest({ paper }: { paper: Paper }) {
+function PracticeTest({ paper, onRehearsal }: { paper: Paper; onRehearsal?: () => void }) {
+  const [showOptions, setShowOptions] = useState(false);
+  const options = useId();
   const [open, setOpen] = useState(false);
   const [scores, setScores] = useState(() => loadScores(paper));
   useEffect(() => {
@@ -188,7 +191,7 @@ function PracticeTest({ paper }: { paper: Paper }) {
     restoreFocus.current = true;
     setOpen(false);
   }
-  return <article className="vue-row" aria-labelledby={title}>
+  return <article tabIndex={-1} id={'vue-' + paper} className="vue-row" aria-labelledby={title}>
     <div className="vue-info">
       <span className="vue-mark" aria-hidden="true">UCAT</span>
       <div>
@@ -198,21 +201,29 @@ function PracticeTest({ paper }: { paper: Paper }) {
       </div>
     </div>
     <div className="vue-actions">
-      <a className="vue-primary" href={'https://www.ucat.edu.au/umbraco/surface/pearsonpracticetest/launch/PT_' + paper}
-        target="_blank" rel="noopener noreferrer">Attempt</a>
+      <button type="button" className="vue-primary" aria-expanded={showOptions} aria-controls={options}
+        onClick={() => setShowOptions(!showOptions)}>Attempt</button>
       <button type="button" aria-haspopup="dialog" ref={trigger} onClick={() => {
         setScores(loadScores(paper));
         setOpen(true);
       }}>Enter Results</button>
     </div>
+    {showOptions && <div id={options} className="vue-local-options">
+      <strong>Practice Test {paper}</strong>
+      <p>This official paper is unavailable here. You can enter a previous score or practise with original questions in a separate full mock.</p>
+      {onRehearsal && <button type="button" className="text-button" onClick={() => {
+        setShowOptions(false);
+        onRehearsal();
+      }}>View full mock</button>}
+    </div>}
     {open && <ResultsDialog paper={paper} scores={scores} close={close}
       saved={values => { setScores(values); close(); }} />}
   </article>;
 }
 
-export function VuePracticeTests() {
+export function VuePracticeTests({ onRehearsal }: { onRehearsal?: () => void }) {
   return <section className="vue-practice" aria-label="Official VUE Practice Tests">
     <h2>Official VUE Practice Tests</h2>
-    {papers.map(paper => <PracticeTest key={paper} paper={paper} />)}
+    {papers.map(paper => <PracticeTest key={paper} paper={paper} onRehearsal={onRehearsal} />)}
   </section>;
 }

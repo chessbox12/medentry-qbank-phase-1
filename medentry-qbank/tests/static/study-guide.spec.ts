@@ -21,7 +21,7 @@ test('Pages opens a local study guide from Home and keeps follow-ups private', a
   await input.press('Enter');
   await expect(log).toContainText('= 45');
   expect(requests).toEqual([]);
-  await expect(page.getByRole('link', { name: 'Open Mai on MedEntry' })).toHaveAttribute('href', 'https://masterucat.medentry.edu.au/ucat/chatbot');
+  await expect(page.getByRole('link', { name: 'Open Learn' })).toHaveAttribute('href', base + '/ucat/learn');
   await log.getByRole('link', { name: 'Arithmetic', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Arithmetic Trainer' })).toBeVisible();
   await page.goBack();

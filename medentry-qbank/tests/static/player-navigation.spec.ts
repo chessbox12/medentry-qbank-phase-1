@@ -1,0 +1,67 @@
+import { test, expect } from '@playwright/test';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+const base = '/medentry-qbank-phase-1';
+
+test('every published chunk stays free of outbound platform destinations', async ({ page }) => {
+  const assets = readdirSync('dist/assets').filter(name => /\.(?:js|css)$/.test(name));
+  expect(assets.length).toBeGreaterThan(1);
+  for (const path of ['dist/index.html', ...assets.map(name => join('dist/assets', name))]) {
+    const source = readFileSync(path, 'utf8');
+    expect(/\b(?:medentry|ucat)\.edu\.au\b/i.test(source), path).toBe(false);
+  }
+  const requests: string[] = [];
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') return route.continue();
+    requests.push(url.origin);
+    return route.abort();
+  });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  for (const path of ['/', '/ucat/qbank/practice/subtest', '/ucat/learn', '/interviews', '/ucat/analytics/performance',
+    '/ucat/qbank/full-exam-mocks', '/ucat/skill-trainers/inference-trainer', '/library/bookmarks']) {
+    await page.goto(base + path);
+    await expect(page.getByRole('button', { name: 'Help', exact: true })).toBeVisible();
+    for (const name of ['Help', 'Account menu']) {
+      await page.getByRole('button', { name, exact: true }).click();
+      const links = page.locator('a[href]:not([download])');
+      expect(await links.count()).toBeGreaterThan(4);
+      expect(await links.evaluateAll(items => items.map(a => a as HTMLAnchorElement)
+        .filter(a => a.origin !== location.origin || !a.pathname.startsWith('/medentry-qbank-phase-1/') || a.target === '_blank')
+        .map(a => a.innerText))).toEqual([]);
+      await page.keyboard.press('Escape');
+    }
+  }
+  expect(requests).toEqual([]);
+});
+
+test('Yes and No stay usable on a phone with Timing Trainer open', async ({ page }) => {
+  await page.goto(base + '/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: /^Decision Making/ }).click();
+  await page.getByRole('checkbox', { name: /Syllogisms/ }).check();
+  await page.getByRole('button', { name: 'CONTINUE', exact: true }).click();
+  await page.getByRole('tab', { name: 'UNTIMED' }).click();
+  await page.getByRole('spinbutton').fill('1');
+  await page.getByRole('button', { name: 'START PRACTICE' }).click();
+  const bank = page.getByRole('group', { name: 'Answer bank' });
+  const targets = page.locator('.yesno-target');
+  await expect(targets).toHaveCount(5);
+  await expect(page.getByRole('radio')).toHaveCount(0);
+  await bank.getByText('Yes', { exact: true }).dragTo(targets.first());
+  await expect(targets.first()).toHaveText('Yes');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Question timing' }).click();
+  await page.getByRole('button', { name: 'TIMING TRAINER' }).click();
+  const clock = page.locator('.pace-track');
+  await expect(clock).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await bank.getByText('No', { exact: true }).click();
+  await page.mouse.move(105, 340);
+  await page.mouse.wheel(0, 760);
+  await targets.last().click({ timeout: 3500 });
+  await expect(targets.last()).toHaveText('No');
+  await expect(clock).toBeVisible();
+  await page.reload();
+  await expect(targets).toHaveText(['Yes', '', '', '', 'No']);
+});

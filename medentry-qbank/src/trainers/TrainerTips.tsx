@@ -1,4 +1,3 @@
-import { ExternalLink } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { TrainerId } from './model';
 import { catalogue } from './catalogue';
@@ -17,8 +16,7 @@ const guides = {
 
 function Guide({ id }: { id: TrainerId }) {
   const [title, slug] = guides[id];
-  return <a href={'https://masterucat.medentry.edu.au/ucat/learn/' + slug} target="_blank" rel="noopener noreferrer"
-    title="Opens MedEntry in a new tab. Sign-in may be required.">{title} <ExternalLink size={13} aria-hidden /></a>;
+  return <Link to={'/ucat/learn/' + slug}>{title}</Link>;
 }
 
 function Glossary({ legacy }: { legacy: boolean }) {

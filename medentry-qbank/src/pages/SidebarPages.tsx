@@ -11,7 +11,6 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
   GitBranch,
   Glasses,
   Info,
@@ -34,6 +33,8 @@ import {
   X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import CommunityPage from './CommunityLocal';
+import LiveTeachingPage from './TeachingLocal';
 import { Shell, activityNames, sectionNames } from '../components/Shell';
 import { WorkHeatMap, workCounts } from '../components/WorkHeatMap';
 import { useAppState } from '../context';
@@ -218,8 +219,7 @@ function StudyChat() {
     <section className="sidebar-destination-page study-chat" data-reference-status="functional-partial">
       <header>
         <h1 aria-label="Chat with Mai">Chat</h1>
-        <a href="https://masterucat.medentry.edu.au/ucat/chatbot" target="_blank" rel="noopener noreferrer"
-          aria-label="Open Mai on MedEntry" title="Open Mai on MedEntry in a new tab">Open Mai <ExternalLink size={15} /></a>
+        <Link to="/ucat/learn">Open Learn <BookOpen size={15} aria-hidden="true" /></Link>
         <button type="button" aria-label="Clear chat" title="Clear chat" disabled={!turns.length && !draft}
           onClick={() => { setTurns([]); setDraft(''); input.current?.focus(); }}><Trash2 size={17} /></button>
       </header>
@@ -367,13 +367,13 @@ function HomePage() {
     <div className="sidebar-destination-page home-dashboard" data-reference-status="functional-partial">
       <div className="home-ask">
         <MessageCircle size={36} aria-hidden="true" />
-        <div><h1>Home</h1><p>Try the local study guide or open Mai on MedEntry.</p></div>
+        <div><h1>Home</h1><p>Ask the study guide about UCAT practice and revision.</p></div>
         <Link to="/ucat/chatbot">ASK MAI</Link>
       </div>
       <div className="home-columns">
         <div className="home-column">
           <section className="home-progress" aria-labelledby="home-progress-title">
-            <h2 id="home-progress-title" aria-label="Progress">Progress<Link aria-label="Open performance analytics" to="/ucat/analytics/performance"><ExternalLink size={20} /></Link></h2>
+            <h2 id="home-progress-title" aria-label="Progress">Progress<Link aria-label="Open performance analytics" to="/ucat/analytics/performance"><BarChart3 size={20} /></Link></h2>
             <div role="tablist" aria-label="Progress by subtest">
               {analyticsSections.map(name => <button key={name} role="tab" type="button" id={'home-filter-' + name}
                 aria-selected={filter === name} tabIndex={filter === name ? 0 : -1} aria-controls="home-progress-panel"
@@ -400,9 +400,7 @@ function HomePage() {
           </section>
           <section className="home-achievements">
             <h2>Achievements</h2>
-            <a href="https://masterucat.medentry.edu.au/profile/badges" target="_blank" rel="noopener noreferrer">
-              View badges on MedEntry <ExternalLink size={16} aria-hidden="true" />
-            </a>
+            <Link to="/ucat/analytics/performance">View performance <ChevronRight size={16} aria-hidden="true" /></Link>
           </section>
         </div>
         <div className="home-column">
@@ -410,9 +408,7 @@ function HomePage() {
           <section className="home-journey">
             <h2>Journey</h2>
             <Link to="/ucat/qbank/full-exam-mocks">Diagnostic Exam <ChevronRight size={16} aria-hidden="true" /></Link>
-            <a href="https://masterucat.medentry.edu.au/home/my-journey" target="_blank" rel="noopener noreferrer">
-              View your journey on MedEntry <ExternalLink size={16} aria-hidden="true" />
-            </a>
+            <Link to="/ucat/qbank/history">View practice history <ChevronRight size={16} aria-hidden="true" /></Link>
           </section>
           <section className="home-tasks">
             <h2>Tasks</h2>
@@ -424,117 +420,6 @@ function HomePage() {
   </Shell>;
 }
 
-const communityPlaceholders = [
-  'Discussion unavailable · 1',
-  'Discussion unavailable · 2',
-  'Discussion unavailable · 3',
-  'Discussion unavailable · 4',
-] as const;
-
-function CommunityPage() {
-  return <Shell>
-    <section className="page-card sidebar-destination-page community-page" data-reference-status="functional-partial">
-      <h1>Community</h1>
-      <div className="community-layout">
-        <section className="community-primary" aria-labelledby="community-discussions-title">
-          <header className="community-overview">
-            <div id="community-discussions-title" className="community-count"><strong>Discussions</strong><span>Unavailable locally</span></div>
-            <span className="community-view-boundary">View all</span>
-            <span className="community-create-boundary" aria-label="Create discussion unavailable locally">CREATE DISCUSSION</span>
-          </header>
-          <p id="community-access-boundary" className="visually-hidden" role="status">Connected Community posts, profiles, counts, media and interactions are unavailable in this isolated local evaluation.</p>
-          <div className="community-discussion-list">
-            {communityPlaceholders.map((title, index) => <article className="community-discussion" aria-labelledby={`community-discussion-${index}-title`} aria-describedby="community-access-boundary" key={title}>
-              <span className="community-discussion-icon" aria-hidden="true"><BookOpen size={19} /></span>
-              <div className="community-discussion-copy">
-                <h2 id={`community-discussion-${index}-title`}>{title}</h2>
-                <p>Connected discussion content is not copied into this local evaluation.</p>
-                <div className="community-discussion-meta"><span>Connected forum · unavailable locally</span><span>Reactions unavailable</span><span>Replies unavailable</span></div>
-              </div>
-            </article>)}
-          </div>
-        </section>
-
-        <aside className="community-rail" aria-label="Community extras">
-          <section className="community-social-boundary" aria-labelledby="community-social-title">
-            <h2 id="community-social-title" className="visually-hidden">Community social channels</h2>
-            {['Facebook', 'Instagram', 'Discord', 'TikTok'].map((channel) => <span aria-label={`${channel} unavailable locally`} key={channel}><Users size={17} aria-hidden="true" /></span>)}
-          </section>
-          <article className="community-extra-card" aria-labelledby="community-meme-title" aria-describedby="community-access-boundary">
-            <h2 id="community-meme-title">Meme of the Month</h2>
-            <span>Topic:</span>
-            <strong>Community media unavailable locally</strong>
-            <div className="community-media-boundary" aria-hidden="true"><MessageCircle size={28} /></div>
-            <span className="community-extra-action">View more</span>
-          </article>
-          <article className="community-extra-card weekly" aria-labelledby="community-weekly-title" aria-describedby="community-access-boundary">
-            <h2 id="community-weekly-title">Weekly Question</h2>
-            <p>Connected weekly question content is unavailable locally.</p>
-            <span className="community-extra-action">Read more</span>
-          </article>
-        </aside>
-      </div>
-    </section>
-  </Shell>;
-}
-
-const liveTeachingCatalogues = {
-  classes: {
-    title: 'Classes',
-    bookingsRoute: '/teaching/classes/bookings',
-    resourcesRoute: '/teaching/classes/weekly-classes',
-    resourcesLabel: 'Classes Recordings',
-    bookingBoundary: 'Class booking and entitlement data are unavailable in this isolated evaluation.',
-    resourceBoundary: 'Connected class recordings are unavailable in this isolated evaluation.',
-    offerings: [
-      { title: 'Weekly UCAT Preparation Classes', detail: 'Progressively improve your skills during 10 weeks of regular group UCAT classes.' },
-      { title: 'Intensive UCAT Preparation Classes', detail: 'These longer group sessions pack the entire MedEntry curriculum into four intensive classes.' },
-    ],
-  },
-  workshop: {
-    title: "Dr. Ray's Workshop",
-    bookingsRoute: '/teaching/workshop/bookings',
-    resourcesRoute: '/teaching/workshop/resources',
-    resourcesLabel: 'Workshop Resources',
-    bookingBoundary: 'Workshop booking and entitlement data are unavailable in this isolated evaluation.',
-    resourceBoundary: 'Connected workshop resources are unavailable in this isolated evaluation.',
-    offerings: [
-      { title: "Dr Ray's 2 Day UCAT Workshop", detail: 'Study smarter, not harder! Boost your UCAT score with this workshop run by leading UCAT expert, Dr Ray.' },
-    ],
-  },
-} as const;
-
-function LiveTeachingPage({ kind, tab }: { kind: keyof typeof liveTeachingCatalogues; tab: 'bookings' | 'resources' }) {
-  const catalogue = liveTeachingCatalogues[kind];
-  return <Shell>
-    <section className="page-card sidebar-destination-page live-teaching-page" data-reference-status="functional-partial">
-      <h1>{catalogue.title}</h1>
-      <nav className="live-teaching-tabs" aria-label={`${catalogue.title} views`}>
-        <Link aria-current={tab === 'bookings' ? 'page' : undefined} to={catalogue.bookingsRoute}>Bookings</Link>
-        <Link aria-current={tab === 'resources' ? 'page' : undefined} to={catalogue.resourcesRoute}>{catalogue.resourcesLabel}</Link>
-      </nav>
-
-      {tab === 'resources' ? <div className="live-teaching-unavailable" role="status">
-        <Info size={30} aria-hidden="true" />
-        <h2>This area is unavailable</h2>
-        <p>{catalogue.resourceBoundary}</p>
-      </div> : <>
-        <div className="live-teaching-booking-boundary" role="status">
-          <Info size={30} aria-hidden="true" />
-          <h2>Current bookings are unavailable locally</h2>
-          <p>{catalogue.bookingBoundary}</p>
-        </div>
-        <div className="live-teaching-offerings">
-          {catalogue.offerings.map((offering) => <article className="live-teaching-card" key={offering.title}>
-            <span className="live-teaching-card-icon" aria-hidden="true"><BookOpen size={24} /></span>
-            <div><h2>{offering.title}</h2><p>{offering.detail}</p></div>
-            <div className="live-teaching-card-actions"><button type="button" disabled>Learn More</button><button type="button" className="button primary" disabled>ENROL</button></div>
-          </article>)}
-        </div>
-      </>}
-    </section>
-  </Shell>;
-}
 
 const learnModules: Array<{ id: number | null; eyebrow: string; title: string; duration: string; icon: LucideIcon }> = [
   { id: null, eyebrow: 'Introduction', title: 'Learning Curriculum Introduction Video', duration: '2 minutes', icon: Play },
@@ -554,25 +439,22 @@ function LearnPage() {
       <div className="learn-grid">
         {learnModules.map((module, index) => {
           const Icon = module.icon;
-          const local = module.id === 57;
-          // The introductory video is launched from Learn, without a separate public URL.
-          const path = module.id === null ? '/ucat/learn' : '/ucat/learn/module/' + module.id;
+          const path = module.id === null ? '/ucat/learn/introduction/1' : '/ucat/learn/module/' + module.id;
           return <article aria-labelledby={`learn-module-${index}-title`} aria-describedby="learn-access-boundary" className="learn-card" key={module.eyebrow}>
             <span className="sidebar-catalogue-icon" aria-hidden="true"><Icon size={25} /></span>
             <div className="sidebar-catalogue-copy">
               <span className="sidebar-catalogue-eyebrow">{module.eyebrow}</span>
-              <h2 id={`learn-module-${index}-title`} title={module.title}>{local
-                ? <Link className="learn-module-link" to={path}>{module.title}</Link>
-                : <a className="learn-module-link" href={'https://masterucat.medentry.edu.au' + path}
-                    aria-describedby="learn-access-boundary" target="_blank" rel="noopener noreferrer">{module.title}</a>}</h2>
+              <h2 id={`learn-module-${index}-title`} title={module.title}>
+                <Link className="learn-module-link" to={path} aria-describedby="learn-access-boundary">{module.title}</Link>
+              </h2>
               <span className="sidebar-catalogue-duration">{module.duration}</span>
             </div>
-            {module.id !== null && <span className="module-source">{local ? 'Practice guide' : 'MedEntry'}{!local && <ExternalLink size={13} aria-hidden="true" />}</span>}
-            {module.id === null && <ExternalLink className="learn-intro-icon" size={13} aria-hidden="true" />}
+            {module.id !== null && <span className="module-source">{module.id === 57 ? 'Practice guide' : 'Study guide'}<ChevronRight size={13} aria-hidden="true" /></span>}
+            {module.id === null && <ChevronRight className="learn-intro-icon" size={13} aria-hidden="true" />}
           </article>;
         })}
       </div>
-      <p id="learn-access-boundary" className="sidebar-data-boundary" role="status">Module 1 includes the practice guide. Other cards open MedEntry in a new tab and may require sign-in. Select the introduction video on the Learn page to play it.</p>
+      <p id="learn-access-boundary" className="sidebar-data-boundary" role="status">Each card opens a guide on this site. The introduction is available as text. Durations refer to the full course.</p>
     </section>
   </Shell>;
 }

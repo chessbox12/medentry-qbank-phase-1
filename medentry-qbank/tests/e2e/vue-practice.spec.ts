@@ -65,9 +65,11 @@ test('VUE practice results are bounded, persisted independently and editable', a
   const cards = page.locator('.vue-row');
   await expect(cards).toHaveCount(4);
   for (const [index, paper] of ['A','B','C','D'].entries()) {
-    const link = cards.nth(index).getByRole('link', { name: /attempt/i });
-    await expect(link).toHaveAttribute('href', 'https://www.ucat.edu.au/umbraco/surface/pearsonpracticetest/launch/PT_' + paper);
-    await expect(link).toHaveAttribute('target', '_blank');
+    const option = cards.nth(index).getByRole('button', { name: 'Attempt', exact: true });
+    await option.click();
+    await expect(cards.nth(index).locator('.vue-local-options')).toContainText('Practice Test ' + paper);
+    await expect(page).toHaveURL('/ucat/qbank/full-exam-mocks');
+    await option.click();
   }
   const enter = cards.first().getByRole('button', { name: /enter results/i });
   await enter.click();

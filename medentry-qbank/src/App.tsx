@@ -1,5 +1,6 @@
 import { Component, lazy, Suspense, useLayoutEffect, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useMatch, useNavigationType } from 'react-router-dom';
+import { useProfile } from './profile';
 import { AppStateProvider } from './context';
 import { Practice } from './pages/Practice';
 import { Exam } from './pages/Exam';
@@ -12,6 +13,9 @@ const PracticeGuide = lazy(() => import('./pages/PracticeGuide').then(page => ({
 const PreparationModule = lazy(() => import('./pages/PracticeGuide').then(page => ({ default: page.PreparationModule })));
 const Trainer = lazy(() => import('./pages/Trainer'));
 const Teaching = lazy(() => import('./pages/Teaching'));
+const Account = lazy(() => import('./pages/LocalAccount'));
+const InterviewPractice = lazy(() => import('./pages/InterviewPractice'));
+const LocalAdmissions = lazy(() => import('./pages/LocalAdmissions'));
 const Library = lazy(() => import('./pages/Library'));
 const Analytics = lazy(() => import('./pages/Analytics'));
 const AnalyticsErrors = lazy(() => import('./pages/AnalyticsErrors'));
@@ -70,6 +74,10 @@ const SavedReview = import.meta.env.DEV && import.meta.env.VITE_SAVED_REVIEW ===
   ? lazy(() => import('./pages/SavedReview')) : null;
 
 export default function App() {
+  const { accessible } = useProfile();
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute('data-high-contrast', accessible);
+  }, [accessible]);
   const resultsId = useMatch('/results/:id')?.params.id;
   const practiceStep = useMatch('/ucat/qbank/practice/:step')?.params.step;
   const navigation = useNavigationType();
@@ -102,15 +110,19 @@ export default function App() {
         <Route path="/teaching/workshop/bookings" element={<SidebarPage page="live-workshop" />} />
         <Route path="/teaching/workshop/resources" element={<SidebarPage page="live-workshop-resources" />} />
         <Route path="/ucat/learn" element={<SidebarPage page="learn" />} />
-        <Route path="/ucat/learn/module/57" element={<DeferredPage key="module" name="module"><PreparationModule /></DeferredPage>} />
-        <Route path="/ucat/learn/using-the-practice-section/:lesson" element={<DeferredPage key="guide" name="practice guide"><PracticeGuide /></DeferredPage>} />
+        <Route path="/ucat/learn/module/:moduleId" element={<DeferredPage key="module" name="module"><PreparationModule /></DeferredPage>} />
+        <Route path="/ucat/learn/:topic/:lesson" element={<DeferredPage key="guide" name="practice guide"><PracticeGuide /></DeferredPage>} />
         <Route path={introductionPath + ':lesson'} element={<DeferredPage key="introduction" name="introduction"><PracticeGuide book="introduction" /></DeferredPage>} />
         <Route path={writtenPath + ':lesson'} element={<DeferredPage key="written" name="written guide"><PracticeGuide book="written" /></DeferredPage>} />
         <Route path="/ucat/analytics/performance" element={<DeferredPage key="performance" name="Performance"><Analytics /></DeferredPage>} />
         <Route path="/ucat/analytics/error-log" element={<DeferredPage key="errors" name="Errors"><AnalyticsErrors /></DeferredPage>} />
         <Route path="/ucat/skill-trainers" element={<SidebarPage page="skill-trainers" />} />
         <Route path="/ucat/skill-trainers/:trainer" element={<DeferredPage key="trainer" name="trainer"><Trainer /></DeferredPage>} />
-        {['/interviews', '/interviews/interview-curriculum', '/interviews/live-events',
+        <Route path="/interviews/interview-practice-bank/*" element={<DeferredPage key="interview" name="Interview Practice"><InterviewPractice /></DeferredPage>} />
+        <Route path="/university-admission/:resource" element={<DeferredPage key="admissions" name="Admissions"><LocalAdmissions /></DeferredPage>} />
+        {['/profile/:section', '/orientation', '/walkthrough-videos', '/platform-updates', '/contact-us', '/signed-out'].map(path =>
+          <Route key={path} path={path} element={<DeferredPage key={path} name="Account"><Account /></DeferredPage>} />)}
+        {['/ucat/interviews/module/:module', '/interviews/events/:event', '/interviews', '/interviews/interview-curriculum', '/interviews/live-events',
           '/interviews/interview-tutoring', '/teaching/simulated-exam', '/tutoring'].map(path =>
           <Route key={path} path={path} element={<DeferredPage key={path} name="resources"><Teaching /></DeferredPage>} />)}
         <Route path="/community" element={<SidebarPage page="community" />} />

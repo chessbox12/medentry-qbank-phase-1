@@ -17,7 +17,20 @@ const safeId = (id: string) => typeof id === 'string' && /^[a-z0-9_-]+$/i.test(i
 export function calendarResources(data: Bootstrap | null): CalendarResource[] {
   const items: CalendarResource[] = [
     { id: 'module-57', type: 'Modules', title: 'Introduction & How to Prepare', path: '/ucat/learn/module/57' },
+    { id: 'module-58', type: 'Modules', title: 'Essential Strategies', path: '/ucat/learn/module/58' },
+    { id: 'module-59', type: 'Modules', title: 'Verbal Reasoning', path: '/ucat/learn/module/59' },
+    { id: 'module-60', type: 'Modules', title: 'Decision Making', path: '/ucat/learn/module/60' },
+    { id: 'module-61', type: 'Modules', title: 'Quantitative Reasoning', path: '/ucat/learn/module/61' },
+    { id: 'module-63', type: 'Modules', title: 'Situational Judgement', path: '/ucat/learn/module/63' },
+    { id: 'module-64', type: 'Modules', title: 'The Lead Up & Test Day', path: '/ucat/learn/module/64' },
+    { id: 'teaching-weekly', type: 'Modules', title: 'Weekly UCAT Preparation Classes', path: '/teaching/classes/weekly-classes?course=weekly' },
+    { id: 'teaching-intensive', type: 'Modules', title: 'Intensive UCAT Preparation Classes', path: '/teaching/classes/weekly-classes?course=intensive' },
+    { id: 'teaching-workshop', type: 'Modules', title: "Dr Ray's 2 Day UCAT Workshop", path: '/teaching/workshop/resources?course=workshop' },
   ];
+  for (const paper of ['A', 'B', 'C', 'D']) {
+    items.push({ id: 'vue-' + paper, type: 'Official UCAT Practice Exams', title: 'VUE Practice Test ' + paper,
+      path: '/ucat/qbank/full-exam-mocks#vue-' + paper });
+  }
   for (const a of Array.isArray(data?.attempts) ? data.attempts : []) {
     if (a?.activityType !== 'practice' || !safeId(a.id) || typeof a.label !== 'string' || !a.label.trim()) continue;
     if (a.status !== 'submitted' && (a.status !== 'active' || a.bankVersion !== data?.bankVersion)) continue;

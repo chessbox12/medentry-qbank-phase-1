@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { Bell, ChevronDown, Compass, LogOut, Moon, Settings, ShoppingBag, Sun, User } from 'lucide-react';
 import { useAppState } from '../context';
 import { restoreTheme, themeKey } from '../theme';
+import { calendarResources, dayKey, parsePlan, planKey } from '../calendarResources';
+import { useProfile } from '../profile';
 
 const accountLinks = [
   [ShoppingBag, 'Shop', '/profile/my-purchases'],
@@ -21,6 +23,7 @@ function readIds(): string[] {
 
 export function HeaderMenus({ dismissNavigation }: { dismissNavigation: () => void }) {
   const { data, loading, error } = useAppState({ optional: true }) ?? {};
+  const profile = useProfile();
   const [panel, setPanel] = useState<Panel>();
   const [dark, setDark] = useState(() => typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark');
   const [seen, setSeen] = useState(readIds);
@@ -31,7 +34,8 @@ export function HeaderMenus({ dismissNavigation }: { dismissNavigation: () => vo
   const notices = (data?.attempts ?? []).filter(a => a.status === 'submitted' && a.id && a.label)
     .sort((a, b) => (Date.parse(b.submittedAt ?? b.createdAt) || 0) - (Date.parse(a.submittedAt ?? a.createdAt) || 0))
     .slice(0, 10);
-  const unread = notices.some(a => !seen.includes(a.id));
+  const [nextSession, setNextSession] = useState('');
+  const unread = profile.notifications && notices.some(a => !seen.includes(a.id));
 
   useEffect(() => {
     const sync = (event: StorageEvent) => {
@@ -68,6 +72,16 @@ export function HeaderMenus({ dismissNavigation }: { dismissNavigation: () => vo
   }, [panel]);
 
   function toggle(which: Panel) {
+    if (which === 'notifications' && profile.reminders) {
+      try {
+        const now = new Date();
+        const cutoff = dayKey(now) + ' ' + now.toTimeString().slice(0, 5);
+        const plan = parsePlan(localStorage.getItem(planKey)) ?? [];
+        const item = plan.find(s => s.date + ' ' + s.time >= cutoff);
+        const resource = item && calendarResources(data ?? null).find(r => r.id === item.resource);
+        setNextSession(item && resource ? resource.title + ' · ' + item.date + ' ' + item.time : '');
+      } catch { setNextSession(''); }
+    }
     dismissNavigation();
     setWarning('');
     setPanel(panel === which ? undefined : which);
@@ -109,10 +123,12 @@ export function HeaderMenus({ dismissNavigation }: { dismissNavigation: () => vo
     {panel === 'notifications' && <section id="header-notices" className="header-panel header-notices" aria-label="Notifications">
       <div><button type="button" disabled={!unread} onClick={() => mark(notices.map(a => a.id))}>Mark all as read</button></div>
       {error && <p role="alert">Recent results couldn’t be refreshed.</p>}
+      {profile.reminders && nextSession && <Link to="/ucat/calendar" onClick={()=>setPanel(undefined)}>
+        <strong>Upcoming study session</strong><span>{nextSession}</span></Link>}
       {notices.length ? notices.map(a => <Link key={a.id} to={'/results/' + encodeURIComponent(a.id)} aria-label={a.label}
         data-unread={!seen.includes(a.id)} onClick={() => { mark([a.id]); setPanel(undefined); }}>
         <strong>{a.label}</strong><span>Results ready · Review questions</span>
-      </Link>) : !error && <p>{loading ? 'Loading results…' : 'No notifications yet.'}</p>}
+      </Link>) : !error && !(profile.reminders && nextSession) && <p>{loading ? 'Loading results…' : 'No notifications yet.'}</p>}
       <small>Recent results on this device</small>
       {warning && <p role="status">{warning}</p>}
     </section>}
@@ -120,7 +136,7 @@ export function HeaderMenus({ dismissNavigation }: { dismissNavigation: () => vo
       aria-expanded={panel === 'account'} aria-controls={panel === 'account' ? 'header-account' : undefined}
       aria-haspopup="menu" onClick={() => toggle('account')}>
       <span className="local-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="8.25" r="3.25" /><path d="M5.75 19c.55-3.35 2.65-5.25 6.25-5.25s5.7 1.9 6.25 5.25" /></svg></span>
-      <span className="local-user"><span>Evaluation User</span><small>Student</small></span><ChevronDown size={13} />
+      <span className="local-user"><span>{profile.name || 'Evaluation User'}</span><small>Student</small></span><ChevronDown size={13} />
     </button>
     {panel === 'account' && <div className="header-panel header-account-panel" role="menu" id="header-account" aria-label="Account menu">
       <div className="header-theme">
@@ -128,10 +144,9 @@ export function HeaderMenus({ dismissNavigation }: { dismissNavigation: () => vo
         <button type="button" aria-pressed={dark} onClick={() => chooseTheme('dark')}><Moon />Dark</button>
       </div>
       {warning && <p role="status">{warning}</p>}
-      {accountLinks.map(([Icon, name, path]) => <a role="menuitem" key={path}
-        href={'https://masterucat.medentry.edu.au' + path} target="_blank" rel="noopener noreferrer"
-        title="Open on MedEntry in a new tab" onClick={() => setPanel(undefined)}><Icon />{name}</a>)}
-      <button type="button" disabled title="There is no signed-in account on this device."><LogOut />Log out</button>
+      {accountLinks.map(([Icon, name, path]) => <Link role="menuitem" key={path}
+        to={path} onClick={() => setPanel(undefined)}><Icon />{name}</Link>)}
+      <Link role="menuitem" to="/signed-out" onClick={() => setPanel(undefined)}><LogOut />Log out</Link>
     </div>}
   </div>;
 }

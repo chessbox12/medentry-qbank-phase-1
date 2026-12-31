@@ -1,0 +1,23 @@
+.local-account { max-width: 1050px; padding: clamp(18px, 4vw, 44px); margin: 0 auto; overflow-wrap: anywhere; }
+.local-account h1 { font-size: 26px; line-height: 1.25; margin: 0 0 24px; }
+.local-account h2 { margin: 26px 0 16px; font-size: 19px; }
+.local-account p { color: #555; line-height: 1.6; }
+.local-account label { display: grid; gap: 8px; max-width: 540px; margin: 20px 0; font-weight: 600; }
+.local-account :is(input:not([type=checkbox]),select,textarea) { background: white; color: #242424; padding: 10px; border: 1px solid #b8c0c9; border-radius: 6px; font-weight: 400; width: 100%; min-width: 0; }
+.local-account textarea { resize: vertical; }
+.local-account .local-switch, .local-account .local-badge { display:flex; align-items:center; justify-content:space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid #e7e7e7; }
+.local-switch input { appearance:none; cursor:pointer; width:42px; flex-shrink:0; height:24px; border-radius:14px; background:#777; padding:3px; }
+.local-switch input:checked { background:var(--blue); }
+.local-switch input::before { display:block; content:""; width:18px; height:18px; border-radius:50%; background:white; }
+.local-switch input:checked::before { transform:translateX(18px); }
+.local-account .local-tabs, .local-account .local-pager { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:18px; }
+.local-account .local-tabs > * { background:transparent; cursor:pointer; color:inherit; padding:10px; border:0; border-bottom:3px solid transparent; text-decoration:none; }
+.local-account .local-tabs :is([aria-current=page],[aria-selected=true]) { color:var(--red-dark); border-bottom-color:currentColor; font-weight:600; }
+.local-account .local-links { display:grid; gap:12px; margin:20px 0; }
+.local-account .local-links a { padding:18px; border-radius:8px; border:1px solid #dedfe2; display:flex; align-items:center; gap:16px; text-decoration:none; color:inherit; }
+.local-account .local-links a:hover { border-color:var(--blue); }
+.local-account .local-links strong { display:block; font-size:16px; margin-bottom:3px; }
+.local-account .local-links svg { flex:none; color:var(--blue); }
+.local-account .local-links svg:last-child { margin-left:auto; }
+.local-account form a { margin-left:16px; }
+.local-exit { margin:12vh auto; max-width:480px; background:white; border-radius:12px; }

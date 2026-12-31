@@ -3582,7 +3582,7 @@ async function expectExamChrome(page: Page) {
     ['quit', 18, 18],
     ['navigator', 20, 20],
     ['next', 18, 18],
-    ['mai', 27, 27],
+    ['mai', 26, 24],
   ] as const;
   for (const [name, width, height] of expectedIcons) {
     const icon = page.locator(`[data-exam-icon="${name}"]`).first();
@@ -3596,7 +3596,7 @@ async function expectExamChrome(page: Page) {
         centreOffset: Math.round((iconBox.top + iconBox.height / 2) - (control.top + control.height / 2)),
       };
     });
-    expect(geometry).toEqual({ width, height, centreOffset: name === 'mai' ? -2 : 0 });
+    expect(geometry).toEqual({ width, height, centreOffset: 0 });
   }
 
   await expect(page.locator('[data-exam-icon="navigator"] rect')).toHaveCount(12);

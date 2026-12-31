@@ -10,10 +10,7 @@ async function expectCatalogueNavigation(page: Page, selector: string, articleCo
   for (const [index, href] of hrefs.entries()) {
     const link = links.nth(index);
     await expect(link).toHaveAttribute('href', href);
-    if (href.startsWith('https://')) {
-      await expect(link).toHaveAttribute('target', '_blank');
-      await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    }
+    await expect(link).not.toHaveAttribute('target', '_blank');
   }
 
   if (hrefs.length) {
@@ -43,10 +40,9 @@ test('Home opens the study guide and fits the reference composer at both widths'
   await expect(guide.getByRole('heading', { name: 'Chat with Mai' })).toHaveText('Chat');
   await expect(guide).toContainText('Local UCAT study guide');
   await expect(guide.getByRole('link', { name: 'Open Practice' })).toHaveAttribute('href', '/ucat/qbank/practice/subtest');
-  const official = guide.getByRole('link', { name: 'Open Mai on MedEntry' });
-  await expect(official).toHaveAttribute('href', 'https://masterucat.medentry.edu.au/ucat/chatbot');
-  await expect(official).toHaveAttribute('target', '_blank');
-  await expect(official).toHaveAttribute('rel', 'noopener noreferrer');
+  const learn = guide.getByRole('link', { name: 'Open Learn', exact: true });
+  await expect(learn).toHaveAttribute('href', '/ucat/learn');
+  await expect(guide.locator('a[target="_blank"], a[href^="http"]')).toHaveCount(0);
   const input = guide.getByRole('textbox', { name: 'Message' });
   const send = guide.getByRole('button', { name: 'Send' });
   await expect.poll(() => guide.boundingBox()).toEqual({ x: 288, y: 88, width: 960, height: 600 });
@@ -66,6 +62,8 @@ test('Home opens the study guide and fits the reference composer at both widths'
   await expect(guide.locator('.study-question')).toHaveCount(2);
   await expect.poll(() => guide.getByRole('log').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  await learn.click();
+  await expect(page).toHaveURL('/ucat/learn');
 });
 
 test('Study guide handles composition, feedback and history without sending or persisting messages', async ({ page }) => {
@@ -130,13 +128,15 @@ test('Home opens working local routes without contacting the linked account', as
   await expect(page.getByLabel('Collapse sidebar')).toBeVisible();
   const dashboard = page.locator('.home-dashboard');
   await expect(dashboard).toHaveAttribute('data-reference-status', 'functional-partial');
-  await expect(dashboard).toContainText('Try the local study guide or open Mai on MedEntry.');
+  await expect(dashboard).toContainText('Ask the study guide about UCAT practice and revision.');
   for (const [name, path] of [
     ['ASK MAI', '/ucat/chatbot'],
     ['Open performance analytics', '/ucat/analytics/performance'],
     ['Open Learn', '/ucat/learn'],
     ['OPEN PRACTICE', '/ucat/qbank/practice/subtest'],
     ['Diagnostic Exam', '/ucat/qbank/full-exam-mocks'],
+    ['View performance', '/ucat/analytics/performance'],
+    ['View practice history', '/ucat/qbank/history'],
     ['Open Calendar', '/ucat/calendar'],
   ]) {
     const action = dashboard.getByRole('link', { name, exact: true });
@@ -146,11 +146,7 @@ test('Home opens working local routes without contacting the linked account', as
     await page.goBack();
     await expect(home).toHaveClass(/active/);
   }
-  const outside = dashboard.locator('a[target="_blank"]');
-  await expect(outside).toHaveCount(2);
-  await expect(outside.filter({ hasText: 'badges' })).toHaveAttribute('href', 'https://masterucat.medentry.edu.au/profile/badges');
-  await expect(outside.filter({ hasText: 'journey' })).toHaveAttribute('href', 'https://masterucat.medentry.edu.au/home/my-journey');
-  for (const link of await outside.all()) await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(dashboard.locator('a[target="_blank"], a[href^="http"]')).toHaveCount(0);
   expect(external).toEqual([]);
 });
 
@@ -313,22 +309,15 @@ test('Community preserves the observed shell without copying or enabling connect
   const community = page.locator('.community-page');
   await expect(page.getByRole('heading', { name: 'Community', exact: true })).toBeVisible();
   await expect(community).toHaveAttribute('data-reference-status', 'functional-partial');
-  await expect(page.locator('#community-access-boundary')).toContainText('posts, profiles, counts, media and interactions are unavailable');
-  await expect(page.locator('.community-discussion')).toHaveCount(4);
-  await expect(page.locator('.community-discussion h2')).toHaveText([
-    'Discussion unavailable · 1',
-    'Discussion unavailable · 2',
-    'Discussion unavailable · 3',
-    'Discussion unavailable · 4',
-  ]);
-  await expect(page.locator('.community-discussion-copy > p')).toHaveText(Array(4).fill('Connected discussion content is not copied into this local evaluation.'));
-  await expect(page.getByRole('heading', { name: 'Meme of the Month', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Weekly Question', exact: true })).toBeVisible();
-  await expect(page.getByLabel(/unavailable locally$/)).toHaveCount(5);
-
-  // Reference actions remain visible structural labels, not dead or externally
-  // connected controls. No post, profile, social or media destination can open.
-  await expect(community.locator('a, button, input, textarea, select, [role="button"]')).toHaveCount(0);
+  await expect(community.locator('.community-discussion')).toHaveCount(4);
+  await expect(community.locator('.community-discussion h2 button')).toHaveCount(4);
+  await expect(community.getByRole('heading', { name: 'Meme of the Month', exact: true })).toBeVisible();
+  await expect(community.getByRole('heading', { name: 'Weekly Question', exact: true })).toBeVisible();
+  await expect(community.locator('a[target="_blank"], a[href^="http"]')).toHaveCount(0);
+  await community.getByRole('button', { name: 'CREATE DISCUSSION' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Nothing is posted online');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Community', exact: true })).toHaveClass(/active/);
 
   await expect.poll(async () => {
@@ -346,7 +335,7 @@ test('Community preserves the observed shell without copying or enabling connect
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
-test('Community reflows without refresh while remaining non-interactive', async ({ page }) => {
+test('Community reflows without refresh and keeps discussion controls usable', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/community');
   const navigationCount = await page.evaluate(() => performance.getEntriesByType('navigation').length);
@@ -364,7 +353,8 @@ test('Community reflows without refresh while remaining non-interactive', async 
     await expect.poll(() => page.locator('.community-layout').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(viewport.columns);
     await expect(page.locator('.community-create-boundary')).toBeVisible();
     await expect(page.locator('.community-discussion').first()).toBeVisible();
-    await expect(page.locator('.community-page').locator('a, button, input, textarea, select, [role="button"]')).toHaveCount(0);
+    await expect(page.locator('.community-create-boundary')).toBeEnabled();
+    await expect(page.locator('.community-page a[href^="http"]')).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => performance.getEntriesByType('navigation').length)).toBe(navigationCount);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   }
@@ -441,11 +431,10 @@ test('Account and Notifications match desktop and phone bounds and return keyboa
       ['Orientation', '/orientation'], ['Settings', '/profile/settings'],
     ]) {
       const item = menu.getByRole('menuitem', { name, exact: true });
-      await expect(item).toHaveAttribute('href', 'https://masterucat.medentry.edu.au' + path);
-      await expect(item).toHaveAttribute('target', '_blank');
-      await expect(item).toHaveAttribute('rel', /\bnoopener\b/);
+      await expect(item).toHaveAttribute('href', path);
+      await expect(item).not.toHaveAttribute('target', '_blank');
     }
-    await expect(menu.locator('button', { hasText: 'Log out' })).toBeDisabled();
+    await expect(menu.getByRole('menuitem', { name: 'Log out' })).toHaveAttribute('href', '/signed-out');
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
     await expect(account).toHaveAttribute('aria-expanded', 'false');
@@ -794,11 +783,11 @@ test('desktop sidebar remains usable in the current page when local preferences 
   await expect(rail.getByRole('link', { name: 'Subtest Mocks' })).toHaveAttribute('aria-current', 'page');
 });
 
-test('Learn links to every observed module and distinguishes local guides from external lessons', async ({ page }) => {
+test('Learn opens all eight guides in the same tab and keeps keyboard navigation local', async ({ page }) => {
   await page.goto('/ucat/learn');
   await expect(page.getByRole('heading', { name: 'Learn', exact: true })).toBeVisible();
   await expect(page.locator('.learn-page')).toHaveAttribute('data-reference-status', 'functional-partial');
-  await expect(page.getByRole('status')).toContainText('Other cards open MedEntry in a new tab');
+  await expect(page.getByRole('status')).toContainText('Each card opens a guide on this site.');
   await expect(page.locator('.learn-card')).toHaveCount(8);
   await expect(page.locator('.learn-card h2')).toHaveText([
     'Learning Curriculum Introduction Video',
@@ -822,11 +811,16 @@ test('Learn links to every observed module and distinguishes local guides from e
   ]);
   const introduction = page.getByRole('article', { name: 'Learning Curriculum Introduction Video', exact: true });
   await expect(introduction).toBeVisible();
-  await expect(introduction).toHaveAccessibleDescription(/Select the introduction video on the Learn page/);
-  const learn = 'https://masterucat.medentry.edu.au/ucat/learn';
-  await expectCatalogueNavigation(page, '.learn-grid', 8, [
-    learn, '/ucat/learn/module/57', ...[58, 59, 60, 61, 63, 64].map(id => learn + '/module/' + id),
-  ]);
+  await expect(introduction).toHaveAccessibleDescription(/The introduction is available as text/);
+  const paths = ['/ucat/learn/introduction/1', ...[57, 58, 59, 60, 61, 63, 64].map(id => '/ucat/learn/module/' + id)];
+  await expectCatalogueNavigation(page, '.learn-grid', 8, paths);
+  for (const [index, path] of paths.entries()) {
+    if (index === 1) continue; // The full Module 1 flow is checked below.
+    await page.locator('.learn-grid').getByRole('link').nth(index).click();
+    await expect(page).toHaveURL(path);
+    await page.goBack();
+    await expect(page).toHaveURL('/ucat/learn');
+  }
   await expect(page.getByRole('link', { name: 'Learn', exact: true })).toHaveClass(/active/);
   const moduleLink = page.locator('.learn-grid').getByRole('link', { name: /Introduction & How to Prepare/ });
   await moduleLink.press('Enter');
@@ -869,22 +863,17 @@ test.describe('University Admissions', () => {
     await expect(links).toHaveCount(5);
     const destinations = [
       [admissionsReaders[0].title, admissionsReaders[0].base + '1'],
-      ['Admissions Guide', host + '/university-admission/new-guide'],
+      ['Admissions Guide', '/university-admission/new-guide'],
       [admissionsReaders[1].title, admissionsReaders[1].base + '1'],
-      ['Virtual Work Experience', host + '/university-admission/work-experience'],
-      ['Extra Experiences', host + '/university-admission/extra-experiences'],
+      ['Virtual Work Experience', '/university-admission/work-experience'],
+      ['Extra Experiences', '/university-admission/extra-experiences'],
     ];
     for (const [index, [name, href]] of destinations.entries()) {
       const link = links.nth(index);
       await expect(link).toContainText(name);
       await expect(link).toHaveAttribute('href', href);
       await expect.poll(() => link.boundingBox()).toMatchObject({ height: 48 });
-      if (href.startsWith(host)) {
-        await expect(link).toHaveAttribute('target', '_blank');
-        await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-      } else {
-        await expect(link).not.toHaveAttribute('target', '_blank');
-      }
+      await expect(link).not.toHaveAttribute('target', '_blank');
     }
     await trigger.press('Space');
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
@@ -922,11 +911,10 @@ test.describe('University Admissions', () => {
         await expect(page).toHaveURL(base + (i + 1));
         await expect(tabs.nth(i)).toHaveAttribute('aria-selected', 'true');
         await expect(rail.locator('[aria-selected="true"]')).toHaveCount(1);
-        await expect(main.getByRole('tabpanel')).toContainText('reading is unavailable locally');
-        const access = main.getByRole('link', { name: 'Open on MedEntry' });
-        await expect(access).toHaveAttribute('href', host + base + (i + 1));
-        await expect(access).toHaveAttribute('target', '_blank');
-        await expect(access).toHaveAttribute('rel', 'noopener noreferrer');
+        const panel = main.getByRole('tabpanel');
+        await expect(panel.locator('.local-reading p').first()).not.toBeEmpty();
+        await expect(panel.locator('a[target="_blank"]')).toHaveCount(0);
+        await expect(panel.getByRole('link', { name: 'My Library', exact: true }).last()).toHaveAttribute('href', '/library/bookmarks?type=guide');
         await expect(main.locator('iframe, video, form')).toHaveCount(0);
       }
       await page.reload();
@@ -1038,11 +1026,11 @@ test('Live Teaching Classes preserves the observed catalogue without booking or 
   await expect(page.locator('.live-teaching-page')).toHaveAttribute('data-reference-status', 'functional-partial');
   await expect(page.getByRole('link', { name: 'Bookings', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('link', { name: 'Classes Recordings', exact: true })).toHaveAttribute('href', '/teaching/classes/weekly-classes');
-  await expect(page.getByRole('status')).toContainText('Current bookings are unavailable locally');
+  await expect(page.getByRole('status')).toContainText('Live seats are not booked.');
   await expect(page.locator('.live-teaching-card h2')).toHaveText(['Weekly UCAT Preparation Classes', 'Intensive UCAT Preparation Classes']);
   await expect(page.getByRole('button', { name: 'Learn More' })).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'ENROL' })).toHaveCount(2);
-  await expect(page.locator('.live-teaching-card button:enabled')).toHaveCount(0);
+  await expect(page.locator('.live-teaching-card button:enabled')).toHaveCount(4);
 });
 
 test("Dr. Ray's Workshop preserves the observed catalogue without booking or enrolment actions", async ({ page }) => {
@@ -1051,9 +1039,9 @@ test("Dr. Ray's Workshop preserves the observed catalogue without booking or enr
   await expect(page.getByRole('link', { name: "Dr. Ray's Workshop", exact: true })).toHaveClass(/active/);
   await expect(page.getByRole('link', { name: 'Bookings', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('link', { name: 'Workshop Resources', exact: true })).toHaveAttribute('href', '/teaching/workshop/resources');
-  await expect(page.getByRole('status')).toContainText('Current bookings are unavailable locally');
+  await expect(page.getByRole('status')).toContainText('Live seats are not booked.');
   await expect(page.locator('.live-teaching-card h2')).toHaveText(["Dr Ray's 2 Day UCAT Workshop"]);
-  await expect(page.locator('.live-teaching-card button:enabled')).toHaveCount(0);
+  await expect(page.locator('.live-teaching-card button:enabled')).toHaveCount(2);
 });
 
 test('Live Teaching recordings and resources keep connected content explicitly unavailable', async ({ page }) => {
@@ -1064,7 +1052,8 @@ test('Live Teaching recordings and resources keep connected content explicitly u
     await page.goto(destination.route);
     await expect(page.getByRole('heading', { name: destination.title, exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: destination.tab, exact: true })).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByRole('heading', { name: 'This area is unavailable', exact: true })).toBeVisible();
+    await expect(page.locator('.local-guide').getByRole('checkbox')).toHaveCount(3);
+    await expect(page.locator('.local-guide a[download]')).toHaveCount(1);
     await expect(page.getByRole('status')).toContainText(destination.detail);
     await expect(page.getByRole('button', { name: /play|join|book|enrol/i })).toHaveCount(0);
   }
@@ -1097,12 +1086,12 @@ test('Interviews opens curriculum, events and the tutoring access panel without 
   await expect(home.getByRole('link')).toHaveCount(4);
   await home.getByRole('link', { name: /Interview Curriculum/ }).click();
   await expect(page.locator('.teach-modules a')).toHaveCount(11);
-  await expect(page.locator('.teach-modules a').nth(1)).toHaveAttribute('href', 'https://masterucat.medentry.edu.au/ucat/interviews/module/81');
+  await expect(page.locator('.teach-modules a').nth(1)).toHaveAttribute('href', '/ucat/interviews/module/81');
   await page.goBack();
   await home.getByRole('link', { name: /Live Teaching/ }).click();
   await expect(page.locator('.teach-events a')).toHaveCount(6);
   await page.locator('.teach-events').getByRole('link', { name: 'Interview Tutoring' }).click();
-  await expect(page.getByRole('heading', { name: 'Unlock One-on-One Tutoring' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'One-on-One Tutoring' })).toBeVisible();
   await expect(page.locator('.teach-page a[href*="add-to-cart"]')).toHaveCount(0);
 });
 
@@ -1138,7 +1127,7 @@ test('Analytics Performance keeps filters accessible with no completed attempts'
   await expect(page.getByRole('heading', { name: 'Performance', exact: true })).toBeVisible();
   await expect(page.locator('.analytics-page')).toHaveAttribute('data-reference-status', 'functional-partial');
   await expect(page.getByRole('button', { name: 'EXPORT RESULTS' })).toBeDisabled();
-  await expect(page.getByRole('link', { name: 'ASK MAI', exact: true })).toHaveAttribute('href', 'https://masterucat.medentry.edu.au/ucat/chatbot');
+  await expect(page.getByRole('link', { name: 'ASK MAI', exact: true })).toHaveAttribute('href', '/ucat/chatbot');
   for (const heading of ['Performance Over Time', 'Mock Performance', 'Performance by Question Type', 'Timing by Question Type']) {
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
   }

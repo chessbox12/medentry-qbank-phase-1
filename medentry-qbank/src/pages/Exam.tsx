@@ -122,7 +122,11 @@ function examShortcut(event: KeyboardEvent, resetPendingScroll: () => void) {
   control.click();
 }
 
+import { useProfile } from '../profile';
+
 export function Exam() {
+  const profile = useProfile();
+  const [zoom, setZoom] = useState(100);
   const { id } = useParams();
   const navigate = useNavigate();
   const { data, error: availabilityError, refresh } = useAppState();
@@ -762,13 +766,18 @@ export function Exam() {
   </>;
 
   return <div className="exam-screen">
-    <header className="exam-header"><div className="exam-title">MedEntry QBank ({attempt.label}) - {ids.length} Questions - Evaluation User</div><div className="exam-status"><span className="exam-timer" role="timer" aria-live="off"><Clock3 className="exam-clock-icon" size={20} />{attempt.mode === 'timed' ? timeExpiredOpen ? `Overtime ${formatTime(overtime)}` : `Time remaining ${formatTime(remaining)}` : `Time elapsed ${formatTime(elapsed)}`}</span><span aria-label={`Question ${attempt.currentIndex + 1} of ${ids.length}`}><ExamPositionIcon className="exam-glyph exam-position-icon" />{attempt.currentIndex + 1} of {ids.length}</span></div></header>
+    <header className="exam-header"><div className="exam-title">MedEntry QBank ({attempt.label}) - {ids.length} Questions - {profile.name || 'Evaluation User'}</div><div className="exam-status"><span className="exam-timer" role="timer" aria-live="off"><Clock3 className="exam-clock-icon" size={20} />{attempt.mode === 'timed' ? timeExpiredOpen ? `Overtime ${formatTime(overtime)}` : `Time remaining ${formatTime(remaining)}` : `Time elapsed ${formatTime(elapsed)}`}</span><span aria-label={`Question ${attempt.currentIndex + 1} of ${ids.length}`}><ExamPositionIcon className="exam-glyph exam-position-icon" />{attempt.currentIndex + 1} of {ids.length}</span></div></header>
     <div className="exam-toolbar">
       <button onClick={openCalculator} aria-label="Open calculator" aria-keyshortcuts="Alt+C"><ExamCalculatorIcon className="exam-glyph exam-calculator-icon" />Calculator</button>
+      {profile.zoom && <div className="exam-zoom" role="group" aria-label="Question zoom">
+        <button type="button" aria-label="Zoom out" disabled={zoom<=80} onClick={()=>setZoom(zoom-10)}>−</button>
+        <button type="button" aria-label="Reset zoom" onClick={()=>setZoom(100)}>{zoom}%</button>
+        <button type="button" aria-label="Zoom in" disabled={zoom>=160} onClick={()=>setZoom(zoom+10)}>+</button>
+      </div>}
       <button className={attempt.flags.includes(question.id) ? 'active' : ''} aria-pressed={attempt.flags.includes(question.id)} onClick={toggleFlag} aria-label="Flag for review" aria-keyshortcuts="Alt+F"><ExamFlagIcon className="exam-glyph exam-flag-icon" />Flag for review</button>
     </div>
     {saveFeedback}
-    <main className="exam-body"><QuestionView attemptId={attempt.id} question={question} response={attempt.responses[question.id]} onChange={saveResponse} /></main>
+    <main className="exam-body" style={profile.zoom && zoom!==100 ? {zoom:zoom/100,top:87*100/zoom,bottom:35*100/zoom} : undefined}><QuestionView attemptId={attempt.id} question={question} response={attempt.responses[question.id]} onChange={saveResponse} /></main>
     <QuestionTiming key={attempt.id} id={attempt.id} question={question.id} section={currentSection}
       current={attempt.currentIndex} checkpoint={timing} reportOpen={reportOpen} setReportOpen={setReportOpen} />
     <footer className="exam-footer">
@@ -952,7 +961,7 @@ function QuestionView({ attemptId, question, response, onChange }: { attemptId: 
       const bounds = body.getBoundingClientRect();
       const box = choices.getBoundingClientRect();
       // Measure the unscrolled content, not its instantaneous position.
-      // The 50px launcher is inset 16px right and 15px above the footer.
+      // The 48px launcher sits 16px from the right and 17px above the footer.
       const bottom = box.bottom + answers.scrollTop + layout.scrollTop + body.scrollTop;
       body.toggleAttribute('data-compact-mai', box.right > bounds.right - 66 && bottom > bounds.bottom - 65);
       const focused = document.activeElement;

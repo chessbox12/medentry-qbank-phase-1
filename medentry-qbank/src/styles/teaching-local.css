@@ -1,0 +1,37 @@
+.local-teaching :is(a, p, h2, h3) { overflow-wrap: anywhere; }
+.local-teaching a:not(.button, .live-teaching-tabs a) { color: #a7372f; text-underline-offset: 3px; }
+.local-teaching button { cursor: pointer; }
+.local-teaching button:disabled { opacity: .65; cursor: not-allowed; }
+.local-teaching .live-teaching-card-actions { flex-wrap: wrap; gap: 10px; }
+.local-teaching .live-teaching-card-actions button { display: inline-flex; align-items: center; gap: 4px; min-height: 42px; color: #a7372f; }
+.local-teaching .live-teaching-card-actions button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.local-teaching .live-teaching-card-actions .button.primary { background: var(--red); color: white; padding: 0 18px; }
+.local-teaching .live-teaching-card-actions .button.primary:hover { background: var(--red-dark); }
+.local-outline { grid-column: 1 / -1; border-top: 1px solid #ececec; padding-top: 18px; }
+.local-outline h3 { margin-bottom: 6px; font-size: 15px; }
+.local-outline a { display: inline-block; margin-block: 12px 4px; }
+.local-session {
+  width: min(100%, 640px); padding: 12px 16px; border-radius: 6px; display: flex;
+  align-items: center; justify-content: space-between; gap: 10px; background: #fafafa; text-align: left;
+}
+.local-session time { display: block; color: #454545; margin-top: 4px; }
+.local-session button { min-height: 40px; color: #a7372f; }
+.local-guide-intro { margin-block: 24px; color: #555; }
+.local-courses { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+.local-courses a { border: 1px solid #ddd; border-radius: 5px; padding: 10px 14px; text-decoration: none; }
+.local-courses a[aria-current="page"] { background: #fff1ef; border-color: var(--red); }
+.local-guide { max-width: 740px; padding: clamp(16px, 2vw, 28px); border: 1px solid #dedede; border-radius: 6px; }
+.local-guide h2 { margin-bottom: 8px; }
+.local-guide p { color: #555; }
+.local-guide label { display: flex; gap: 12px; border-top: 1px solid #ececec; line-height: 1.6; padding-block: 16px; cursor: pointer; }
+.local-guide label input { flex: 0 0 18px; width: 18px; height: 18px; accent-color: var(--red); margin: 2px 0 0; }
+.local-guide label span { overflow-wrap: anywhere; }
+.local-guide > div { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 12px; }
+.local-guide > div a { display: inline-flex; align-items: center; gap: 6px; min-height: 42px; }
+.local-guide .button { text-decoration: none; text-align: center; }
+.local-teaching [role="alert"] { color: #b42318; }
+@media (max-width: 480px) {
+  .local-teaching .live-teaching-tabs { font-size: 13px; gap: 12px; }
+  .local-teaching .live-teaching-tabs a { flex-shrink: 1; }
+  .local-session { padding-inline: 8px; }
+}

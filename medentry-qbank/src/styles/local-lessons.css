@@ -1,0 +1,52 @@
+.practice-guide .lesson-body { min-width: 0; overflow-wrap: anywhere; }
+.lesson-layout.single-lesson { display: block; height: auto; max-width: 850px; }
+.lesson-body .local-reading {
+  aspect-ratio: auto;
+  align-items: stretch;
+  text-align: left;
+  line-height: 1.55;
+  border-radius: 6px;
+  gap: 12px;
+  margin: 0;
+  padding: clamp(14px, 2vw, 28px);
+}
+.lesson-body .local-reading p { max-width: 65ch; }
+.local-reading > small { font-weight: 600; color: #565656; }
+.local-reading summary { cursor: pointer; color: #1969ae; font-weight: 600; }
+.local-reading details p { margin-top: 8px; }
+.local-reading > a { width: fit-content; }
+.lesson-actions, .lesson-note { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin-top: 16px; }
+.lesson-actions :is(button,a), .lesson-note button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #1969ae;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  min-height: 36px;
+  padding: 4px 0;
+  text-decoration: none;
+}
+.lesson-actions button[aria-pressed=true] { color: var(--red); }
+.lesson-actions :is(button,a):hover, .lesson-note button:hover { text-decoration: underline; }
+.lesson-actions.lesson-pages { width: 100%; justify-content: space-between; border-top: 1px solid #dedede; padding-top: 12px; }
+.lesson-note textarea { width: 100%; padding: 12px; resize: vertical; font: inherit; color: inherit; border: 1px solid #aaa; border-radius: 6px; }
+.lesson-note button:disabled { cursor: default; opacity: .5; }
+.lesson-status { margin: 8px 0; font-size: 13px; }
+.library-queries { max-width: 760px; line-height: 1.5; overflow-wrap: anywhere; }
+.library-queries form { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.library-queries textarea { flex: 1 0 min(100%, 280px); padding: 12px; border-radius: 6px; font: inherit; color: inherit; resize: vertical; }
+.library-queries article { margin-top: 16px; border: 1px solid #dedede; padding: 16px; border-radius: 6px; }
+.library-queries article a { display: inline-block; margin-right: 16px; }
+.library-queries a { color: #1969ae; }
+@media (min-width: 769px) {
+  .practice-guide .lesson-body { overflow-y: auto; }
+}
+@media (max-width: 768px) {
+  .practice-guide .lesson-body { padding-bottom: 48px; }
+  .lesson-body .local-reading { width: calc(100% - 12px); }
+}

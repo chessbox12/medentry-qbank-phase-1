@@ -16,15 +16,18 @@ test('Full Mocks help keeps lesson navigation local and never loads account cont
   const lessons = tabs.getByRole('tab');
   await expect(lessons).toHaveCount(8);
   await expect.poll(() => lessons.nth(3).boundingBox()).toEqual({ x: 288, y: 520, width: 239, height: 92 });
-  const access = page.getByRole('link', { name: 'Open on MedEntry' });
+  const reading = page.getByRole('tabpanel');
   for (let i = 0; i < 8; i++) {
     await lessons.nth(i).click();
     await expect(page).toHaveURL(path + (i + 1));
     await expect(lessons.nth(i)).toHaveAttribute('aria-selected', 'true');
     await expect(tabs.locator('[tabindex="0"]')).toHaveCount(1);
-    await expect(access).toHaveAttribute('href', 'https://masterucat.medentry.edu.au' + path + (i + 1));
-    await expect(access).toHaveAttribute('rel', 'noopener noreferrer');
-    await expect(page.getByRole('tabpanel')).toContainText(i === 4 || i === 6 ? 'reading is unavailable locally' : 'video is unavailable locally');
+    await expect(reading.locator('a[target="_blank"]')).toHaveCount(0);
+    await expect(reading.getByRole('link', { name: 'My Library' })).toHaveAttribute('href', '/library/bookmarks?type=guide');
+    await expect(reading.locator('p').first()).not.toBeEmpty();
+    await expect(reading.locator('details p')).toBeHidden();
+    await reading.locator('summary').click();
+    await expect(reading.locator('details p')).toBeVisible();
     await expect(page.locator('video, iframe')).toHaveCount(0);
   }
   await page.reload();
@@ -32,6 +35,7 @@ test('Full Mocks help keeps lesson navigation local and never loads account cont
   await expect(lessons.last()).toBeInViewport({ ratio: 0.99 });
   await lessons.last().press('ArrowRight');
   await expect(lessons.first()).toBeFocused();
+  await expect(lessons.last()).toHaveAttribute('aria-selected', 'true');
   await expect(page).toHaveURL(path + '8');
   await lessons.first().press('End');
   await expect(lessons.last()).toBeFocused();
@@ -49,7 +53,7 @@ test('Full Mocks help keeps lesson navigation local and never loads account cont
   await page.getByRole('link', { name: /Module 1: Introduction/ }).click();
   await expect(page).toHaveURL('/ucat/learn/module/57');
   await expect(page.locator('.module-topics a')).toHaveCount(15);
-  await expect(page.locator('.module-topics [target="_blank"][rel="noopener noreferrer"]')).toHaveCount(14);
+  await expect(page.locator('.module-topics a[href^="/ucat/learn/"]')).toHaveCount(15);
   expect(requests).toEqual([]);
 });
 

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
-  Bookmark, ChevronDown, ChevronLeft, Clock3, ExternalLink, Menu, X,
+  Bookmark, ChevronDown, ChevronLeft, Clock3, Menu, X,
 } from 'lucide-react';
 import { Brand } from './Brand';
 import { HelpMenu } from './HelpMenu';
@@ -134,10 +134,7 @@ function SectionMenu({ name, label, icon, selected, compact, children }: Section
   </div>;
 }
 function AdmissionsResource({ slug, children }: { slug: string; children: string }) {
-  return <a href={'https://masterucat.medentry.edu.au' + admissionsBase + slug} target="_blank"
-    rel="noopener noreferrer" title="Open on MedEntry in a new tab">
-    {children}<ExternalLink size={12} aria-label="Opens MedEntry in a new tab" />
-  </a>;
+  return <NavLink to={admissionsBase + slug}>{children}</NavLink>;
 }
 
 export function ReviewHeader() {
@@ -240,10 +237,10 @@ export function Shell({ children, review = false }: { children: React.ReactNode;
           <NavLink to="/ucat/analytics/error-log">Errors</NavLink>
         </SectionMenu>;
         if (item[1] === 'Interviews') return <SectionMenu key={item[1]} name="interviews" label="Interviews"
-          icon={<ShellInterviewsIcon size={16} />} compact={compact} selected={location.pathname === '/interviews' || location.pathname.startsWith('/interviews/')}>
+          icon={<ShellInterviewsIcon size={16} />} compact={compact} selected={location.pathname === '/interviews' || location.pathname.startsWith('/interviews/') || location.pathname.startsWith('/ucat/interviews/')}>
           <NavLink end to="/interviews">Home</NavLink>
           <NavLink to="/interviews/interview-curriculum">Curriculum</NavLink>
-          <a href="https://masterucat.medentry.edu.au/interviews/interview-practice-bank" target="_blank" rel="noopener noreferrer">Interview Practice Bank <ExternalLink size={12} aria-hidden /></a>
+          <NavLink to="/interviews/interview-practice-bank">Interview Practice Bank</NavLink>
           <NavLink to="/interviews/live-events">Live Teaching</NavLink>
           <NavLink to="/interviews/interview-tutoring">Interview Tutoring</NavLink>
         </SectionMenu>;

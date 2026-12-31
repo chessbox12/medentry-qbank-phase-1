@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowRight, ChartNoAxesColumnIncreasing, Info, Search } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useProfile } from '../profile';
 import { api } from '../api';
 import { ClearAttemptDialog } from '../components/ClearAttemptDialog';
 import { Shell, SectionIcon, sectionNames } from '../components/Shell';
@@ -132,7 +133,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
   const reached = useRef('');
   useLayoutEffect(() => {
     if (!hash) { reached.current = ''; return; }
-    if (hash === reached.current || !fixtureDefinitions.some(d => '#mock-' + d.id === hash)) return;
+    if (hash === reached.current || (!/^#vue-[A-D]$/.test(hash) && !fixtureDefinitions.some(d => '#mock-' + d.id === hash))) return;
     const card = document.getElementById(hash.slice(1));
     if (!card) return;
     reached.current = hash;
@@ -338,7 +339,14 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
         </div>}
       </div>
     </div>
-    {kind === 'full' && <VuePracticeTests />}
+    {kind === 'full' && <VuePracticeTests onRehearsal={fixtureDefinitions.length ? () => {
+      setFilter('all');
+      requestAnimationFrame(() => {
+        const row = document.getElementById('mock-' + fixtureDefinitions[0].id);
+        row?.scrollIntoView({ block: 'center' });
+        row?.focus({ preventScroll: true });
+      });
+    } : undefined} />}
     {instructionsOpen && <RehearsalGuide close={closeInstructions} />}
     {review && <ReviewAttempt key={review.id} attempt={review} close={() => setReviewId('')}
       latest={fixtureDefinitions.some(definition => completedFor(definition)?.id === review.id)} />}
@@ -406,7 +414,9 @@ function PerformancePanel({ section, attempts, nextMock, firstMock, busy, launch
   busy: boolean;
   launch: () => void;
 }) {
-  const [metric, setMetric] = useState<(typeof metrics)[number]>('Scaled Score');
+  const {hideRanks} = useProfile();
+  const [selection, setMetric] = useState<(typeof metrics)[number]>('Scaled Score');
+  const metric = hideRanks ? 'Raw Score' : selection;
   const [scope, setScope] = useState<(typeof scopes)[number]>('Overall');
   const metricRail = useSelectionRail<HTMLDivElement>(metric);
   const scopeRail = useSelectionRail<HTMLDivElement>(scope, !section);
@@ -424,7 +434,7 @@ function PerformancePanel({ section, attempts, nextMock, firstMock, busy, launch
     <div className="performance-heading">
       <strong>Performance Over Time</strong>
       <div ref={metricRail} className="segmented" role="group" aria-label="Performance metric">
-        {metrics.map(value => <button key={value} aria-pressed={metric === value} className={metric === value ? 'selected' : ''} onClick={() => setMetric(value)}>{value}</button>)}
+        {metrics.filter(value => !hideRanks || value === 'Raw Score').map(value => <button key={value} aria-pressed={metric === value} className={metric === value ? 'selected' : ''} onClick={() => setMetric(value)}>{value}</button>)}
       </div>
     </div>
     {!section && <div ref={scopeRail} className="performance-subtabs" role="group" aria-label="Performance section">

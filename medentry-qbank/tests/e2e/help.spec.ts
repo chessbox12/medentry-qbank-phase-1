@@ -34,10 +34,10 @@ test('Practice Help supports the tour, skip, Escape, keyboard focus and safe res
   await expect.poll(() => page.locator('#platform-help').boundingBox()).toEqual({ x: 944, y: 56, width: 208, height: 160 });
   const links = page.locator('#platform-help a');
   await expect(links).toHaveText(['Platform Tutorials', 'Contact MedEntry', 'Platform Updates']);
-  await expect(links.nth(0)).toHaveAttribute('href', 'https://masterucat.medentry.edu.au/walkthrough-videos');
-  await expect(links.nth(1)).toHaveAttribute('href', 'https://medentry.edu.au/contact-us');
-  await expect(links.nth(2)).toHaveAttribute('href', 'https://masterucat.medentry.edu.au/platform-updates');
-  await expect(page.locator('#platform-help [target="_blank"][rel="noopener noreferrer"]')).toHaveCount(3);
+  await expect(links.nth(0)).toHaveAttribute('href', '/walkthrough-videos');
+  await expect(links.nth(1)).toHaveAttribute('href', '/contact-us');
+  await expect(links.nth(2)).toHaveAttribute('href', '/platform-updates');
+  await expect(page.locator('#platform-help [target="_blank"]')).toHaveCount(0);
   await help.press('Tab');
   await expect(tour).toBeFocused();
   await tour.press('Enter');

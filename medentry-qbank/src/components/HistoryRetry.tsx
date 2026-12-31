@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAppState } from '../context';
 import { mockSections } from '../mockCatalog';
@@ -124,7 +124,7 @@ export function ReviewAttempt({ attempt, latest, close, retryOnly = false }: {
     </> : <>
       <p className="mock-review-advice">Try the questions you missed before reading the explanations. {full
         ? 'Choose Retry to practise one section of this saved full rehearsal. '
-        : 'Retry opens just the questions you got wrong or left unanswered on your latest attempt. '}See our <a href="https://masterucat.medentry.edu.au/ucat/learn/how-to-gain-the-most-from-your-practice-attempts/1" target="_blank" rel="noopener noreferrer">guide</a> for tips on reviewing your {full ? 'full' : 'subtest'} mocks.</p>
+        : 'Retry opens just the questions you got wrong or left unanswered on your latest attempt. '}See our <Link to="/ucat/learn/how-to-gain-the-most-from-your-practice-attempts/1">guide</Link> for tips on reviewing your {full ? 'full' : 'subtest'} mocks.</p>
       <p>What would you like to do?</p>
       {unavailable && <p role="status">{unavailable}</p>}
       {failure && <p role="alert">{failure}</p>}

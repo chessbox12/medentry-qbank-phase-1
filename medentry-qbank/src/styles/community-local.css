@@ -1,0 +1,64 @@
+.local-community :is(h2, p, button) { overflow-wrap: anywhere; }
+.local-community button:not(.button, .community-create-boundary, .community-social-boundary > button) {
+  display: inline-flex; align-items: center; gap: 6px; padding: 0;
+  border: 0; background: none; font: inherit; text-align: left;
+}
+.local-community button:not(:disabled), .local-community summary { cursor: pointer; }
+.local-community button:disabled { opacity: .65; cursor: not-allowed; }
+.local-community button:not(.button):hover, .local-community summary:hover { color: #a7372f; text-decoration: underline; }
+.local-community :is(.community-view-boundary, .community-extra-action) { color: #ba372e; }
+.local-community .community-create-boundary { background: #fff; }
+.local-community .community-create-boundary:hover { background: #fff4f2; }
+.local-community .community-discussion-meta {
+  color: #636363; align-items: center; font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 16px;
+}
+.local-community .community-discussion-meta > span { margin-right: auto; }
+.local-community .community-discussion-meta button { min-height: 32px; }
+.local-community .community-discussion-copy > p {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
+.local-community .community-social-boundary > button {
+  width: 48px; height: 48px; display: grid; place-items: center;
+  border: 1px solid #333; border-radius: 5px; background: white; color: #555;
+}
+.local-community button[aria-pressed="true"] { color: #a7372f; }
+.local-community .community-social-boundary > button[aria-pressed="true"] { background: #fee9e7; border-color: #a7372f; }
+.local-community .community-media-boundary {
+  text-align: center; padding: 16px; color: #192d42; background: #edf5fc;
+  align-content: center; gap: 14px; border: 0; border-radius: 6px;
+}
+.local-community .community-media-boundary strong { font-size: 17px; }
+.local-community .community-extra-action { min-height: 32px; }
+.community-query { display: flex; margin-top: 24px; gap: 10px; flex-wrap: wrap; align-items: center; }
+.community-query input { flex: 1 1 200px; }
+.community-editor {
+  width: min(560px, 100% - 32px); max-height: 85dvh; color: #252525;
+  margin: auto; padding: clamp(16px, 4vw, 28px); border: 0; border-radius: 8px; overscroll-behavior: contain;
+}
+.community-editor::backdrop { background: rgb(0 0 0 / 40%); }
+.community-editor header, .community-tools { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.community-editor header { margin-bottom: 12px; }
+.community-editor header h2 { margin: 0; min-width: 0; }
+.community-editor header button { min-width: 32px; min-height: 32px; justify-content: center; }
+.community-editor > p:first-of-type, .community-tools { color: #636363; font-size: 13px; }
+.community-editor .community-full-text { white-space: pre-wrap; line-height: 1.6; }
+.community-editor article, .community-editor form { border-top: 1px solid #e1e1e1; padding-top: 16px; }
+.community-editor form, .community-editor label { display: grid; gap: 8px; }
+.community-editor form { gap: 16px; }
+.community-tools { flex-wrap: wrap; }
+.community-editor article { margin-bottom: 18px; }
+.community-tools button:not(.button) { min-height: 34px; }
+.local-community :is(input, textarea) {
+  width: 100%; min-width: 0; min-height: 42px; padding: 10px; border: 1px solid #999; border-radius: 5px; resize: vertical;
+}
+.local-community [role="alert"] { color: #b42318; }
+@media (max-width: 960px) {
+  .local-community .community-count { width: auto; flex: 1 1 auto; min-width: 0; }
+  .local-community .community-view-boundary { margin: 0; }
+  .local-community .community-overview { flex-wrap: wrap; height: auto; gap: 8px; }
+  .local-community .community-discussion-list { padding-left: 0; }
+}
+@media (max-width: 480px) {
+  .local-community .community-discussion-meta > span { width: 100%; }
+  .local-community .community-discussion-meta button { min-height: 40px; }
+}

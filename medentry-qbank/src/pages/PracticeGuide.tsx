@@ -1,60 +1,21 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { BookOpen, ChevronLeft, ExternalLink, List, Video } from 'lucide-react';
+import { BookOpen, ChevronLeft, List, Video } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Shell } from '../components/Shell';
 import { admissionsBooks } from '../admissions';
-
-const modulePath = '/ucat/learn/module/57';
-const moduleTitle = 'Module 1: Introduction & How to Prepare';
-const guideSlug = 'using-the-practice-section';
-const guideTitle = 'Using the Practice Section';
-const guidePath = '/ucat/learn/' + guideSlug + '/';
-const resourceHost = 'https://masterucat.medentry.edu.au';
-
-// Catalogue labels only. No lesson content, signed media URLs or account state.
-const topics = [
-  ['introduction-welcome', 'Introduction & Welcome', 16],
-  ['ucat-what-why-how', 'UCAT: What, Why and How', 26],
-  ['ucat-structure-timing-scoring', 'UCAT Structure, Timing and Scoring', 36],
-  ['how-the-ucat-is-different', 'How the UCAT is different', 22],
-  ['why-some-people-dont-test-well', 'Why some people don’t "test well"', 12],
-  ['what-it-takes-to-beat-the-ucat', 'What it takes to beat the UCAT', 16],
-  ['ucat-preparation-strategies', 'UCAT Preparation Strategies', 13],
-  ['how-to-use-the-learn-section', 'How to use the Learn Section', 14],
-  [guideSlug, guideTitle, 24],
-  ['how-to-gain-the-most-from-your-practice-attempts', 'How to gain the most from your practice attempts', 35],
-  ['ucat-preparation-pitfalls', 'UCAT Preparation Pitfalls', 12],
-  ['creating-a-ucat-preparation-plan', 'Creating a UCAT Preparation Plan', 38],
-  ['stress-management-5-2', 'Stress Management', 26],
-  ['managing-lack-of-motivation-and-procrastination', 'Managing Lack of Motivation and Procrastination', 30],
-  ['dealing-with-disappointing-scores-and-score-plateaus', 'Dealing With Disappointing Scores and Score Plateaus', 31],
-] as const;
-
-const practiceLessons = [
-  ['Video', 'Learning objectives', 1],
-  ['Video', 'Practice section overview', 1],
-  ['Video', 'How to use questions and subtest mocks', 4],
-  ['Video', 'How to use full mocks', 4],
-  ['Reading', '‘Train like you fight’', 2],
-  ['Video', 'Do not be intimidated', 4],
-  ['Reading', 'Tips for scheduling full mocks', 7],
-  ['Video', 'Summary', 1],
-] as const;
+import { admissionsReadings, courses, foundation, guidePath, guideSlug, guideTitle, LocalReading, practiceLessons, practiceReadings } from './LocalLessons';
 
 export function PreparationModule() {
+  const { moduleId = '57' } = useParams();
+  if (!Object.hasOwn(courses, moduleId)) return <Navigate to="/ucat/learn" replace />;
+  const course = courses[moduleId];
   return <Shell><section className="page-card preparation-module">
-    <div className="guide-path"><Link to="/ucat/learn">Learn</Link><span>/</span>{moduleTitle}</div>
-    <h1>Introduction &amp; How to Prepare</h1>
-    <p className="module-notice">The practice guide is available here. Other lessons open on MedEntry in a new tab and may require sign-in.</p>
+    <div className="guide-path"><Link to="/ucat/learn">Learn</Link><span>/</span>{course.label}: {course.title}</div>
+    <h1>{course.title}</h1>
+    <p className="module-notice">Each topic includes a short reading and a practice activity.{moduleId === '57' && ' Durations refer to the full course.'}</p>
     <div className="module-topics">
-      {topics.map(([slug, title, minutes]) => {
-        const path = '/ucat/learn/' + slug + '/1';
-        const contents = <><strong>{title}</strong><span>{minutes} mins</span></>;
-        return slug === guideSlug ? <Link key={slug} to={path}>{contents}</Link> :
-          <a key={slug} href={resourceHost + path} target="_blank" rel="noopener noreferrer">{contents}
-            <span className="module-external">MedEntry <ExternalLink size={14} aria-hidden="true" /></span>
-          </a>;
-      })}
+      {course.topics.map(([slug, title, minutes]) =>
+        <Link key={slug} to={'/ucat/learn/' + slug + '/1'}><strong>{title}</strong><span>{minutes} mins</span></Link>)}
     </div>
   </section></Shell>;
 }
@@ -62,34 +23,54 @@ export function PreparationModule() {
 type Guide = {
   title: string;
   path: string;
+  destinations?: string[];
   lessons: readonly (readonly ['Video' | 'Reading', string, number])[];
 };
 const practiceBook: Guide = { title: guideTitle, path: guidePath, lessons: practiceLessons };
 
 export function PracticeGuide({ book }: { book?: keyof typeof admissionsBooks }) {
-  const guide = book ? admissionsBooks[book] : practiceBook;
+  const { lesson, topic = guideSlug } = useParams();
+  useLayoutEffect(() => { window.scrollTo(0, 0); }, [book, topic, lesson]);
+  const intro = topic === 'introduction';
+  const moduleId = Object.keys(courses).find(id => courses[id].topics.some(([slug]) => slug === topic));
+  const course = moduleId ? courses[moduleId] : null;
+  const position = course?.topics.findIndex(([slug]) => slug === topic) ?? -1;
+  const entry = course?.topics[position];
+  if (!book && !entry && !intro) return <Navigate to="/ucat/learn" replace />;
+  const moduleTopics = !book && topic !== guideSlug && course ? course.topics : null;
+  const guide: Guide = book ? admissionsBooks[book] : topic === guideSlug ? practiceBook : {
+    title: course?.title ?? 'Learn',
+    path: '/ucat/learn/' + topic + '/',
+    lessons: moduleTopics?.map(([, name, minutes]) => ['Reading', name, minutes] as const)
+      ?? [['Reading', 'Learning Curriculum Introduction', 2]],
+    destinations: moduleTopics?.map(([slug]) => '/ucat/learn/' + slug + '/1'),
+  };
   const { lessons, path, title } = guide;
-  const { lesson } = useParams();
-  useLayoutEffect(() => { window.scrollTo(0, 0); }, [book]);
-  const index = lessons.findIndex((_, i) => String(i + 1) === lesson);
+  const index = moduleTopics ? (lesson === '1' ? position : -1) : lessons.findIndex((_, i) => String(i + 1) === lesson);
   if (index < 0) return <Navigate to={path + '1'} replace />;
+  const reading = book ? admissionsReadings[book][index] : topic === guideSlug ? practiceReadings[index] :
+    entry?.[3] ?? foundation[topic];
+  const adjacent = (offset: number) => {
+    const target = index + offset;
+    if (!moduleTopics && lessons[target]) return path + (target + 1);
+    if (book) return;
+    if (intro) return offset > 0 ? '/ucat/learn/module/57' : undefined;
+    const sibling = course?.topics[position + offset];
+    if (sibling) return '/ucat/learn/' + sibling[0] + '/' + (sibling[0] === guideSlug && offset < 0 ? practiceLessons.length : 1);
+  };
   return <Shell><section className="page-card practice-guide">
     {!book && <div className="guide-path">
-      <Link className="guide-learn" to="/ucat/learn">Learn</Link><span>/</span>
-      <Link className="guide-module" to={modulePath}><ChevronLeft aria-hidden="true" size={12} />{moduleTitle}</Link>
+      {course && <><Link className="guide-learn" to="/ucat/learn">Learn</Link><span>/</span></>}
+      <Link className="guide-module" to={course ? '/ucat/learn/module/' + moduleId : '/ucat/learn'}>
+        <ChevronLeft aria-hidden="true" size={12} />{course ? course.label + ': ' + course.title : 'Learn'}</Link>
     </div>}
     <h2>{title}</h2>
-    <div className="lesson-layout">
-      <LessonTabs key={path} index={index} guide={guide} />
-      <section role="tabpanel" className="lesson-body" id="practice-lesson" aria-labelledby="lesson-name">
+    <div className={'lesson-layout' + (intro ? ' single-lesson' : '')}>
+      {!intro && <LessonTabs key={moduleTopics ? moduleId : path} index={index} guide={guide} />}
+      <section key={path + lesson} role={intro ? 'region' : 'tabpanel'} className="lesson-body" id="practice-lesson" aria-labelledby="lesson-name">
         <h3 id="lesson-name">{lessons[index][1]}</h3>
-        <div className="lesson-access">
-          {lessons[index][0] === 'Video' ? <Video aria-hidden="true" /> : <BookOpen aria-hidden="true" />}
-          <p>This {lessons[index][0].toLowerCase()} is unavailable locally. Sign in to MedEntry to access it.</p>
-          <a href={resourceHost + path + (index + 1)} target="_blank" rel="noopener noreferrer">
-            Open on MedEntry <ExternalLink size={14} aria-hidden="true" />
-          </a>
-        </div>
+        <LocalReading path={path + lesson} reading={reading} video={lessons[index][0] === 'Video'}
+          previous={adjacent(-1)} next={adjacent(1)} />
       </section>
     </div>
   </section></Shell>;
@@ -152,7 +133,7 @@ function LessonTabs({ index, guide }: { index: number; guide: Guide }) {
   function move(event: KeyboardEvent<HTMLButtonElement>, position: number) {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const count = lessons.length;
-    const destination = { ArrowRight: (position + 1) % count, ArrowLeft: (position + count - 1) % count,
+    const destination = { ArrowDown: (position + 1) % count, ArrowUp: (position + count - 1) % count, ArrowRight: (position + 1) % count, ArrowLeft: (position + count - 1) % count,
       Home: 0, End: count - 1 }[event.key];
     if (typeof destination !== 'number') return;
     event.preventDefault();
@@ -171,15 +152,15 @@ function LessonTabs({ index, guide }: { index: number; guide: Guide }) {
       aria-expanded={open} aria-label={open ? 'Close lesson index' : 'Open lesson index'}
       onClick={() => setOpenKey(open ? null : key)}><List size={14} strokeWidth={1.5} aria-hidden="true" /></button>
     {open && <div className="lesson-dimmer" aria-hidden="true" onClick={close} />}
-    <div ref={tabs} id="practice-lesson-tabs" role="tablist" className="lesson-tabs" aria-label={title}>
+    <div ref={tabs} id="practice-lesson-tabs" role="tablist" aria-orientation="vertical" className="lesson-tabs" aria-label={title}>
       <strong className="lesson-index-title" aria-hidden="true">{title}</strong>
       {lessons.map(([type, name, minutes], i) => {
         const Icon = type === 'Video' ? Video : BookOpen;
-        return <button key={name} role="tab" type="button" aria-selected={i === selected} tabIndex={i === selected ? 0 : -1}
+        return <button key={name} role="tab" type="button" aria-selected={i === index} tabIndex={i === selected ? 0 : -1}
           aria-controls="practice-lesson" onKeyDown={event => move(event, i)} onClick={() => {
             setCursor({ key, index: i });
             if (open) close();
-            if (i !== index) navigate(path + (i + 1));
+            if (i !== index) navigate(guide.destinations?.[i] ?? path + (i + 1));
           }}>
           <Icon aria-hidden="true" size={20} strokeWidth={1.5} />
           <span><span>{type}:</span>{name}<small>{minutes} {minutes === 1 ? 'min' : 'mins'}</small></span>
