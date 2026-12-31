@@ -190,6 +190,7 @@ export function QuestionTiming(props: Props) {
   const first = useRef<HTMLButtonElement>(null);
   const rail = useRef<HTMLDivElement>(null);
   const toggled = useRef(false);
+  const trainerToggled = useRef(false);
   const toggle = () => {
     toggled.current = true;
     // Opening the launcher or enabling Timing Trainer must never open a
@@ -223,15 +224,19 @@ export function QuestionTiming(props: Props) {
       document.removeEventListener('focusin', closeList);
     };
   }, [open, tour, props.reportOpen, trainer, expanded]);
+  // Transfer focus as the old button is replaced. A deferred frame can
+  // otherwise steal focus from an answer the user has already reached.
+  useLayoutEffect(() => {
+    if (!trainerToggled.current) return;
+    trainerToggled.current = false;
+    if (document.querySelector('dialog[open], [aria-modal="true"]:not(dialog), .calculator')) return;
+    rail.current?.querySelector<HTMLButtonElement>(trainer ? '.pace-info' : '.trainer-toggle')?.focus({ preventScroll: true });
+  }, [trainer]);
   const switchTrainer = () => {
+    trainerToggled.current = true;
     setTrainer(!trainer);
     expand(false);
     setTour(null);
-    requestAnimationFrame(() => {
-      // Expiry or the calculator can take focus before this frame runs.
-      if (document.querySelector('dialog[open], [aria-modal="true"]:not(dialog), .calculator')) return;
-      rail.current?.querySelector<HTMLButtonElement>(trainer ? '.trainer-toggle' : '.pace-info')?.focus({ preventScroll: true });
-    });
   };
   if (!open) return <button ref={launcher} className="exam-mai" aria-label="Question timing" title="Question tools" aria-expanded="false"
     onClick={toggle}><ExamMaiIcon className="exam-glyph exam-mai-icon" /></button>;

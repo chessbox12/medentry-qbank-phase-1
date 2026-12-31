@@ -798,6 +798,9 @@ test('DM Prescore retries a late correction independently of the previous five-r
 });
 
 test('Practice Prescore keeps submission failures visible and permits a safe retry', async ({ page, request }) => {
+  // Attribute an obscured control to the exact step before the test-level
+  // timeout can close the fixture and mask the failure during cleanup.
+  page.setDefaultTimeout(8_000);
   const started = await request.post('http://127.0.0.1:4173/api/attempts', {
     data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'untimed' },
   });
@@ -814,7 +817,9 @@ test('Practice Prescore keeps submission failures visible and permits a safe ret
     await page.setViewportSize({ width: 320, height: 360 });
     await page.goto(`/attempt/${attempt.id}`);
     await page.getByRole('button', { name: /Navigator/i }).click();
-    await page.getByRole('dialog', { name: 'Navigator' }).getByRole('button', { name: 'Question 4', exact: true }).click();
+    const lastRow = page.getByRole('dialog', { name: 'Navigator' }).getByRole('button', { name: 'Question 4', exact: true });
+    await lastRow.click();
+    await expect(page.locator('.exam-status')).toContainText('4 of 4');
     await page.getByRole('button', { name: /Next/i }).click();
     await page.getByRole('button', { name: 'End Review' }).click();
     const endReview = page.getByRole('dialog', { name: 'End Review' });

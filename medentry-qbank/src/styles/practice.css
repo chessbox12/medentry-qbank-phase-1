@@ -234,7 +234,9 @@ dialog.clear-attempt-dialog::backdrop { background: rgb(0 0 0 / 45%); }
 .switch-row input:focus-visible + i { outline: 2px solid #2e72a8; outline-offset: 3px; }
 .practice-page .switch-row input { width:40px; height:24px; margin:0; cursor:pointer; z-index:1; }
 @media (max-width:768px) {
-  .practice-page .setup-rail { display:flex; flex-wrap:wrap; min-height:0; border:0; padding:0 16px; }
+  /* Keep the back link and step title directly below the attempt banner. */
+  .practice-page .practice-layout { reading-flow: grid-rows; }
+  .practice-page .setup-rail { grid-row:2; display:flex; flex-wrap:wrap; min-height:0; border:0; padding:0 16px 16px; }
   .practice-page .setup-step { display:none; }
   .practice-page .practice-preference { margin:0; flex:1 1 210px; min-width:0; }
   .practice-page .practice-switch .switch-row { padding:10px 0 10px 8px; }

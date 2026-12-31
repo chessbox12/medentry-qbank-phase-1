@@ -171,10 +171,19 @@ test('Practice Category matches live geometry and hover with an unfinished attem
     await expect(reading).toHaveCSS('border-top-color', 'rgb(220, 38, 38)');
     await settleCapture(page);
     expect(await reading.boundingBox()).toEqual({ x: 568, y: 302, width: 816, height: 74 });
+    const tfct = page.getByRole('button', { name: 'T/F/CT', exact: true });
+    expect(await tfct.boundingBox()).toEqual({ x: 568, y: 394, width: 816, height: 74 });
+    await expect(reading).toHaveCSS('font-weight', '600');
+    await expect(reading).toHaveCSS('line-height', '24px');
+    await expect(reading).toHaveCSS('border-radius', '6px');
     await page.screenshot({ path: resolve(evidence, 'practice-category.png') });
     await page.mouse.move(0, 0);
     await expect(reading).toHaveCSS('transform', 'none');
     expect(await reading.boundingBox()).toEqual(geometry.second);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await reading.hover();
+    await expect.poll(() => reading.boundingBox()).toEqual({ x: 40, y: 464, width: 310, height: 74 });
+    await expect.poll(() => tfct.boundingBox()).toEqual({ x: 40, y: 556, width: 310, height: 74 });
   } finally {
     expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).ok()).toBeTruthy();
   }
@@ -411,7 +420,7 @@ test('Practice category and Retry Incorrect controls constrain the fixture query
   await page.goto('/ucat/qbank/practice/subtest');
   await expect(page.getByRole('checkbox', {name:'Power Up with AI'})).toBeEnabled();
   await page.locator('.switch-row', { hasText: 'Retry incorrect' }).click();
-  await expect(page.getByLabel('Retry incorrect')).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Retry incorrect', exact: true })).toBeChecked();
   await page.getByRole('button', { name: /Verbal Reasoning/ }).click();
   await page.getByRole('button', { name: 'T/F/CT', exact: true }).click();
   await page.getByRole('button', { name: 'START PRACTICE' }).click();

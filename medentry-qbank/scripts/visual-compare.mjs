@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
-import { captureDiagnosis, captureStateErrors } from './visual-state.ts';
+import { createHash } from 'node:crypto';
+import { borderProbes, captureDiagnosis, captureStateErrors } from './visual-state.ts';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const manifestPath = resolve(projectRoot, process.env.MEDENTRY_VISUAL_MANIFEST ?? 'evaluation/visual-manifest.json');
@@ -47,13 +48,19 @@ for (const comparison of manifest.comparisons) {
   if (reference.width !== actual.width || reference.height !== actual.height) {
     problems.push(`Dimension mismatch: reference ${reference.width}x${reference.height}, actual ${actual.width}x${actual.height}.`);
   }
-  const stateErrors = captureStateErrors(reference, actual, comparison.stateProbes, comparison.expectedDimensions);
+  const historical = comparison.historicalFrame && {
+    ...comparison.historicalFrame,
+    fileDigest: createHash('sha256').update(readFileSync(referencePath)).digest('hex'),
+  };
+  const landmarks = [...(comparison.stateProbes ?? []), ...borderProbes(comparison.settledBorders ?? [])];
+  const stateErrors = captureStateErrors(reference, actual, landmarks, comparison.expectedDimensions, historical);
   if (stateErrors.length) problems.push(`Capture state mismatch: ${stateErrors.join(', ')}.`);
   if (problems.length) {
     const setup = comparison.id === 'practice-category'
       ? ' Use 1440 × 1130 with an unfinished VR practice attempt and hover Reading Comprehension.' : '';
     results.push({ id: comparison.id, status: 'failed',
-      error: [...problems, captureDiagnosis(stateErrors, stale)].filter(Boolean).join(' ') + setup, newerSources });
+      error: [...problems, historical && stateErrors.some(s => s.startsWith('reference '))
+        ? 'Check the archived frame and its fingerprint.' : captureDiagnosis(stateErrors, stale)].filter(Boolean).join(' ') + setup, newerSources });
     failed = true;
     continue;
   }
@@ -104,6 +111,11 @@ for (const comparison of manifest.comparisons) {
   results.push({
     id: comparison.id,
     status,
+    ...(historical && {
+      comparisonScope: 'Historical frame drift only. Settled layout checked independently against live measurements.',
+      settledLandmarks: landmarks.length,
+      settledScreenshotParity: 'unverified',
+    }),
     dimensions: [reference.width, reference.height],
     meanAbsoluteDifference: Number(meanAbsoluteDifference.toFixed(2)),
     maxMeanAbsoluteDifference: comparison.maxMeanAbsoluteDifference,
@@ -123,6 +135,7 @@ const report = {
 writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
 
 for (const result of results) {
+  if (result.comparisonScope) console.log(`${result.id}: ${result.comparisonScope} Checked ${result.settledLandmarks} landmarks.`);
   if (result.error) console.error(`FAIL ${result.id}: ${result.error}`);
   else console.log(`${result.status === 'passed' ? 'PASS' : 'FAIL'} ${result.id}: mean=${result.meanAbsoluteDifference}/${result.maxMeanAbsoluteDifference}, changed=${result.changedPixelPercent}%/${result.maxChangedPixelPercent}%`);
 }

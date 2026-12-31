@@ -85,6 +85,19 @@
         { "name": "resting All card top", "x": 986, "y": 214, "rgb": [224, 224, 224] },
         { "name": "hovered second card top", "x": 986, "y": 302, "rgb": [220, 38, 38] }
       ],
+      "settledBorders": [
+        { "x": 568, "y": 214, "width": 816, "height": 74, "radius": 6, "rgb": [224, 224, 224] },
+        { "x": 568, "y": 302, "width": 816, "height": 74, "radius": 6, "rgb": [220, 38, 38] },
+        { "x": 568, "y": 394, "width": 816, "height": 74, "radius": 6, "rgb": [224, 224, 224] }
+      ],
+      "historicalFrame": {
+        "sha256": "796460cef6719175906bf7684d18652ea86dd79eef2120d139a5438982aea4f6",
+        "probes": [
+          { "name": "All during entry", "x": 986, "y": 218, "rgb": [243, 243, 243] },
+          { "name": "Reading during entry", "x": 986, "y": 308, "rgb": [246, 200, 200] },
+          { "name": "T/F/CT during entry", "x": 986, "y": 400, "rgb": [248, 248, 248] }
+        ]
+      },
       "reference": "evaluation/reference/practice-category-live.png",
       "actual": "evaluation/local/practice-category.png",
       "sources": [

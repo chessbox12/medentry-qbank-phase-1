@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { captureDiagnosis, captureStateErrors } from '../../scripts/visual-state.js';
+import { borderProbes, captureDiagnosis, captureStateErrors } from '../../scripts/visual-state.js';
 
 const probes = [
   { name: 'resting All card top', x: 986, y: 214, rgb: [224, 224, 224] },
@@ -23,6 +23,27 @@ test('Category requires both measured landmarks in the reference and new capture
   const resting = syntheticImage();
   resting.data.set([224, 224, 224, 255], (302 * resting.width + 986) * 4);
   expect(captureStateErrors(current, resting, probes)).toEqual(['actual hovered second card top']);
+});
+
+test('a transition archive must be pinned and cannot supply the settled landmarks', () => {
+  const manifest = JSON.parse(readFileSync('evaluation/visual-manifest.json', 'utf8'));
+  const category = manifest.comparisons.find((entry: { id: string }) => entry.id === 'practice-category');
+  const historical = { ...category.historicalFrame, fileDigest: category.historicalFrame.sha256 };
+  const edges = borderProbes(category.settledBorders);
+  expect(edges).toHaveLength(5196);
+  const landmarks = [...probes, ...edges];
+  const archive = syntheticImage(700), current = syntheticImage();
+  for (const p of historical.probes) archive.data.set([...p.rgb, 255], 4 * (archive.width * p.y + p.x));
+  for (const p of edges) current.data.set([...p.rgb, 255], 4 * (current.width * p.y + p.x));
+  const dimensions: [number, number] = [1440, 1130];
+  expect(captureStateErrors(archive, current, landmarks, dimensions, historical)).toEqual([]);
+  expect(captureStateErrors(archive, current, landmarks, dimensions)).toContain('reference resting All card top');
+  expect(captureStateErrors(archive, archive, landmarks, dimensions, historical)).toContain('actual hovered second card top');
+  expect(captureStateErrors(current, current, landmarks, dimensions, historical)).toHaveLength(3);
+  expect(captureStateErrors(archive, current, landmarks, dimensions, { ...historical, fileDigest: 'changed' })).toHaveLength(1);
+  current.data[4 * (1440 * 400 + 1383)] = 0;
+  expect(captureStateErrors(archive, current, landmarks, dimensions, historical)).toEqual(['actual card 3 right']);
+  expect(() => borderProbes([{ ...category.settledBorders[0], radius: 37 }])).toThrow();
 });
 
 test('distinguishes an obsolete reference from a regression without ignoring either', () => {
