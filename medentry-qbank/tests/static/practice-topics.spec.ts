@@ -55,6 +55,30 @@ test('Recognising Assumptions opens a full question and keeps its answer in Revi
   await submit(page);
   await expect(page.locator('.review-stimulus')).toContainText(statement);
   await expect(page.locator('.review-option.chosen .correct-answer-badge')).toBeVisible();
+  const ask = page.getByRole('button', { name: 'ASK MAI' });
+  await ask.click();
+  const dialog = page.getByRole('dialog', { name: 'Chat with Mai' });
+  const log = dialog.getByRole('log');
+  const messages: string[] = [];
+  page.on('request', request => messages.push(request.resourceType()));
+  await dialog.getByRole('button', { name: 'Explain my answer' }).click();
+  await expect(log).toContainText('Your answer matches the solution.');
+  await dialog.getByRole('button', { name: 'What should I practise?' }).click();
+  await expect(log).toContainText('necessary assumption');
+  await expect(log.getByRole('link', { name: 'Inference', exact: true })).toHaveAttribute('href',
+    '/medentry-qbank-phase-1/ucat/skill-trainers/inference-trainer');
+  const input = dialog.getByRole('textbox', { name: 'Message' });
+  await input.fill('Calculate 18% of 250');
+  await input.press('Enter');
+  await expect(log).toContainText('= 45');
+  await expect.poll(() => dialog.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(ask).toBeFocused();
+  await ask.click();
+  await expect(log).not.toContainText('= 45');
+  await dialog.getByRole('button', { name: 'CLOSE' }).click();
+  expect(messages).toEqual([]);
+  await expect(page.locator('.review-option.chosen .correct-answer-badge')).toBeVisible();
 });
 
 test('Mixed QR draws both charts with matching data through submission and reload', async ({ page }) => {

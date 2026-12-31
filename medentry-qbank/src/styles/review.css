@@ -1,5 +1,47 @@
 /* Results/Review-owned overrides. See orchestration/roles/review.md. */
 
+dialog.review-guide {
+  width: min(560px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  color: #202020;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.review-guide::backdrop { background: rgb(0 0 0 / 45%); }
+.review-guide header, .review-guide form, .review-guide-suggestions { display: flex; align-items: center; gap: 8px; }
+.review-guide header { justify-content: space-between; }
+.review-guide h2 { margin: 0; }
+.review-guide > p { margin: 12px 0; font-size: 14px; color: #555; }
+.review-guide [role="log"] {
+  position: relative;
+  max-height: clamp(125px, 39dvh, 390px);
+  overflow: auto;
+  background: #f7f7f7;
+  border-radius: 6px;
+}
+.review-guide [role="log"] > div { padding: 14px; }
+.review-guide [role="log"] > div + div { border-top: 1px solid #ddd; }
+.review-guide [role="log"] p { white-space: pre-line; color: #202020; margin: 6px 0 0; }
+.review-guide [role="log"] a { display: inline-block; color: #096599; text-decoration: underline; margin: 8px 14px 0 0; }
+.review-guide-suggestions { flex-wrap: wrap; margin: 14px 0; }
+.review-guide-suggestions button {
+  color: #202020; border: 1px solid #ccc; border-radius: 6px; background: white;
+  font-size: 14px; padding: 8px 10px; cursor: pointer;
+}
+.review-guide-suggestions button:hover { border-color: var(--red); }
+.review-guide input { flex: 1; min-width: 0; height: 44px; padding: 0 10px; font-size: 16px; border: 1px solid #999; border-radius: 6px; }
+.review-guide .button { min-height: 44px; padding-inline: 16px; }
+@media (max-width: 480px), (max-height: 480px) {
+  dialog.review-guide { padding: 16px; }
+  .review-guide h2 { font-size: 18px; }
+  .review-guide .button { padding-inline: 10px; }
+  .review-guide [role="log"] { max-height: clamp(125px, 100dvh - 372px, 39dvh); }
+}
+
 .page-card.results-page { padding-top: 24px; }
 .results-page h1 { margin-bottom: 24px; }
 

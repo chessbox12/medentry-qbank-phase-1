@@ -6,6 +6,7 @@ import { api } from '../api';
 import { CalculatorPanel } from '../components/CalculatorPanel';
 import { PracticeChart } from '../components/PracticeChart';
 import { ReviewReport } from '../components/ReviewReport';
+import { ReviewGuide } from '../components/ReviewGuide';
 import { ReviewHeader } from '../components/Shell';
 import {
   ShellAnalyticsIcon, ShellCalendarIcon, ShellChatIcon, ShellCommunityIcon,
@@ -708,7 +709,8 @@ export function Review() {
     </dialog>
     {calculatorOpen && <CalculatorPanel ref={calculatorRef} onClose={() => setCalculatorOpen(false)} />}
     {reportOpen && <ReviewReport onClose={() => setReportOpen(false)} />}
-    {maiOpen && <InfoModal title="Chat with Mai" onClose={() => setMaiOpen(false)}>Mai is not connected to the isolated Phase 1 evaluation build. The verified explanation remains available below the answer.</InfoModal>}
+    {maiOpen && !hideAnswers && <ReviewGuide key={question.id} question={question} response={response}
+      unavailable={outcome === 'unavailable'} onClose={() => setMaiOpen(false)} />}
   </div>;
 }
 
@@ -863,20 +865,6 @@ function ReviewAsset({ path, alt }: { path: string; alt: string }) {
   return <figure className={`review-asset ${failed ? 'failed' : ''}`}>{failed
     ? <div className="review-asset-fallback" role="img" aria-label={`${alt} unavailable`}>Image unavailable</div>
     : <img src={path} alt={alt} decoding="async" draggable={false} onError={() => setFailed(true)} />}</figure>;
-}
-
-function InfoModal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
-  const titleId = useId();
-  const closeButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    closeButton.current?.focus();
-    return () => { if (returnFocus?.isConnected) returnFocus.focus(); };
-  }, []);
-  return <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={(event) => {
-    if (event.key === 'Escape') { event.preventDefault(); onClose(); }
-    else if (event.key === 'Tab') { event.preventDefault(); closeButton.current?.focus(); }
-  }}><div className="modal"><h2 id={titleId}>{title}</h2><p>{children}</p><div className="modal-actions"><button ref={closeButton} className="button primary" onClick={onClose}>CLOSE</button></div></div></div>;
 }
 
 function ReviewTable({ question }: { question: ReviewQuestion }) {
