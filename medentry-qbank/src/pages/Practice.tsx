@@ -422,7 +422,11 @@ export function Practice() {
       setDialog(failures.length ? { ...dialog, ids: failures.map(failure => failure.id) } : null);
       if (resolved.length) {
         try { await refresh(); }
-        catch { notices.add('QBank refresh also failed. Try again to see the latest attempts.'); }
+        catch (cause) {
+          notices.add('QBank refresh also failed.');
+          if (cause instanceof Error && cause.message) notices.add(cause.message);
+          notices.add('Try again to see the latest attempts.');
+        }
       }
       if (!isCurrent()) return;
       if (failures.length > 0) {
