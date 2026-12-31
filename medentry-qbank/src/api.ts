@@ -1,6 +1,7 @@
 import type { Attempt, Bootstrap, Section } from './types';
 import { demoApi, type SaveInput } from './demoApi';
 import { MockSectionConflict } from '../server/mock-section';
+import { AttemptCompleted } from '../server/history';
 import { clearDurations } from './questionTiming';
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -11,6 +12,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const body = await response.json().catch(() => ({ error: response.statusText }));
     if (response.status === 409 && body.code === 'MOCK_SECTION_CHANGED') throw new MockSectionConflict();
+    if (response.status === 409 && body.code === 'ATTEMPT_COMPLETED') throw new AttemptCompleted();
     throw new Error(body.error || response.statusText);
   }
   return response.status === 204 ? (undefined as T) : response.json();

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { AlertTriangle, ArrowRight, ChevronLeft, Info, Play } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { dmMaximumCategories } from '../../server/practice-selection';
@@ -81,6 +81,71 @@ function durationLabel(durationSeconds: number) {
   const minutes = Math.floor(durationSeconds / 60);
   const seconds = durationSeconds % 60;
   return `${minutes} ${minutes === 1 ? 'min' : 'mins'}, ${seconds} seconds`;
+}
+
+function TopicCard({ label, selected, multi, completed, total, choose }: {
+  label: string; selected: boolean; multi: boolean; completed: number; total: number; choose: () => void;
+}) {
+  const id = useId();
+  const icon = useRef<HTMLSpanElement>(null);
+  const tip = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  // The reference distinguishes nearly exhausted and exhausted topics.
+  // Use 80% of the current local pool for the early warning.
+  const warn = total > 0 && completed / total >= 0.8;
+  const complete = completed >= total;
+  useLayoutEffect(() => {
+    if (!open || !warn) return;
+    const place = () => {
+      if (!icon.current || !tip.current) return;
+      const box = icon.current.getBoundingClientRect();
+      const card = icon.current.closest('.practice-page')?.getBoundingClientRect();
+      const start = Math.max(12, (card?.left ?? 0) + 4);
+      const end = Math.min(document.documentElement.clientWidth - 12, (card?.right ?? Infinity) - 4);
+      tip.current.style.maxWidth = (end - start) + 'px';
+      const width = tip.current.offsetWidth;
+      const centre = box.left + box.width / 2;
+      const left = Math.max(start, Math.min(centre - width / 2, end - width));
+      tip.current.style.left = (left - box.left) + 'px';
+      tip.current.style.setProperty('--arrow', (centre - left) + 'px');
+      tip.current.classList.toggle('below', box.top < tip.current.offsetHeight + 68);
+    };
+    const dismiss = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    const outside = (e: PointerEvent) => { if (!icon.current?.contains(e.target as Node)) setOpen(false); };
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    document.addEventListener('keydown', dismiss);
+    document.addEventListener('pointerdown', outside);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+      document.removeEventListener('keydown', dismiss);
+      document.removeEventListener('pointerdown', outside);
+    };
+  }, [open, warn]);
+  const control = {
+    'aria-label': label,
+    'aria-describedby': warn ? id : undefined,
+    onFocus: () => { if (warn) setOpen(true); },
+    onBlur: () => setOpen(false),
+  };
+  const warning = warn && <span ref={icon} className={'topic-warning' + (complete ? ' complete' : '')}
+    onPointerEnter={event => { if (event.pointerType !== 'touch') setOpen(true); }}
+    onPointerLeave={event => { if (event.pointerType !== 'touch') setOpen(false); }}
+    onMouseDown={event => event.preventDefault()}
+    onClick={event => { event.preventDefault(); event.stopPropagation(); setOpen(true); }}>
+    <AlertTriangle size={16} strokeWidth={1.5} aria-hidden="true" />
+    <span ref={tip} role="tooltip" id={id} hidden={!open}>
+      {complete ? 'You have covered this category.' : 'You have almost completed this category.'}
+      {' '}Your submitted sets include {completed} of {total} questions. Your next set may include repeats.
+    </span>
+  </span>;
+  if (multi) return <label className="category-card category-option">
+    <input type="checkbox" checked={selected} onChange={choose} {...control} />
+    <span>{label}</span>{warning}
+  </label>;
+  return <button className={'category-card' + (selected ? ' selected' : '')} onClick={choose} {...control}>{label}{warning}</button>;
 }
 
 export function Practice() {
@@ -483,16 +548,15 @@ export function Practice() {
               <button className={`category-card all ${categoryScope === 'all' && categoriesAreValid ? 'selected' : ''}`} disabled={activeCategories.length === 0} onClick={() => chooseCategories(activeCategories, 'all')}>
                 <span>All {sectionNames[activeSection]} Question Types</span>
               </button>
+              {(showOptions || !multiSelect) && visibleCategories.map(category => <TopicCard key={category}
+                label={categoryLabel(category)} selected={specificCategories.includes(category)} multi={multiSelect}
+                completed={data.categoryProgress?.[activeSection]?.[category] ?? 0} total={data.categoryCounts[activeSection][category] ?? 0}
+                choose={() => multiSelect ? toggleCategory(category) : chooseCategories([category], 'specific')} />)}
               {showOptions && <>
-                {visibleCategories.map((category) => <label key={category} className="category-card category-option">
-                  <input type="checkbox" checked={specificCategories.includes(category)} onChange={() => toggleCategory(category)} />
-                  <span>{categoryLabel(category)}</span><AlertTriangle size={16} aria-hidden="true" />
-                </label>)}
                 <button type="button" className="button category-continue" disabled={!validOptionCount} onClick={() => chooseCategories(specificCategories, 'specific')}>
                   CONTINUE <ArrowRight size={12} aria-hidden="true" />
                 </button>
               </>}
-              {!multiSelect && activeCategories.map((category) => <button key={category} className={`category-card ${specificCategories.includes(category) ? 'selected' : ''}`} onClick={() => chooseCategories([category], 'specific')}>{category}<AlertTriangle size={15} /></button>)}
               {activeCategories.length === 0 && <p role="status">No practice categories are available for this subtest.</p>}
             </>}
             {step === 'time' && data && <>

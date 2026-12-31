@@ -8,7 +8,7 @@ import { assertMockSection, MockSectionConflict } from './mock-section.js';
 import { assertValidQuestionResponse, practiceVisits, updatedFlags } from './response-validation.js';
 import { practiceClocks } from './practice-clock.js';
 import { practiceFilter } from './practice-selection.js';
-import { historySummary } from './history.js';
+import { AttemptCompleted, historySummary, practiceCoverage } from './history.js';
 import { databaseIdentity, db, resetForTests } from './db.js';
 import { authorizeAttemptAsset, BANK_VERSION, definitions, isImportedSection, publicQuestion, QUESTION_SOURCE, questionById, questionIds, rehearsalQuestionIds, readImportedAsset, scopeImportedAssets } from './question-source.js';
 import { scoreAttempt } from './scoring.js';
@@ -505,6 +505,7 @@ app.get('/api/bootstrap', (_req, res) => {
   res.json({
     bankVersion: BANK_VERSION,
     importedSections: sections.filter(section => isImportedSection(section)),
+    ...practiceCoverage(sections, attempts, BANK_VERSION, questionIds, categoryCounts),
     fixtureCounts: Object.fromEntries(sections.map((section) => [section, questionIds(section).length])),
     categories: Object.fromEntries(sections.map((section) => [section, [...new Set(questionIds(section).map((id) => selectionMetadata(id)?.category).filter((value): value is string => Boolean(value)))] ])),
     categoryCounts: Object.fromEntries(sections.map((section) => [section, categoryCounts(section)])),
@@ -691,7 +692,10 @@ app.delete('/api/attempts/:id', (req, res, next) => {
   try {
     const row = getRow(req.params.id);
     if (!row) return res.status(404).json({ error: 'Attempt not found' });
-    if (row.status === 'submitted') return res.status(409).json({ error: 'Completed attempts are immutable' });
+    // A timer can end while History has the confirmation dialog open.
+    if (expireIfNeeded(row).status === 'submitted') {
+      return res.status(409).json({ error: new AttemptCompleted().message, code: 'ATTEMPT_COMPLETED' });
+    }
     db.prepare('DELETE FROM attempts WHERE id=?').run(row.id);
     clocks.release(row.id);
     res.status(204).end();

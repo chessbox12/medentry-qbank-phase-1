@@ -101,6 +101,8 @@ export type Bootstrap = {
   fixtureCounts: Record<Section, number>;
   /** Distinct completed IDs still offered for ordinary practice, excluding retry-only material. */
   practiceProgress?: Partial<Record<Section, number>>;
+  /** Completed practice questions by topic, excluding mock and retired items. */
+  categoryProgress?: Partial<Record<Section, Record<string, number>>>;
   categories: Record<Section, string[]>;
   categoryCounts: Record<Section, Record<string, number>>;
   /** Unique misses in readable, current Practice reviews. No keys or answers. */

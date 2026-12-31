@@ -742,6 +742,18 @@ describe('static demo attempt integrity', () => {
     expect(valid).toMatchObject({ activityType: 'subtest', definitionId: 'phase1-vr-mock', section: 'VR', mode: 'timed' });
   });
 
+  it('preserves a rehearsal if its deadline passes before confirming deletion', async () => {
+    vi.useFakeTimers();
+    const active = await demoApi.start({ activityType: 'subtest', definitionId: 'phase1-vr-mock' });
+    vi.setSystemTime(active.deadline!);
+    await expect(demoApi.remove(active.id)).rejects.toThrow('Your result has been kept');
+    const [record] = JSON.parse(localStorage.getItem(storageKey)!);
+    expect(record).toMatchObject({ id: active.id, status: 'submitted', submittedAt: new Date(active.deadline!).toISOString() });
+    const before = localStorage.getItem(storageKey);
+    await expect(demoApi.remove(active.id)).rejects.toThrow('Your result has been kept');
+    expect(localStorage.getItem(storageKey)).toBe(before);
+  });
+
   it('records a lazily observed timed expiry at its deadline', async () => {
     const active = await demoApi.start({ activityType: 'subtest', definitionId: 'phase1-vr-mock' });
     const stored = JSON.parse(localStorage.getItem(storageKey) ?? '[]') as Attempt[];

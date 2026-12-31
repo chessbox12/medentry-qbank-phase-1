@@ -823,6 +823,23 @@ test('official mock shells stay unavailable under pointer, keyboard and stale cl
   }
 });
 
+test('History keeps the result if a rehearsal expires while confirming deletion', async ({ page, request }) => {
+  const active = await startAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
+  await page.goto('/ucat/qbank/history/subtest');
+  const row = page.locator('.history-row');
+  await row.getByRole('button', { name: `Delete ${active.label}` }).click();
+  const dialog = page.getByRole('dialog', { name: 'Clear this unfinished attempt?' });
+  await expect(dialog).toBeVisible();
+  const { deadline } = await (await request.post(`${apiRoot}/test/expire/${active.id}`)).json();
+  await dialog.getByRole('button', { name: 'CLEAR', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('alert').filter({ hasText: 'Your result has been kept' })).toBeVisible();
+  const saved = await (await request.get(`${apiRoot}/attempts/${active.id}`)).json();
+  expect(saved).toMatchObject({ status: 'submitted', submittedAt: new Date(deadline).toISOString() });
+  await row.getByRole('button', { name: 'REVIEW' }).click();
+  await expect(page).toHaveURL(new RegExp(`/results/${active.id}$`));
+});
+
 test('History refreshes a quit rehearsal behind the Complete filter and recovers from a failed refresh', async ({ page, request }) => {
   const active = await startAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
   await page.clock.install();

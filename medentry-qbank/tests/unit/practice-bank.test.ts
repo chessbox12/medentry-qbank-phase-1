@@ -14,6 +14,26 @@ beforeEach(() => {
   return () => vi.unstubAllGlobals();
 });
 
+it('counts unique completed questions in a topic without including reservations, mocks or repeat attempts', async () => {
+  const section = 'VR';
+  const category = 'T/F/CT';
+  const coverage = async () => (await demoApi.bootstrap()).categoryProgress?.VR?.[category] ?? 0;
+  const start = () => demoApi.start({ activityType: 'practice', section, mode: 'untimed', categories: [category], questionCount: 20 });
+  const mock = await demoApi.start({ activityType: 'subtest', definitionId: 'phase1-vr-mock' });
+  await demoApi.submit(mock.id);
+  const first = await start();
+  await demoApi.save(first.id, { reserveQuestions: true, currentIndex: 0 });
+  expect(await coverage()).toBe(0);
+  await demoApi.submit(first.id);
+  expect(await coverage()).toBe(20);
+  await demoApi.submit((await start()).id);
+  expect(await coverage()).toBe(24);
+  await demoApi.submit((await start()).id);
+  const data = await demoApi.bootstrap();
+  expect(data.categoryProgress?.VR).toEqual({ [category]: 24 });
+  expect(data.practiceProgress?.VR).toBe(24);
+});
+
 it.each([['VR', 52, 44], ['DM', 82, 35], ['QR', 184, 36], ['SJT', 70, 35]] as const)(
   'publishes complete original %s sets and retains their exact answers through History', async (section, size, count) => {
     const ids = practiceIds(section);

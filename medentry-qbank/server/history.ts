@@ -1,6 +1,32 @@
 import type { Attempt, HistoryItem, Section } from '../src/types.js';
 import { hasRetryReview, missedRehearsalSections, readableReview } from './practice-selection.js';
 
+export class AttemptCompleted extends Error {
+  constructor() {
+    super('This attempt is complete. Your result has been kept.');
+  }
+}
+
+// Intersect with the current Practice pool before counting. A retry can
+// include a single question or a retired item, and a mock can share its ID.
+export function practiceCoverage(sections: readonly Section[], history: HistoryItem[], bankVersion: string,
+  ids: (section: Section) => string[], counts: (section: Section, ids: string[]) => Record<string, number>) {
+  const practiceProgress: Partial<Record<Section, number>> = {};
+  const categoryProgress: Partial<Record<Section, Record<string, number>>> = {};
+  for (const section of sections) {
+    const seen = new Set<string>();
+    for (const attempt of history) {
+      if (attempt.activityType !== 'practice' || attempt.section !== section || attempt.bankVersion !== bankVersion
+        || attempt.status !== 'submitted' || attempt.retryUnavailable) continue;
+      for (const id of attempt.questionIds[section]) seen.add(id);
+    }
+    const completed = seen.size ? ids(section).filter(id => seen.has(id)) : [];
+    practiceProgress[section] = completed.length;
+    categoryProgress[section] = counts(section, completed);
+  }
+  return { practiceProgress, categoryProgress };
+}
+
 // Only include category names in history. The active bank may have changed
 // since submission, so a submitted attempt uses its saved review snapshot.
 export function historySummary(attempt: Attempt, bankVersion: string, eligible?: boolean,

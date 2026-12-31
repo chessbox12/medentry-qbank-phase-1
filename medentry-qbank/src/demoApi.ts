@@ -3,7 +3,7 @@ import { activePracticeQuestion, practiceIds as questionIds, practiceQuestion as
 import type { Attempt, Bootstrap, ResponseValue, Section } from './types.js';
 import { assertMockSection } from '../server/mock-section.js';
 import { assertValidQuestionResponse, practiceVisits, updatedFlags } from '../server/response-validation.js';
-import { historySummary } from '../server/history.js';
+import { AttemptCompleted, historySummary, practiceCoverage } from '../server/history.js';
 import { practiceClocks } from '../server/practice-clock.js';
 import { practiceFilter } from '../server/practice-selection.js';
 import { activePracticeIds, completePassageGroups, retrySelection, leastSeenFirst, practiceAvailability, readableQuestion, readableReview, retryInventory, validateDmCategories, validatePracticeCount } from '../server/practice-selection.js';
@@ -472,16 +472,12 @@ function bootstrap(): Bootstrap {
   });
   const retry = retryInventory(sections, BANK_VERSION, activePracticeQuestion);
   const history = attempts.map(attempt => historySummary(attempt, BANK_VERSION, retry.include(attempt), activePracticeQuestion));
-  // Rehearsal-only and historical SJT items are retryable, but they cannot
-  // count towards completion of the new set of practice scenarios.
-  const completedSjt = new Set(history.filter(a => a.activityType === 'practice' && a.section === 'SJT'
-    && a.status === 'submitted' && !a.retryUnavailable).flatMap(a => a.questionIds.SJT));
   return {
     ...(store.unreadable.length && { unreadableAttempts: store.unreadable.length }),
     ...(pendingExpiry && { pendingExpiry }),
     bankVersion: BANK_VERSION,
     retryAvailability: retry.counts,
-    practiceProgress: { SJT: questionIds('SJT').filter(id => completedSjt.has(id)).length },
+    ...practiceCoverage(sections, history, BANK_VERSION, questionIds, categoryCounts),
     practiceSelection: { VR: passageSelection(attempts) },
     fixtureCounts: Object.fromEntries(sections.map((section) => [section, questionIds(section).length])) as Record<Section, number>,
     categories: Object.fromEntries(sections.map((section) => [section, [...new Set(questionIds(section).map((id) => questionById(id)?.category).filter((value): value is string => Boolean(value)))] ])) as Record<Section, string[]>,
@@ -652,7 +648,16 @@ export const demoApi = {
   },
   remove: async (id: string) => {
     const record = findAttempt(id);
-    if (record.attempt.status === 'submitted') throw new Error('Completed attempts are immutable');
+    // Unlike withExpiry, allow an unfinished attempt from an older bank to
+    // be cleared. Commit a newly expired result before rejecting deletion.
+    const current = expire(record.attempt);
+    if (current.status === 'submitted') {
+      if (current !== record.attempt) {
+        record.store.attempts[record.index] = current;
+        writeAttempts(record.store);
+      }
+      throw new AttemptCompleted();
+    }
     record.store.attempts.splice(record.index, 1);
     writeAttempts(record.store);
     clocks.release(id);

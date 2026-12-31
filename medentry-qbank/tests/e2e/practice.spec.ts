@@ -137,6 +137,46 @@ function documentBox(locator: Locator) {
   });
 }
 
+test('Category warnings follow topic progress and can be inspected without selecting a topic', async ({ page }) => {
+  await page.route('**/api/bootstrap', async route => {
+    const response = await route.fetch();
+    const state = await response.json();
+    const counts = { 'Reading Comprehension': 20, 'T/F/CT': 20 };
+    state.categories.VR = Object.keys(counts);
+    state.categoryCounts.VR = counts;
+    state.categoryProgress = { VR: { 'Reading Comprehension': 16, 'T/F/CT': 20 } };
+    await route.fulfill({ response, json: state });
+  });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: /Verbal Reasoning/ }).click();
+  const almost = page.getByRole('button', { name: 'Reading Comprehension', exact: true });
+  const done = page.getByRole('button', { name: 'T/F/CT', exact: true });
+  const tip = page.getByRole('tooltip');
+  await expect(almost.locator('.topic-warning')).toHaveCSS('color', 'rgb(32, 32, 32)');
+  await expect(done.locator('.topic-warning')).toHaveCSS('color', 'rgb(242, 71, 58)');
+  await almost.locator('svg').hover();
+  await expect(tip).toContainText('16 of 20');
+  await expect(tip).toHaveCSS('width', '280px');
+  await page.mouse.move(0, 0);
+  await expect(tip).toHaveCount(0);
+  await done.focus();
+  await expect(tip).toContainText('20 of 20');
+  await page.setViewportSize({ width: 320, height: 680 });
+  await expectNoHorizontalOverflow(page);
+  await page.keyboard.press('Escape');
+  await expect(tip).toHaveCount(0);
+  await done.locator('svg').click();
+  await expect(tip).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => tip.evaluate(el => {
+    const card = el.closest('.practice-page')!.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return box.left >= card.left && box.right <= card.right;
+  })).toBe(true);
+  await expect(page).toHaveURL(/practice\/category$/);
+  await done.click();
+  await expect(page).toHaveURL(/practice\/time$/);
+});
+
 test('VR pending Category keeps wrapped labels padded and preserves keyboard navigation on resize', async ({ page, request }) => {
   const response = await request.post('http://127.0.0.1:4173/api/attempts', {
     data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' },
@@ -149,6 +189,7 @@ test('VR pending Category keeps wrapped labels padded and preserves keyboard nav
   await page.mouse.move(0, 0);
   const all = page.getByRole('button', { name: 'All Verbal Reasoning Question Types' });
   const reading = page.getByRole('button', { name: 'Reading Comprehension', exact: true });
+  await expect(reading.locator('.topic-warning')).toHaveCount(0);
   await expect.poll(() => documentBox(page.getByRole('heading', { name: 'Category' }))).toMatchObject({ y: 312, height: 24 });
   await expect.poll(() => documentBox(all)).toEqual({ x: 40, y: 352, width: 310, height: 98 });
   await expect.poll(() => documentBox(all.locator('span'))).toEqual({ x: 65, y: 377, width: 260, height: 48 });
@@ -1728,7 +1769,14 @@ test('stale unfinished Practice attempts require a safe restart instead of Conti
     await expect(restart.getByRole('button', { name: 'CANCEL' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(restart).toHaveCount(0);
-    expect((await request.get(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).status()).toBe(200);
+    // An obsolete bank cannot return its questions, even after cancelling.
+    // Check the history entry separately so an accidental deletion fails here.
+    const retained = await request.get('http://127.0.0.1:4173/api/bootstrap');
+    expect(retained.ok()).toBeTruthy();
+    expect((await retained.json()).attempts).toContainEqual(expect.objectContaining({ id: attempt.id, status: 'active' }));
+    const locked = await request.get(`http://127.0.0.1:4173/api/attempts/${attempt.id}`);
+    expect(locked.status()).toBe(400);
+    expect((await locked.json()).error).toContain('different question-bank version');
     await staleRow.getByRole('button', { name: 'CLEAR & RESTART' }).click();
     await restart.getByRole('button', { name: 'CLEAR & RESTART' }).click();
     await expect(page).toHaveURL(/practice\/subtest$/);
