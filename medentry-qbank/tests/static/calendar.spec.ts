@@ -32,6 +32,11 @@ test('Calendar, study clock and notifications use the chosen timezone across mid
   await expect(next).toContainText('Inference Trainer');
   await page.clock.runFor(60_000);
   await expect(next).toContainText('Syllogisms Trainer');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '00:30 Syllogisms Trainer', exact: true }).click();
+  const appointment = page.getByRole('dialog', { name: 'Study session', exact: true });
+  await expect(appointment).toContainText('Times use Australia/Melbourne.');
+  await expect(appointment.getByRole('combobox', { name: 'Time', exact: true })).toHaveValue('00:30');
 });
 
 test('Plan, reopen, move, launch and remove a browser-only session on a phone', async ({ page }) => {
@@ -42,7 +47,7 @@ test('Plan, reopen, move, launch and remove a browser-only session on a phone', 
   await page.getByRole('button', { name: 'Plan Inference Trainer' }).click();
   const dialog = page.getByRole('dialog');
   const save = dialog.getByRole('button', { name: 'SAVE' });
-  await expect(dialog).toContainText('Saved in this browser only');
+  await expect(dialog).toContainText('Saved in this browser only. Times use your local clock.');
   await dialog.getByRole('combobox', { name: 'Time', exact: true }).selectOption('09:30');
   await save.click();
   const event = page.getByRole('button', { name: '09:30 Inference Trainer' });

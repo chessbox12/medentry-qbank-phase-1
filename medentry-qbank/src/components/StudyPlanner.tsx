@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { CalendarPlus, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { studyZones } from '../studyTime';
+import { useProfile } from '../profile';
 import {
   dayKey, parsePlan, planDate, planKey, planTimes, updatePlan,
   type CalendarResource, type StudySlot,
@@ -25,6 +27,8 @@ export function StudyPlanner({ items, anchor, onSave, children }: {
   items: CalendarResource[]; anchor: Date; onSave: (day: Date) => void; children: ReactNode;
 }) {
   const [slots, setSlots] = useState(readPlan);
+  const { timezone } = useProfile();
+  const zone = studyZones.includes(timezone) ? timezone : studyZones[0];
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
@@ -95,7 +99,7 @@ export function StudyPlanner({ items, anchor, onSave, children }: {
             setError(''); setDraft({ ...draft, time: event.target.value });
           }}>{planTimes.map(time => <option key={time}>{time}</option>)}</select></label>
         </div>
-        <p>Saved in this browser only. Times use your local clock.</p>
+        <p>Saved in this browser only. {zone === 'Local time' ? 'Times use your local clock.' : 'Times use ' + zone + '.'}</p>
         {error && <p role="alert" className="error-text">{error}</p>}
         <div className="study-plan-actions">
           {draft.previous && <button type="button" className="text-button" onClick={() => save(true)}>Remove</button>}
