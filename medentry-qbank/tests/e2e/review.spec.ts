@@ -1082,6 +1082,17 @@ test('Review resizes the heading and toolbar and preserves the icon-only answer 
     await page.setViewportSize({ width, height: 844 });
     await expect(heading).toHaveCSS('font-size', `${font}px`);
     await expect(heading).toHaveCSS('line-height', `${line}px`);
+    await expect(heading).toHaveCSS('color', 'rgb(32, 32, 32)');
+    const label = page.locator('.review-questionbar strong');
+    const tablet = width >= 640 && width <= 768;
+    await expect(label).toHaveCSS('font-weight', '600');
+    await expect(label).toHaveCSS('font-size', tablet ? '14px' : '16px');
+    await expect(label).toHaveCSS('line-height', tablet ? '20px' : '24px');
+    if (width <= 768) {
+      expect(await heading.boundingBox()).toMatchObject({ x: 40, y: 132, width: width - 80 });
+      expect(await label.boundingBox()).toMatchObject({ x: tablet ? 40 : 24 });
+      await expect(page.locator('.review-mobile-back span')).toHaveCSS('text-overflow', 'ellipsis');
+    }
     if (!filterWidth) {
       await expect(page.locator('.review-controls')).toBeHidden();
       continue;

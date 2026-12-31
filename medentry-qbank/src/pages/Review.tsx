@@ -620,7 +620,7 @@ export function Review() {
       }}>
         <div>
           <div className="breadcrumb"><Link state={state} to={historyDestination(state, attempt) ?? historyForReview(attempt)}>History</Link> / <Link state={state} aria-label="Back to results" to={`/results/${attempt.id}`}>{attempt.activityType === 'practice' ? 'Practice Review' : 'Mock Review'}</Link> / <span>{reviewTitle}</span></div>
-          <Link className="review-mobile-back" state={state} aria-label="Back to results" to={`/results/${attempt.id}`}><ChevronLeft size={14} />{reviewTitle}</Link>
+          <Link className="review-mobile-back" state={state} aria-label="Back to results" to={`/results/${attempt.id}`}><ChevronLeft size={14} /><span>{reviewTitle}</span></Link>
           <h1>{reviewTitle}</h1>
         </div>
         {!drawerOpen && <>
