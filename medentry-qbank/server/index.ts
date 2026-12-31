@@ -18,8 +18,8 @@ type Row = Record<string, any>;
 const sections: Section[] = ['VR', 'DM', 'QR', 'SJT'];
 const testForcedExpiryMutationCutoffs = new Map<string, number>();
 const clocks = practiceClocks();
-function practiceNow(row: Row) {
-  return row.activity_type === 'practice' && row.mode === 'timed' && row.status === 'active'
+function timedNow(row: Row) {
+  return row.mode === 'timed' && row.status === 'active'
     ? clocks.now(row.id) : Date.now();
 }
 const sectionNames: Record<Section, string> = { VR: 'Verbal Reasoning', DM: 'Decision Making', QR: 'Quantitative Reasoning', SJT: 'Situational Judgement' };
@@ -258,25 +258,27 @@ function finalize(id: string, submittedAt = new Date().toISOString()) {
   db.prepare(`UPDATE attempts SET status='submitted', submitted_at=?, updated_at=?, deadline=NULL,
     active_started_at=NULL, elapsed_seconds=?, transition_pending=0, score_json=?, review_json=? WHERE id=? AND status!='submitted'`)
     .run(submittedAt, submittedAt, elapsedSeconds, JSON.stringify(score), JSON.stringify(review), id);
+  clocks.release(id);
   return attemptFromRow(getRow(id)!);
 }
 
 function expireIfNeeded(row: Row) {
   if (row.status !== 'submitted' && row.bank_version !== BANK_VERSION) return row;
-  if (row.status !== 'active' || row.mode !== 'timed' || !row.deadline || row.deadline > Date.now()) return row;
   // Ordinary Practice follows the reference decision boundary: reaching zero
   // exposes an overtime modal, but does not grade or discard the active attempt.
   // The learner must explicitly switch to untimed mode or submit for grading.
   if (row.activity_type === 'practice') return row;
+  if (row.status !== 'active' || row.mode !== 'timed' || !row.deadline || row.deadline > timedNow(row)) return row;
   if (row.activity_type === 'full' && row.current_section < sections.length - 1) {
     const locked = parse<Section[]>(row.locked_sections, []);
     const current = sections[row.current_section];
     if (!locked.includes(current)) locked.push(current);
-    const now = new Date().toISOString();
+    const now = new Date(row.deadline).toISOString();
     const elapsedSeconds = elapsedAtEnd(row, Number(row.deadline));
     db.prepare(`UPDATE attempts SET status='transition', transition_pending=1, deadline=NULL, active_started_at=NULL,
       elapsed_seconds=?, locked_sections=?, updated_at=? WHERE id=? AND status='active'`)
       .run(elapsedSeconds, JSON.stringify(locked), now, row.id);
+    clocks.release(row.id);
     return getRow(row.id)!;
   }
   finalize(row.id, new Date(row.deadline).toISOString());
@@ -383,7 +385,7 @@ function createAttempt(input: StartInput) {
   ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, 1, ?, '{}', '[]', '[]', '{}', ?)`)
     .run(id, input.activityType, label, definitionId, section, mode, BANK_VERSION, created, created, deadline, now.getTime(), JSON.stringify(ids), filter ? JSON.stringify(filter) : null);
   const createdRow = getRow(id)!;
-  practiceNow(createdRow);
+  timedNow(createdRow);
   return attemptFromRow(createdRow);
 }
 
@@ -528,8 +530,8 @@ app.get('/api/attempts/:id', (req, res, next) => {
     row = expireIfNeeded(row);
     assertCurrentBank(row);
     const attempt = attemptFromRow(row);
-    if (attempt.activityType === 'practice' && attempt.mode === 'timed' && attempt.status === 'active') {
-      return res.json({ ...attempt, practiceObservedAt: practiceNow(row) });
+    if (attempt.mode === 'timed' && attempt.status === 'active') {
+      return res.json({ ...attempt, practiceObservedAt: timedNow(row) });
     }
     res.json(attempt);
   } catch (error) { next(error); }
@@ -539,7 +541,7 @@ app.patch('/api/attempts/:id', (req, res, next) => {
   try {
     let row = getRow(req.params.id);
     if (!row) return res.status(404).json({ error: 'Attempt not found' });
-    const receivedAt = practiceNow(row);
+    const receivedAt = timedNow(row);
     row = expireIfNeeded(row);
     assertCurrentBank(row);
     if (row.activity_type === 'full') {
@@ -600,15 +602,14 @@ app.patch('/api/attempts/:id', (req, res, next) => {
 
 app.post('/api/attempts/:id/submit', (req, res, next) => {
   try {
-    const row = getRow(req.params.id);
+    let row = getRow(req.params.id);
     if (!row) return res.status(404).json({ error: 'Attempt not found' });
     assertCurrentBank(row);
+    row = expireIfNeeded(row);
     if (row.activity_type === 'full' && row.current_section < sections.length - 1 && row.status !== 'submitted') {
       return res.status(409).json({ error: 'Complete each full-mock section before final submission' });
     }
-    const result = finalize(row.id, new Date(practiceNow(row)).toISOString());
-    clocks.release(row.id);
-    res.json(result);
+    res.json(finalize(row.id, new Date(timedNow(row)).toISOString()));
   } catch (error) { next(error); }
 });
 
@@ -620,7 +621,7 @@ app.post('/api/attempts/:id/switch-to-untimed', (req, res, next) => {
     if (row.activity_type !== 'practice' || row.status !== 'active' || row.mode !== 'timed') {
       throw new Error('Only an active timed Practice attempt can switch to untimed mode');
     }
-    const switchedAt = practiceNow(row);
+    const switchedAt = timedNow(row);
     if (!row.deadline || Number(row.deadline) > switchedAt) {
       throw new Error('Timed mode can only be changed after time expires');
     }
@@ -638,22 +639,25 @@ app.post('/api/attempts/:id/switch-to-untimed', (req, res, next) => {
 
 app.post('/api/attempts/:id/section/submit', (req, res, next) => {
   try {
-    const row = getRow(req.params.id);
+    let row = getRow(req.params.id);
     if (!row) return res.status(404).json({ error: 'Attempt not found' });
     if (row.activity_type !== 'full') throw new Error('Only full mocks have section handoffs');
     assertMockSection(req.body?.expectedSectionIndex, row.current_section);
+    row = expireIfNeeded(row);
     if (row.status === 'submitted') return res.json(attemptFromRow(row));
     assertCurrentBank(row);
     if (row.status === 'transition') return res.json(attemptFromRow(row));
-    if (row.current_section >= sections.length - 1) return res.json(finalize(row.id));
+    const endedAt = timedNow(row);
+    const now = new Date(endedAt).toISOString();
+    if (row.current_section >= sections.length - 1) return res.json(finalize(row.id, now));
     const locked = parse<Section[]>(row.locked_sections, []);
     const current = sections[row.current_section];
     if (!locked.includes(current)) locked.push(current);
-    const now = new Date().toISOString();
-    const elapsedSeconds = elapsedAtEnd(row, Date.now());
+    const elapsedSeconds = elapsedAtEnd(row, endedAt);
     db.prepare(`UPDATE attempts SET status='transition', transition_pending=1, deadline=NULL, active_started_at=NULL,
       elapsed_seconds=?, locked_sections=?, updated_at=? WHERE id=?`)
       .run(elapsedSeconds, JSON.stringify(locked), now, row.id);
+    clocks.release(row.id);
     res.json(attemptFromRow(getRow(row.id)!));
   } catch (error) { next(error); }
 });
@@ -672,7 +676,8 @@ app.post('/api/attempts/:id/section/begin', (req, res, next) => {
     db.prepare(`UPDATE attempts SET status='active', transition_pending=0, current_section=?, current_index=0,
       deadline=?, active_started_at=?, updated_at=? WHERE id=?`)
       .run(nextSection, deadline, activeStartedAt, now, row.id);
-    res.json(attemptFromRow(getRow(row.id)!));
+    const started = getRow(row.id)!;
+    res.json({ ...attemptFromRow(started), practiceObservedAt: timedNow(started) });
   } catch (error) { next(error); }
 });
 

@@ -551,6 +551,33 @@ describe('static demo attempt integrity', () => {
     expect(localStorage.getItem(storageKey)).toBe(raw);
   });
 
+  it('isolates damaged mock answers at expiry without dropping healthy scores or the original data', async () => {
+    const practice = await demoApi.start({ activityType: 'practice', section: 'VR', mode: 'untimed', questionCount: 4 });
+    const vr = await demoApi.start({ activityType: 'subtest', definitionId: 'phase1-vr-mock' });
+    const dm = await demoApi.start({ activityType: 'subtest', definitionId: 'phase1-dm-mock' });
+    const first = dm.questions.find(q => q.renderer === 'yesno')!;
+    const statementId = first.statements![0].id;
+    const value = { [statementId]: 'Yes' };
+    const deadline = Date.now() - 100;
+    const damaged = [
+      { ...vr, deadline, responses: { [vr.questionIds.VR[0]]: null } },
+      { ...dm, deadline, id: 'bad-statement', responses: { [first.id]: { [statementId]: 'maybe' } } },
+      { ...dm, deadline, id: 'unknown-response', responses: { unknown: 'A' } },
+    ];
+    localStorage.setItem(storageKey, JSON.stringify([practice, ...damaged, { ...dm, deadline, responses: { [first.id]: value } }]));
+    const history = await demoApi.bootstrap();
+    expect(history.unreadableAttempts).toBe(damaged.length);
+    expect(history.attempts).toHaveLength(2);
+    const graded = await demoApi.attempt(dm.id);
+    expect(graded).toMatchObject({ status: 'submitted', submittedAt: new Date(deadline).toISOString(), responses: { [first.id]: value } });
+    expect(graded.score?.unanswered).toBe(dm.questions.length - 1);
+    await expect(demoApi.attempt(vr.id)).rejects.toThrow(/not found/);
+    await expect(demoApi.remove(vr.id)).rejects.toThrow(/not found/);
+    await demoApi.save(practice.id, { currentIndex: 2 });
+    expect((await demoApi.attempt(practice.id)).currentIndex).toBe(2);
+    expect(JSON.parse(localStorage.getItem(storageKey)!).slice(2)).toEqual(damaged);
+  });
+
   it('keeps damaged review fields out of the question renderer and retry inventory', async () => {
     const a = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 1 });
     const saved = await demoApi.submit(a.id);
@@ -740,6 +767,49 @@ describe('static demo attempt integrity', () => {
 
     const valid = await demoApi.start({ activityType: 'subtest', definitionId: 'phase1-vr-mock' });
     expect(valid).toMatchObject({ activityType: 'subtest', definitionId: 'phase1-vr-mock', section: 'VR', mode: 'timed' });
+  });
+
+  it('rejects a late subtest answer after clock rollback and keeps expiry through a storage failure', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance'] });
+    const active = await demoApi.start({ activityType: 'subtest', definitionId: 'phase1-vr-mock' });
+    const [first, second] = active.questionIds.VR;
+    vi.advanceTimersByTime(90_000);
+    vi.setSystemTime(Date.now() - 3_600_000);
+    vi.advanceTimersByTime(269_999);
+    await demoApi.save(active.id, { response: { questionId: first, value: 'A' } });
+    expect((await demoApi.attempt(active.id)).practiceObservedAt).toBe(active.deadline! - 1);
+    vi.advanceTimersByTime(1);
+    const setter = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('Full'); });
+    try {
+      expect((await demoApi.bootstrap()).pendingExpiry).toBe(true);
+      expect((await demoApi.attempt(active.id)).status).toBe('submitted');
+    } finally {
+      setter.mockRestore();
+    }
+    const result = await demoApi.save(active.id, { response: { questionId: second, value: 'B' } });
+    expect(result).toMatchObject({ status: 'submitted', elapsedSeconds: 360, submittedAt: new Date(active.deadline!).toISOString() });
+    expect(result.responses).toEqual({ [first]: 'A' });
+    expect(localStorage.getItem(storageKey)).not.toContain('practiceObservedAt');
+  });
+
+  it('locks each full mock section independently after a rollback and excludes transition time', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance'] });
+    const full = await demoApi.start({ activityType: 'full', definitionId: 'phase1-full-rehearsal' });
+    vi.advanceTimersByTime(60_000);
+    vi.setSystemTime(Date.now() - 3_600_000);
+    vi.advanceTimersByTime(120_000);
+    const locked = await demoApi.attempt(full.id);
+    expect(locked).toMatchObject({ status: 'transition', elapsedSeconds: 180, lockedSections: ['VR'] });
+    expect(locked).not.toHaveProperty('practiceObservedAt');
+    vi.advanceTimersByTime(300_000);
+    const next = await demoApi.beginSection(full.id);
+    expect(next.practiceObservedAt).toBe(Date.now());
+    expect(next.deadline).toBe(Date.now() + 180_000);
+    expect(localStorage.getItem(storageKey)).not.toContain('practiceObservedAt');
+    vi.advanceTimersByTime(12_000);
+    vi.setSystemTime(Date.now() - 60_000);
+    vi.advanceTimersByTime(5_000);
+    expect((await demoApi.endSection(full.id)).elapsedSeconds).toBe(197);
   });
 
   it('preserves a rehearsal if its deadline passes before confirming deletion', async () => {

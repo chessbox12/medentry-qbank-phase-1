@@ -51,19 +51,21 @@ function seenIdsOnLoad(attempt: Attempt) {
   return seen;
 }
 
-async function loadExamAttempt(id: string, isCurrent: () => boolean) {
-  let previousObservation: number | undefined;
+async function loadExamAttempt(id: string, isCurrent: () => boolean, beginAfterSection?: number) {
+  let previous: Attempt | undefined;
   for (let read = 0; read < 2; read++) {
     const sentAt = performance.now();
-    const value = await api.attempt(id);
+    // A slow section start may need confirmation too. Never repeat the POST.
+    const value = read === 0 && beginAfterSection !== undefined
+      ? await api.beginSection(id, beginAfterSection) : await api.attempt(id);
     if (value.status === 'active' && !validResponseMap(value.responses)) {
       throw new Error('Your saved answers could not be read. Please reload the attempt.');
     }
-    if (!isCurrent() || value.activityType !== 'practice' || value.mode !== 'timed'
+    if (!isCurrent() || value.mode !== 'timed'
       || value.status !== 'active' || value.deadline === null) return value;
     const observed = value.practiceObservedAt;
-    if (previousObservation !== undefined &&
-      (observed === undefined || !Number.isSafeInteger(observed) || observed < previousObservation)) break;
+    if (previous && previous.currentSection === value.currentSection &&
+      (observed === undefined || !Number.isSafeInteger(observed) || observed < previous.practiceObservedAt!)) break;
     // A partial rollback can leave wall time between the sample and expiry.
     // The sample was taken during the round trip, not necessarily at receipt.
     // If delivery may have crossed expiry, confirm once before mounting inputs.
@@ -71,9 +73,10 @@ async function loadExamAttempt(id: string, isCurrent: () => boolean) {
     const roundTrip = Math.ceil(performance.now() - sentAt);
     if (observed === undefined || !Number.isSafeInteger(observed) || Date.now() >= value.deadline
       || observed >= value.deadline || observed + roundTrip < value.deadline) return value;
-    previousObservation = observed;
+    previous = value;
   }
-  throw new Error('Could not confirm the remaining Practice time. Please try again.');
+  const activity = previous?.activityType === 'practice' ? 'Practice' : 'rehearsal';
+  throw new Error(`Could not confirm the remaining ${activity} time. Please try again.`);
 }
 
 function examShortcut(event: KeyboardEvent, resetPendingScroll: () => void) {
@@ -162,7 +165,7 @@ export function Exam() {
   const elapsedRef = useRef(0);
   const elapsedBaseRef = useRef(0);
   const elapsedAnchorRef = useRef(0);
-  const practiceNowRef = useRef<(() => number) | null>(null);
+  const timedNowRef = useRef<(() => number) | null>(null);
   const autoRef = useRef(false);
   const saveQueue = useRef(newSaveQueue());
   const transitionAttemptRef = useRef<string | null>(null);
@@ -179,6 +182,24 @@ export function Exam() {
     return () => { mountedRef.current = false; };
   }, []);
   useEffect(() => { attemptRef.current = attempt; }, [attempt]);
+
+  const showAttempt = useCallback((value: Attempt) => {
+    if (value.status === 'submitted') { navigate(`/results/${value.id}`, { replace: true }); return; }
+    // Each full mock section has its own deadline. Anchor the display, visits
+    // and mutation guard to the same observation before mounting its inputs.
+    timedNowRef.current = value.mode === 'timed' && value.status === 'active'
+      ? newPracticeClock(value.practiceObservedAt) : null;
+    const now = timedNowRef.current?.() ?? Date.now();
+    elapsedAnchorRef.current = now;
+    elapsedRef.current = value.elapsedSeconds;
+    elapsedBaseRef.current = value.elapsedSeconds;
+    setElapsed(value.elapsedSeconds);
+    setRemaining(timedNowRef.current && value.deadline !== null
+      ? Math.max(0, Math.ceil((value.deadline - now) / 1000)) : 0);
+    setSeenQuestionIds(seenIdsOnLoad(value));
+    attemptRef.current = value;
+    setAttempt(value);
+  }, [navigate]);
 
   useLayoutEffect(() => {
     if (!id) return;
@@ -202,7 +223,7 @@ export function Exam() {
     elapsedRef.current = 0;
     elapsedBaseRef.current = 0;
     elapsedAnchorRef.current = 0;
-    practiceNowRef.current = null;
+    timedNowRef.current = null;
     autoRef.current = false;
     saveQueue.current = newSaveQueue();
     setSaveError('');
@@ -216,26 +237,12 @@ export function Exam() {
     timeDecisionAttemptRef.current = null;
     void loadExamAttempt(id, () => active && mountedRef.current).then((value) => {
       if (!active || !mountedRef.current) return;
-      if (value.status === 'submitted') { navigate(`/results/${value.id}`, { replace: true }); return; }
-      attemptRef.current = value;
-      setAttempt(value);
-      setSeenQuestionIds(seenIdsOnLoad(value));
-      setElapsed(value.elapsedSeconds);
-      elapsedRef.current = value.elapsedSeconds;
-      elapsedBaseRef.current = value.elapsedSeconds;
-      if (value.activityType === 'practice' && value.mode === 'timed' && value.status === 'active') {
-        practiceNowRef.current = newPracticeClock(value.practiceObservedAt);
-      }
-      const now = practiceNowRef.current?.() ?? Date.now();
-      elapsedAnchorRef.current = now;
-      setRemaining(value.mode === 'timed' && value.status === 'active'
-        ? Math.max(0, Math.ceil(((value.deadline ?? now) - now) / 1000))
-        : 0);
+      showAttempt(value);
     }).catch((cause: unknown) => {
       if (active && mountedRef.current) setError(cause instanceof Error ? cause.message : 'Attempt could not be loaded');
     });
     return () => { active = false; };
-  }, [id, loadVersion, navigate]);
+  }, [id, loadVersion, showAttempt]);
 
   const currentSection = attempt ? (attempt.activityType === 'full' ? sectionOrder[attempt.currentSection] : attempt.section) : null;
   const ids = useMemo(() => currentSection && attempt ? attempt.questionIds[currentSection] : [], [attempt, currentSection]);
@@ -247,7 +254,7 @@ export function Exam() {
   const attemptDeadline = attempt?.deadline;
   const timing = useQuestionTiming(attemptId, question?.id, attemptDeadline ?? null,
     attemptId === id && attemptStatus === 'active' && !prescoreOpen && !navigatorOpen && !reportOpen
-      && !quitOpen && !confirmOpen && !timeExpiredOpen && !submissionBusy && !quitBusy && !timeDecisionBusy, practiceNowRef);
+      && !quitOpen && !confirmOpen && !timeExpiredOpen && !submissionBusy && !quitBusy && !timeDecisionBusy, timedNowRef);
 
   // A submission in another tab or an expired rehearsal can turn an in-flight
   // PATCH into a successful read of a locked attempt. Stop all queued edits,
@@ -453,7 +460,7 @@ export function Exam() {
       elapsedRef.current = value.elapsedSeconds;
       elapsedBaseRef.current = value.elapsedSeconds;
       elapsedAnchorRef.current = Date.now();
-      practiceNowRef.current = null;
+      timedNowRef.current = null;
       setRemaining(0);
       setOvertime(0);
       setTimeExpiredOpen(false);
@@ -500,7 +507,7 @@ export function Exam() {
   useEffect(() => {
     if (!attemptId || attemptStatus !== 'active' || attemptMode !== 'timed') return;
     const update = () => {
-      const now = practiceNowRef.current?.() ?? Date.now();
+      const now = timedNowRef.current?.() ?? Date.now();
       const deadline = attemptDeadline ?? now;
       const value = Math.max(0, Math.ceil((deadline - now) / 1000));
       setRemaining(value);
@@ -548,7 +555,7 @@ export function Exam() {
     const current = attemptRef.current;
     if (!current || current.id !== attemptId || current.status !== 'active' || saveQueue.current.invalidated || submissionAttemptRef.current
       || quitAttemptRef.current || timeDecisionAttemptRef.current || timeExpiredOpen) return null;
-    const mutationInitiatedAt = practiceNowRef.current?.() ?? Date.now();
+    const mutationInitiatedAt = timedNowRef.current?.() ?? Date.now();
     if (current.mode === 'timed' && current.deadline !== null && mutationInitiatedAt >= current.deadline) return null;
     return { current, mutationInitiatedAt };
   }, [attemptId, timeExpiredOpen]);
@@ -599,18 +606,10 @@ export function Exam() {
     transitionAttemptRef.current = attempt.id;
     setTransitionBusy(true);
     try {
-      const value = await api.beginSection(attempt.id, attempt.currentSection);
-      if (!mountedRef.current || queue !== saveQueue.current || attemptRef.current?.id !== attempt.id) return;
-      attemptRef.current = value;
-      setAttempt(value);
-      setSeenQuestionIds(seenIdsOnLoad(value));
-      setElapsed(value.elapsedSeconds);
-      elapsedRef.current = value.elapsedSeconds;
-      elapsedBaseRef.current = value.elapsedSeconds;
-      elapsedAnchorRef.current = Date.now();
-      setRemaining(value.mode === 'timed' && value.status === 'active'
-        ? Math.max(0, Math.ceil(((value.deadline ?? Date.now()) - Date.now()) / 1000))
-        : 0);
+      const isCurrent = () => mountedRef.current && queue === saveQueue.current && attemptRef.current?.id === attempt.id;
+      const value = await loadExamAttempt(attempt.id, isCurrent, attempt.currentSection);
+      if (!isCurrent()) return;
+      showAttempt(value);
       autoRef.current = false;
       setError('');
     } catch (cause) {

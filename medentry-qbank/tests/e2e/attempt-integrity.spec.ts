@@ -547,6 +547,32 @@ test('submitted Bootstrap chronology does not move after an older review edit', 
   expect(olderHistory.updatedAt > olderHistory.submittedAt).toBeTruthy();
 });
 
+test('SQLite mock timing samples follow active sections and stop at the expiry boundary', async ({ request }) => {
+  for (const [activityType, definitionId] of [['subtest', 'phase1-vr-mock'], ['full', 'phase1-full-rehearsal']]) {
+    const created = await request.post(`${api}/attempts`, { data: { activityType, definitionId } });
+    expect(created.status()).toBe(201);
+    const { id } = await created.json();
+    const url = `${api}/attempts/${id}`;
+    const active = await (await request.get(url)).json();
+    expect(active.practiceObservedAt).toBeGreaterThanOrEqual(active.activeStartedAt);
+    expect(active.practiceObservedAt).toBeLessThan(active.deadline);
+    const { deadline } = await (await request.post(`${api}/test/expire/${id}`)).json();
+    const endpoint = activityType === 'full' ? '/section/submit' : '/submit';
+    const finished = await (await request.post(url + endpoint)).json();
+    expect(finished).not.toHaveProperty('practiceObservedAt');
+    if (activityType === 'subtest') {
+      expect(finished).toMatchObject({ status: 'submitted', submittedAt: new Date(deadline).toISOString(), elapsedSeconds: 360 });
+    } else {
+      expect(finished).toMatchObject({ status: 'transition', elapsedSeconds: 180, lockedSections: ['VR'] });
+      const next = await (await request.post(url + '/section/begin')).json();
+      expect(next).toMatchObject({ status: 'active', currentSection: 1, elapsedSeconds: 180 });
+      expect(next.practiceObservedAt).toBeGreaterThanOrEqual(next.activeStartedAt);
+      expect(next.deadline - next.activeStartedAt).toBe(180_000);
+      expect((await (await request.get(url)).json()).practiceObservedAt).toBeGreaterThanOrEqual(next.practiceObservedAt);
+    }
+  }
+});
+
 test('Full Mock Time Taken counts active sections and excludes transition waiting', async ({ page, request }) => {
   const created = await request.post(`${api}/attempts`, { data: { activityType: 'full', definitionId: 'phase1-full-rehearsal' } });
   expect(created.status()).toBe(201);

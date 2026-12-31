@@ -2,16 +2,21 @@ import { BANK_VERSION, definitions, publicQuestion, questionIds as rehearsalIds,
 import { activePracticeQuestion, practiceIds as questionIds, practiceQuestion as questionById, retryableIds } from './practiceBank.js';
 import type { Attempt, Bootstrap, ResponseValue, Section } from './types.js';
 import { assertMockSection } from '../server/mock-section.js';
-import { assertValidQuestionResponse, practiceVisits, updatedFlags } from '../server/response-validation.js';
+import { assertValidQuestionResponse, isValidQuestionResponse, practiceVisits, updatedFlags } from '../server/response-validation.js';
 import { AttemptCompleted, historySummary, practiceCoverage } from '../server/history.js';
 import { practiceClocks } from '../server/practice-clock.js';
 import { practiceFilter } from '../server/practice-selection.js';
 import { activePracticeIds, completePassageGroups, retrySelection, leastSeenFirst, practiceAvailability, readableQuestion, readableReview, retryInventory, validateDmCategories, validatePracticeCount } from '../server/practice-selection.js';
 
 const clocks = practiceClocks();
-function practiceNow(attempt: Attempt) {
-  return attempt.activityType === 'practice' && attempt.mode === 'timed' && attempt.status === 'active'
-    ? clocks.now(attempt.id) : Date.now();
+// Another tab can start the next section while this tab still has an
+// elapsed-time anchor for the previous one.
+function clockKey(attempt: Attempt) {
+  return attempt.activityType === 'full' ? attempt.id + ':' + attempt.currentSection : attempt.id;
+}
+function timedNow(attempt: Attempt) {
+  return attempt.mode === 'timed' && attempt.status === 'active'
+    ? clocks.now(clockKey(attempt)) : Date.now();
 }
 
 const sections: Section[] = ['VR', 'DM', 'QR', 'SJT'];
@@ -125,8 +130,9 @@ function emptyQuestionMap(): Record<Section, string[]> {
 
 type AttemptStore = { attempts: Attempt[]; unreadable: unknown[]; raw: string | null };
 
-// Check the fields History and the expiry handler must iterate. Individual
-// answers and review snapshots have their own per-question recovery paths.
+// A mock can be graded automatically on any read. Keep damaged, unfinished
+// mocks in storage without grading them or blocking the rest of History.
+// Practice and submitted snapshots retain their per-question recovery paths.
 function readableAttempt(row: unknown): row is Attempt {
   if (!row || typeof row !== 'object' || Array.isArray(row)) return false;
   const a = row as Attempt;
@@ -151,6 +157,11 @@ function readableAttempt(row: unknown): row is Attempt {
     && Array.isArray(a.questions) && a.questions.length === ids.length && new Set(ids).size === ids.length
     && a.questions.every((q, i) => readableQuestion(q) && q.id === ids[i] && a.questionIds[q.section]?.includes(q.id))
     && !!a.responses && typeof a.responses === 'object' && !Array.isArray(a.responses)
+    && (a.activityType === 'practice' || a.bankVersion !== BANK_VERSION
+      || Object.entries(a.responses).every(([id, value]) => {
+        const question = a.questions.find(q => q.id === id);
+        return !!question && isValidQuestionResponse(question, value);
+      }))
     && Array.isArray(a.lockedSections) && a.lockedSections.every(s => sections.includes(s))
     && Number.isFinite(a.elapsedSeconds) && a.elapsedSeconds >= 0
     && (a.activeStartedAt == null || Number.isFinite(a.activeStartedAt))
@@ -192,6 +203,10 @@ function writeAttempts(store: AttemptStore, allowPendingExpiry = false) {
     throw error;
   }
   store.raw = saved;
+  // Retain the anchor when a quota error leaves expiry pending on disk.
+  for (const attempt of store.attempts) {
+    if (attempt.status !== 'active' || attempt.mode !== 'timed') clocks.release(clockKey(attempt));
+  }
   return true;
 }
 
@@ -305,8 +320,8 @@ function finalize(attempt: Attempt, submittedAt = new Date().toISOString()) {
 
 function expire(attempt: Attempt) {
   if (attempt.status !== 'submitted' && attempt.bankVersion !== BANK_VERSION) return attempt;
-  if (attempt.status !== 'active' || attempt.mode !== 'timed' || !attempt.deadline || attempt.deadline > Date.now()) return attempt;
   if (attempt.activityType === 'practice') return attempt;
+  if (attempt.status !== 'active' || attempt.mode !== 'timed' || !attempt.deadline || attempt.deadline > timedNow(attempt)) return attempt;
   if (attempt.activityType === 'full' && attempt.currentSection < sections.length - 1) {
     const current = sections[attempt.currentSection];
     const endedAt = attempt.deadline;
@@ -318,7 +333,7 @@ function expire(attempt: Attempt) {
       activeStartedAt: null,
       elapsedSeconds: elapsedAtEnd(attempt, endedAt),
       lockedSections: attempt.lockedSections.includes(current) ? attempt.lockedSections : [...attempt.lockedSections, current],
-      updatedAt: new Date().toISOString(),
+      updatedAt: new Date(endedAt).toISOString(),
     };
   }
   return finalize(attempt, new Date(attempt.deadline).toISOString());
@@ -422,7 +437,7 @@ function createAttempt(input: StartInput) {
   };
   attempts.unshift(attempt);
   writeAttempts(store);
-  practiceNow(attempt);
+  timedNow(attempt);
   return structuredClone(attempt);
 }
 
@@ -498,8 +513,8 @@ export const demoApi = {
     .map(attempt => [attempt.id, attempt])),
   attempt: async (id: string) => {
     const { attempt } = withExpiry(id, true);
-    if (attempt.activityType === 'practice' && attempt.mode === 'timed' && attempt.status === 'active') {
-      return structuredClone({ ...attempt, practiceObservedAt: practiceNow(attempt) });
+    if (attempt.mode === 'timed' && attempt.status === 'active') {
+      return structuredClone({ ...attempt, practiceObservedAt: timedNow(attempt) });
     }
     const snapshot = structuredClone(attempt);
     // Older rehearsals stored illustrative percentages. Do not present
@@ -514,7 +529,7 @@ export const demoApi = {
     if (record.attempt.activityType === 'full') {
       assertMockSection(input.expectedSectionIndex, record.attempt.currentSection, record.attempt.status === 'active');
     }
-    const receivedAt = practiceNow(record.attempt);
+    const receivedAt = timedNow(record.attempt);
     const reachedTimedPracticeBoundary = assertTimedPracticeMutationBoundary(record.attempt, input, receivedAt);
     if (reachedTimedPracticeBoundary
       && input.reserveQuestions !== true
@@ -572,10 +587,8 @@ export const demoApi = {
     if (record.attempt.activityType === 'full' && record.attempt.currentSection < sections.length - 1 && record.attempt.status !== 'submitted') {
       throw new Error('Complete each full-mock section before final submission');
     }
-    const result = saveAttempt(record.store, record.index,
-      finalize(record.attempt, new Date(practiceNow(record.attempt)).toISOString()));
-    clocks.release(id);
-    return result;
+    return saveAttempt(record.store, record.index,
+      finalize(record.attempt, new Date(timedNow(record.attempt)).toISOString()));
   },
   switchToUntimed: async (id: string) => {
     const record = withExpiry(id);
@@ -583,14 +596,14 @@ export const demoApi = {
     if (attempt.activityType !== 'practice' || attempt.status !== 'active' || attempt.mode !== 'timed') {
       throw new Error('Only an active timed Practice attempt can switch to untimed mode');
     }
-    const switchedAt = practiceNow(attempt);
+    const switchedAt = timedNow(attempt);
     if (!attempt.deadline || attempt.deadline > switchedAt) {
       throw new Error('Timed mode can only be changed after time expires');
     }
     const startedAt = attempt.activeStartedAt ?? new Date(attempt.createdAt).getTime();
     const elapsedSeconds = attempt.elapsedSeconds
       + Math.max(1, Math.ceil(Math.max(0, switchedAt - startedAt) / 1000));
-    const result = saveAttempt(record.store, record.index, {
+    return saveAttempt(record.store, record.index, {
       ...attempt,
       mode: 'untimed',
       deadline: null,
@@ -598,8 +611,6 @@ export const demoApi = {
       elapsedSeconds,
       updatedAt: new Date(switchedAt).toISOString(),
     });
-    clocks.release(id);
-    return result;
   },
   endSection: async (id: string, expectedSectionIndex?: number) => {
     const record = withExpiry(id);
@@ -607,9 +618,11 @@ export const demoApi = {
     if (attempt.activityType !== 'full') throw new Error('Only full mocks have section handoffs');
     assertMockSection(expectedSectionIndex, attempt.currentSection);
     if (attempt.status === 'submitted' || attempt.status === 'transition') return structuredClone(attempt);
-    if (attempt.currentSection >= sections.length - 1) return saveAttempt(record.store, record.index, finalize(attempt));
+    const endedAt = timedNow(attempt);
+    if (attempt.currentSection >= sections.length - 1) {
+      return saveAttempt(record.store, record.index, finalize(attempt, new Date(endedAt).toISOString()));
+    }
     const current = sections[attempt.currentSection];
-    const endedAt = Date.now();
     return saveAttempt(record.store, record.index, {
       ...attempt,
       status: 'transition',
@@ -618,7 +631,7 @@ export const demoApi = {
       activeStartedAt: null,
       elapsedSeconds: elapsedAtEnd(attempt, endedAt),
       lockedSections: attempt.lockedSections.includes(current) ? attempt.lockedSections : [...attempt.lockedSections, current],
-      updatedAt: new Date().toISOString(),
+      updatedAt: new Date(endedAt).toISOString(),
     });
   },
   beginSection: async (id: string, expectedSectionIndex?: number) => {
@@ -628,7 +641,7 @@ export const demoApi = {
     if (attempt.activityType !== 'full' || attempt.status !== 'transition') throw new Error('No section transition is pending');
     const currentSection = Math.min(attempt.currentSection + 1, sections.length - 1);
     const activeStartedAt = Date.now();
-    return saveAttempt(record.store, record.index, {
+    const next = saveAttempt(record.store, record.index, {
       ...attempt,
       status: 'active',
       transitionPending: false,
@@ -638,6 +651,7 @@ export const demoApi = {
       activeStartedAt,
       updatedAt: new Date().toISOString(),
     });
+    return { ...next, practiceObservedAt: timedNow(next) };
   },
   retry: async (id: string, requestedSection?: Section) => {
     const attempt = withExpiry(id).attempt;
@@ -660,6 +674,6 @@ export const demoApi = {
     }
     record.store.attempts.splice(record.index, 1);
     writeAttempts(record.store);
-    clocks.release(id);
+    clocks.release(clockKey(record.attempt));
   },
 };

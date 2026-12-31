@@ -2907,6 +2907,64 @@ test('a delayed rehearsal exit cannot navigate away from a newer route', async (
   }
 });
 
+for (const [activityType, definitionId] of [['subtest', 'phase1-vr-mock'], ['full', 'phase1-full-rehearsal']]) {
+  test(`timed ${activityType} rehearsal blocks edits across clock rollback before the expiry tick`, async ({ page, request }) => {
+    const root = 'http://127.0.0.1:4173/api';
+    const created = await request.post(root + '/attempts', { data: { activityType, definitionId } });
+    expect(created.ok()).toBeTruthy();
+    const { id, deadline } = await created.json() as Attempt;
+    const path = '/api/attempts/' + id;
+    const edits: string[] = [];
+    try {
+      await page.clock.install({ time: new Date(deadline! - 60_000) });
+      await page.clock.pauseAt(new Date(deadline! - 10_000));
+      // Make the observation newer than the browser clock on both the initial
+      // read and the next section's POST. Expiry is between 250 ms ticks.
+      await page.route('**' + path + '**', async route => {
+        const req = route.request();
+        if (req.method() === 'PATCH') edits.push(req.method());
+        if (req.method() !== 'GET' && !req.url().endsWith('/section/begin')) return route.continue();
+        const response = await route.fetch();
+        const value = await response.json() as Attempt;
+        if (value.status !== 'active') return route.fulfill({ response });
+        return route.fulfill({ response, json: { ...value, practiceObservedAt: value.deadline! - 4_550 } });
+      });
+      await page.goto('/attempt/' + id);
+      const timer = page.getByRole('timer');
+      await expect(timer).toHaveText('Time remaining 00:05');
+      await page.clock.setSystemTime(new Date(deadline! - 3_600_000));
+      await page.clock.runFor(1_300);
+      await expect(timer).toHaveText('Time remaining 00:04');
+      expect((await request.post(root + '/test/expire/' + id)).ok()).toBeTruthy();
+      await page.clock.runFor(3_300);
+      await expect(timer).toHaveText('Time remaining 00:01');
+      await page.evaluate(() => {
+        document.querySelector<HTMLInputElement>('.option-row input')!.click();
+        document.querySelector<HTMLButtonElement>('[aria-label="Flag for review"]')!.click();
+        document.querySelector<HTMLButtonElement>('.next-button')!.click();
+      });
+      await expect(page.locator('.option-row input').first()).not.toBeChecked();
+      await expect(page.getByRole('button', { name: 'Flag for review' })).toHaveAttribute('aria-pressed', 'false');
+      await expect(page.locator('.exam-status')).toContainText('1 of');
+      await page.clock.runFor(250);
+      if (activityType === 'full') {
+        const start = page.getByRole('button', { name: 'START NEXT SECTION' });
+        await expect(start).toBeVisible();
+        await start.dispatchEvent('click');
+        await expect(page.locator('.question-layout.question-dm')).toBeVisible();
+        await expect(timer).toHaveText('Time remaining 00:05');
+        await page.clock.runFor(1_300);
+        await expect(timer).toHaveText('Time remaining 00:04');
+      } else await expect(page).toHaveURL('/results/' + id);
+      await expect(page.getByRole('button', { name: 'Switch to untimed mode' })).toHaveCount(0);
+      expect(edits).toEqual([]);
+    } finally {
+      await page.unroute('**' + path + '**');
+      await request.delete(root + '/attempts/' + id);
+    }
+  });
+}
+
 test('an expired full rehearsal cannot carry an open Quit confirmation into the next section', async ({ page, request }) => {
   const root = 'http://127.0.0.1:4173/api';
   const created = await request.post(root + '/attempts', { data: { activityType: 'full', definitionId: 'phase1-full-rehearsal' } });
