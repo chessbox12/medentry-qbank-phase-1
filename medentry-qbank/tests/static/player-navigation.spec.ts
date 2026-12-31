@@ -72,6 +72,27 @@ test('Yes and No stay usable on a phone with Timing Trainer open', async ({ page
       })).toBe(true);
     }
   }
+  // Keep the two choices and the current answer usable after rotation.
+  const tools = page.getByRole('group', { name: 'Question tools' });
+  for (const [width, height, maxHeight] of [[320, 540, 88], [480, 320, 48], [568, 320, 48]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => tools.evaluate(el => el.getBoundingClientRect().height)).toBeLessThanOrEqual(maxHeight);
+    await expect(tools).toBeInViewport({ ratio: 1 });
+    await expect(targets.last()).toBeFocused();
+    await expect.poll(() => targets.last().evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el;
+    })).toBe(true);
+  }
+  for (const value of ['Yes', 'No']) {
+    await page.keyboard.press('Tab');
+    const choice = bank.getByRole('button', { name: value });
+    await expect(choice).toBeFocused();
+    await expect.poll(() => choice.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return [r.top + 2, r.bottom - 2].every(y => document.elementFromPoint(r.left + r.width / 2, y) === el);
+    })).toBe(true);
+  }
   await page.setViewportSize({ width: 390, height: 844 });
   await bank.getByText('No', { exact: true }).click();
   await page.mouse.move(105, 340);
