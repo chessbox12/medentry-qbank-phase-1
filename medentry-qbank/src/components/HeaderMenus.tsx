@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { Bell, ChevronDown, Compass, LogOut, Moon, Settings, ShoppingBag, Sun, User } from 'lucide-react';
 import { useAppState } from '../context';
 import { restoreTheme, themeKey } from '../theme';
-import { calendarResources, dayKey, parsePlan, planKey } from '../calendarResources';
+import { calendarResources, parsePlan, planKey } from '../calendarResources';
+import { studyTime, watchStudyMinute } from '../studyTime';
 import { useProfile } from '../profile';
 
 const accountLinks = [
@@ -71,17 +72,26 @@ export function HeaderMenus({ dismissNavigation }: { dismissNavigation: () => vo
     };
   }, [panel]);
 
-  function toggle(which: Panel) {
-    if (which === 'notifications' && profile.reminders) {
+  useEffect(() => {
+    if (panel !== 'notifications' || !profile.reminders) return;
+    const refresh = () => {
       try {
-        const now = new Date();
-        const cutoff = dayKey(now) + ' ' + now.toTimeString().slice(0, 5);
+        const { date, time } = studyTime(profile.timezone, Date.now());
+        const cutoff = date + ' ' + time;
         const plan = parsePlan(localStorage.getItem(planKey)) ?? [];
-        const item = plan.find(s => s.date + ' ' + s.time >= cutoff);
-        const resource = item && calendarResources(data ?? null).find(r => r.id === item.resource);
+        const resources = new Map(calendarResources(data ?? null).map(r => [r.id, r]));
+        const item = plan.find(s => s.date + ' ' + s.time >= cutoff && resources.has(s.resource));
+        const resource = item && resources.get(item.resource);
         setNextSession(item && resource ? resource.title + ' · ' + item.date + ' ' + item.time : '');
       } catch { setNextSession(''); }
-    }
+    };
+    const sync = (event: StorageEvent) => { if (event.key === planKey || !event.key) refresh(); };
+    const stop = watchStudyMinute(refresh);
+    window.addEventListener('storage', sync);
+    return () => { stop(); window.removeEventListener('storage', sync); };
+  }, [panel, profile.reminders, profile.timezone, data]);
+
+  function toggle(which: Panel) {
     dismissNavigation();
     setWarning('');
     setPanel(panel === which ? undefined : which);

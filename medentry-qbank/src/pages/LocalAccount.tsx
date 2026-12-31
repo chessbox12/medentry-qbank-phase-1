@@ -3,6 +3,7 @@ import { Link, NavLink, Navigate, useLocation, useParams } from 'react-router-do
 import { BookOpen, CalendarDays, ChartNoAxesCombined, ChevronRight, CircleCheck, ListChecks, MessageCircle } from 'lucide-react';
 import { Shell } from '../components/Shell';
 import { useAppState } from '../context';
+import { studyZones, useStudyClock } from '../studyTime';
 import { useProfile, saveProfile, type Profile } from '../profile';
 import '../styles/local-account.css';
 
@@ -54,6 +55,7 @@ function Contact() {
 const tabs=['Online Platform Options','UCAT Practice Mocks','Notifications'];
 function Options({ update }: { update: (fields:Partial<Profile>)=>void }) {
   const info = useProfile();
+  const clock = useStudyClock(info.timezone);
   const [tab, select] = useState(0);
   function toggle(name:string, key:'accessible'|'hideRanks'|'notifications'|'zoom'|'reminders') {
     return <label className="local-switch">{name}<input type="checkbox" role="switch" checked={info[key]}
@@ -69,9 +71,10 @@ function Options({ update }: { update: (fields:Partial<Profile>)=>void }) {
     <div role="tabpanel" id="account-options" aria-labelledby={'prefs-'+tab}>
       {tab===0 && <>
         <label>Timezone<select value={info.timezone} onChange={e=>update({timezone:e.target.value})}>
-          {['Local time','Australia/Melbourne','Australia/Sydney','Australia/Perth','Australia/Adelaide','Australia/Brisbane','Asia/Seoul','Europe/London','Pacific/Auckland'].map(zone=>
+          {studyZones.map(zone=>
             <option key={zone}>{zone}</option>)}</select></label>
-        <p>Study clock · {new Intl.DateTimeFormat('en-AU',{timeStyle:'short',timeZone: ['Australia/Melbourne','Australia/Sydney','Australia/Perth','Australia/Adelaide','Australia/Brisbane','Asia/Seoul','Europe/London','Pacific/Auckland'].includes(info.timezone)?info.timezone:undefined}).format(new Date())}</p>
+        <p>Study clock · {clock.label}</p>
+        <p>Calendar and reminders use this timezone. A session planned for 09:30 stays at 09:30 when you change zones.</p>
         {toggle('Colour Accessibility Mode','accessible')}
       </>}
       {tab===1 && <>{toggle('Zoom In/Out Buttons','zoom')}{toggle('Hide Percentile Rankings/Scaled Scores','hideRanks')}

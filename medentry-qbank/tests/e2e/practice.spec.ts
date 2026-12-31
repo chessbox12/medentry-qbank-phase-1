@@ -154,6 +154,8 @@ test('Category warnings follow topic progress and can be inspected without selec
   const tip = page.getByRole('tooltip');
   await expect(almost.locator('.topic-warning')).toHaveCSS('color', 'rgb(32, 32, 32)');
   await expect(done.locator('.topic-warning')).toHaveCSS('color', 'rgb(242, 71, 58)');
+  await expect(done.locator('svg')).toHaveCSS('width', '16px');
+  await expect(done.locator('svg')).toHaveCSS('color', 'rgb(242, 71, 58)');
   await almost.locator('svg').hover();
   await expect(tip).toContainText('16 of 20');
   await expect(tip).toHaveCSS('width', '280px');
@@ -275,6 +277,29 @@ test('QR Category and Time reflow around a two-digit pending count', async ({ pa
   }
 });
 
+test('DM reserves the warning width only on topics approaching completion', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route('**/api/bootstrap', async route => {
+    const response = await route.fetch();
+    const state = await response.json() as Bootstrap;
+    const progress = { 'Interpreting Information': 16, Syllogisms: 20 };
+    state.categoryCounts.DM = { ...state.categoryCounts.DM, 'Interpreting Information': 20, Syllogisms: 20 };
+    state.categoryProgress = { DM: progress };
+    await route.fulfill({ response, json: state });
+  });
+  await page.goto('/ucat/qbank/practice/subtest');
+  await page.getByRole('button', { name: /^Decision Making/ }).click();
+  for (const i of [0, 1]) {
+    const option = page.locator('.category-option').nth(i);
+    await expect(option.locator('.topic-warning svg')).toHaveCSS('width', '16px');
+    await expect.poll(() => roundedBox(option.locator('input + span'))).toMatchObject({ x: 93, width: 220, height: 48 });
+    await option.locator('input').focus();
+    await expect(page.getByRole('tooltip')).toContainText(i ? '20 of 20' : '16 of 20');
+    await expect(option.locator('input')).not.toBeChecked();
+  }
+  await expectNoHorizontalOverflow(page);
+});
+
 test('DM keeps up to four specific categories through Back, resize, reload and an untimed start', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 920 });
   await page.goto('/ucat/qbank/practice/subtest');
@@ -296,6 +321,12 @@ test('DM keeps up to four specific categories through Back, resize, reload and a
   await expect(summary).toContainText(visibleName(chosen[0]));
   await expect(options.first()).toBeFocused();
   await expect.poll(() => roundedBox(page.locator('.category-option span').first())).toMatchObject({ x: 645, height: 24 });
+  // Avenir Next and Arial give the second label different natural widths.
+  // Compare the mobile text with its own unwrapped desktop measurement.
+  const freshLabels = page.locator('.category-option input + span');
+  const second = await freshLabels.nth(1).boundingBox();
+  expect(second!.height).toBe(24);
+  expect(second!.width).toBeGreaterThan(220);
   for (let i = 1; i < 4; i++) {
     await options.nth(i).check();
     await expect(next).toBeEnabled();
@@ -316,9 +347,11 @@ test('DM keeps up to four specific categories through Back, resize, reload and a
   await expect(page.locator('.category-option input:checked')).toHaveCount(4);
   await expect(options.nth(4)).not.toBeChecked();
   await expect.poll(() => roundedBox(all)).toMatchObject({ x: 40, width: 310, height: 98 });
-  for (const i of [0, 1]) {
-    await expect.poll(() => roundedBox(page.locator('.category-option span').nth(i))).toMatchObject({ x: 93, width: 220, height: 48 });
-  }
+  await expect(page.locator('.category-option .topic-warning')).toHaveCount(0);
+  await expect.poll(() => roundedBox(freshLabels.first())).toMatchObject({ x: 93, width: 244, height: 48 });
+  await expect.poll(() => roundedBox(freshLabels.nth(1))).toMatchObject({
+    x: 93, width: Math.min(244, Math.round(second!.width)), height: second!.width > 244 ? 48 : 24,
+  });
   await options.first().focus();
   for (const width of [320, 1024, 390]) {
     await page.setViewportSize({ width, height: 844 });
@@ -797,8 +830,7 @@ test('Practice step and control transitions stay coherent and honor reduced moti
   // Chrome may serialize the same alignment as flow-start in this flex row.
   await expect(category).toHaveCSS('justify-content', /^(flex|flow)-start$/);
   await expect(category).toHaveCSS('column-gap', '8px');
-  await expect(category.locator('svg')).toHaveCSS('width', '16px');
-  await expect(category.locator('svg')).toHaveCSS('color', 'rgb(242, 71, 58)');
+  await expect(category.locator('svg')).toHaveCount(0);
   await category.hover();
   await expect(category).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, -2)');
 

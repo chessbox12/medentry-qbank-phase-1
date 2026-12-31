@@ -2,6 +2,38 @@ import { expect, test } from '@playwright/test';
 
 const base = '/medentry-qbank-phase-1/ucat';
 
+test('Calendar, study clock and notifications use the chosen timezone across midnight', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-31T12:58:00Z') });
+  await page.clock.pauseAt(new Date('2026-12-31T12:58:59Z'));
+  await page.goto('/medentry-qbank-phase-1/profile/settings');
+  const zone = page.getByRole('combobox', { name: 'Timezone' });
+  await zone.selectOption('Australia/Melbourne');
+  const clock = page.getByText(/Study clock/);
+  await expect(clock).toContainText('11:58');
+  await page.clock.runFor(1000);
+  await expect(clock).toContainText('11:59');
+  await page.evaluate(() => localStorage.setItem('ucat.calendar.v1', JSON.stringify([
+    { id: 'past', resource: 'trainer-arithmetic', date: '2026-12-31', time: '23:30' },
+    { id: 'removed', resource: 'attempt-gone', date: '2027-01-01', time: '00:00' },
+    { id: 'next', resource: 'trainer-inference', date: '2027-01-01', time: '00:00' },
+    { id: 'later', resource: 'trainer-syllogisms', date: '2027-01-01', time: '00:30' },
+  ])));
+  await page.goto(base + '/calendar');
+  const heading = page.locator('.calendar-month-navigation h2');
+  const today = page.locator('.calendar-grid [aria-current="date"]');
+  await expect(heading).toHaveText('December 2026');
+  await expect(today).toHaveText('31');
+  await page.getByRole('button', { name: 'Notifications' }).click();
+  const next = page.getByRole('link', { name: /Upcoming study session/ });
+  await expect(next).toContainText('Inference Trainer');
+  await page.clock.runFor(60_000);
+  await expect(heading).toHaveText('January 2027');
+  await expect(today).toHaveText('1');
+  await expect(next).toContainText('Inference Trainer');
+  await page.clock.runFor(60_000);
+  await expect(next).toContainText('Syllogisms Trainer');
+});
+
 test('Plan, reopen, move, launch and remove a browser-only session on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(base + '/calendar');

@@ -38,7 +38,9 @@ import LiveTeachingPage from './TeachingLocal';
 import { Shell, activityNames, sectionNames } from '../components/Shell';
 import { WorkHeatMap, workCounts } from '../components/WorkHeatMap';
 import { useAppState } from '../context';
-import { calendarResources, filterResources, resourceTypes, type CalendarResource } from '../calendarResources';
+import { calendarResources, filterResources, planDate, resourceTypes, type CalendarResource } from '../calendarResources';
+import { useProfile } from '../profile';
+import { useStudyClock } from '../studyTime';
 import { PlanButton, StudyCell, StudyPlanner } from '../components/StudyPlanner';
 import type { HistoryItem } from '../types';
 import { historySearch } from '../../server/history';
@@ -637,8 +639,11 @@ function CalendarResources({ items }: { items: CalendarResource[] }) {
 function CalendarPage() {
   const { data } = useAppState();
   const resources = calendarResources(data);
-  const [today, setToday] = useState(() => new Date());
-  const [anchor, setAnchor] = useState(today);
+  const { timezone } = useProfile();
+  const clock = useStudyClock(timezone);
+  const today = planDate(clock.date)!;
+  const [selectedDay, setAnchor] = useState<Date>();
+  const anchor = selectedDay ?? today;
   const [view, setView] = useState<'month' | 'week'>('month');
   const days = calendarDays(anchor, view);
   const label = view === 'month' ? monthFormatter.format(anchor) : weekFormatter.formatRange(days[0], days[6]).replace(/\s+/g, ' ');
@@ -659,15 +664,10 @@ function CalendarPage() {
     };
   }, []);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => setToday(new Date()), dateOffset(today, 1).getTime() - Date.now() + 1);
-    return () => window.clearTimeout(timer);
-  }, [today]);
-
   function move(offset: number) {
-    setAnchor((day) => view === 'week'
-      ? dateOffset(day, offset * 7)
-      : new Date(day.getFullYear(), day.getMonth() + offset, 1));
+    setAnchor(view === 'week'
+      ? dateOffset(anchor, offset * 7)
+      : new Date(anchor.getFullYear(), anchor.getMonth() + offset, 1));
   }
 
   return <Shell>
@@ -682,7 +682,7 @@ function CalendarPage() {
             <button type="button" className="calendar-icon-button" aria-label={`Next ${view}`} title={`Next ${view}`} onClick={() => move(1)}><ChevronRight size={16} aria-hidden="true" /></button>
           </div>
           <h2 aria-live="polite">{label}</h2>
-          <button type="button" className="calendar-today" disabled={current} title={`This ${view}`} onClick={() => setAnchor(today)}>TODAY</button>
+          <button type="button" className="calendar-today" disabled={current} title={`This ${view}`} onClick={() => setAnchor(undefined)}>TODAY</button>
           <div className="calendar-view-controls" role="group" aria-label="Calendar view">
             <button type="button" aria-pressed={view === 'month'} onClick={() => setView('month')}>MONTH</button>
             <button type="button" aria-pressed={view === 'week'} onClick={() => setView('week')}>WEEK</button>
