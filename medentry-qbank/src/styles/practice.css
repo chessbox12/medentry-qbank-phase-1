@@ -21,6 +21,7 @@ dialog.clear-attempt-dialog::backdrop { background: rgb(0 0 0 / 45%); }
 .setup-content-category > h2,
 .setup-content-category .category-card { color: #202020; }
 .setup-content-category .category-card {
+  position: relative;
   justify-content: flex-start;
   gap: 8px;
   transition: all 300ms cubic-bezier(.4, 0, .2, 1);
@@ -233,10 +234,15 @@ dialog.clear-attempt-dialog::backdrop { background: rgb(0 0 0 / 45%); }
 .switch-row:has(input:disabled) { cursor: not-allowed; }
 .switch-row input:focus-visible + i { outline: 2px solid #2e72a8; outline-offset: 3px; }
 .practice-page .switch-row input { width:40px; height:24px; margin:0; cursor:pointer; z-index:1; }
+.mobile-practice-options { display:none; }
 @media (max-width:768px) {
-  /* Keep the back link and step title directly below the attempt banner. */
-  .practice-page .practice-layout { reading-flow: grid-rows; }
-  .practice-page .setup-rail { grid-row:2; display:flex; flex-wrap:wrap; min-height:0; border:0; padding:0 16px 16px; }
+  .practice-page .practice-heading { position:relative; }
+  .mobile-practice-options {
+    display:block; position:absolute; top:10px; right:16px; min-height:44px;
+    border:0; background:transparent; color:var(--red); padding:0 8px;
+    font-size:14px; font-weight:600; cursor:pointer;
+  }
+  .practice-page .setup-rail[data-mobile-open="true"] { display:flex; flex-wrap:wrap; min-height:0; border:0; padding:0 16px 12px; }
   .practice-page .setup-step { display:none; }
   .practice-page .practice-preference { margin:0; flex:1 1 210px; min-width:0; }
   .practice-page .practice-switch .switch-row { padding:10px 0 10px 8px; }

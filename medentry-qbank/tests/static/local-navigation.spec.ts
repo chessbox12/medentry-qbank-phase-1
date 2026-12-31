@@ -49,6 +49,9 @@ test('settings affect practice, mock metrics and sign out without using a mock',
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.goto(base+'/ucat/qbank/practice/subtest');
   await page.setViewportSize({width:390,height:844});
+  const preferences = page.getByRole('button', {name:'Practice options'});
+  await expect(preferences).toHaveAttribute('aria-expanded', 'false');
+  await preferences.click();
   const adapt=page.getByRole('checkbox',{name:'Power Up with AI'});
   await adapt.check();
   await page.getByRole('button',{name:/^Verbal Reasoning/}).click();
@@ -57,6 +60,9 @@ test('settings affect practice, mock metrics and sign out without using a mock',
   await expect(page.getByRole('button',{name:/2 mins, 30 seconds — 4 Questions/})).toBeVisible();
   await page.getByRole('checkbox',{name:'Retry incorrect'}).check();
   await expect(adapt).not.toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(preferences).toBeFocused();
+  await expect(preferences).toHaveText('Retry on');
   await page.getByRole('button',{name:'Account menu'}).click();
   await page.getByRole('menuitem',{name:'Log out'}).click();
   await expect(page.getByRole('heading',{name:'Session ended'})).toBeVisible();

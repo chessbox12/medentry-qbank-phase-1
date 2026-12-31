@@ -172,6 +172,9 @@ export function Practice() {
   const [retryIncorrect, setRetryIncorrect] = useState(false);
   const [adaptive,setAdaptive] = useState(false);
   const [hint,setHint] = useState<'adaptive'|'retry'>();
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const optionsToggle = useRef<HTMLButtonElement>(null);
+  const optionsId = useId();
   const profile = useProfile();
   const extraTime = [7/6, 1.25].includes(profile.extraTime) ? profile.extraTime : 1;
   const recommendation = useMemo(()=>practiceLevel(data,activeSection),[data,activeSection]);
@@ -499,6 +502,11 @@ export function Practice() {
       <div className="page-card practice-page">
         <div className={`practice-heading ${incomplete.length > 0 ? 'has-incomplete' : ''}`}>
           <h1>Practice</h1>
+          <button type="button" className="mobile-practice-options" ref={optionsToggle}
+            aria-label="Practice options" aria-controls={optionsId} aria-expanded={optionsOpen}
+            onClick={() => setOptionsOpen(value => !value)}>
+            {optionsOpen ? 'Close options' : adaptive ? 'Adaptive on' : retryIncorrect ? 'Retry on' : 'Options'}
+          </button>
           {import.meta.env.DEV && import.meta.env.VITE_SAVED_REVIEW === 'true' &&
             <Link className="button outline" to="/ucat/qbank/saved">Review saved questions</Link>}
           {incomplete.length > 0 && <div className="incomplete-banner">
@@ -513,7 +521,12 @@ export function Practice() {
           </div>}
         </div>
         <div className="practice-layout">
-          <aside className="setup-rail">
+          <aside className="setup-rail" id={optionsId} data-mobile-open={optionsOpen}
+            onKeyDown={event => {
+              if (event.key !== 'Escape' || !optionsToggle.current?.getClientRects().length) return;
+              setOptionsOpen(false);
+              optionsToggle.current.focus();
+            }}>
             <button type="button" aria-current={step === 'subtest' ? 'step' : undefined} className={`setup-step ${step === 'subtest' ? 'current' : ''} ${section ? 'done' : ''}`} onClick={() => navigate(`${practiceRoot}/subtest`)}><span>1</span><span><small>{step !== 'subtest' ? 'Subtest' : ''}</small>{step !== 'subtest' ? sectionNames[activeSection] : 'Subtest'}</span></button>
             <button type="button" disabled={step !== 'time'} aria-current={step === 'category' ? 'step' : undefined} className={`setup-step ${step === 'category' ? 'current' : ''} ${categoriesAreValid ? 'done' : ''}`} onClick={() => navigate(`${practiceRoot}/category`)}>
               <span>2</span><span>{showCategorySummary && <small>Category</small>}{showCategorySummary ? categorySummary : 'Category'}</span>

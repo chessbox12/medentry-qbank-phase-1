@@ -74,8 +74,12 @@ test('Practice matches the retained unfinished banner, setup steps and switches 
         rows.every((row) => row.scrollWidth <= row.clientWidth))).toBe(true);
     } else {
       await expect(page.locator('.setup-step').first()).toBeHidden();
+      const options = page.getByRole('button', { name: 'Practice options' });
+      await options.click();
       await expect(retry).toBeVisible();
       await expect(retry).toBeChecked();
+      await options.click();
+      await expect(retry).toBeHidden();
     }
   }
   await page.getByRole('button', { name: 'All Verbal Reasoning Question Types' }).click();

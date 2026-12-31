@@ -4,6 +4,27 @@ import { join } from 'node:path';
 
 const base = '/medentry-qbank-phase-1';
 
+test('the Pages build contains only the compiled client and synthetic practice bank', () => {
+  // This runs before Pages adds its 404 copy and revision file. Validate
+  // every entry, even files that are never linked in the UI. Never print
+  // the contents or paths of unexpected files to public CI logs.
+  const root = readdirSync('dist', { withFileTypes: true });
+  expect(root.length).toBe(2);
+  expect(root.some(item => item.name === 'index.html' && item.isFile())).toBe(true);
+  expect(root.some(item => item.name === 'assets' && item.isDirectory())).toBe(true);
+  const chunks = readdirSync('dist/assets', { withFileTypes: true });
+  expect(chunks.every(item => item.isFile() && /^[\w-]+-[\w-]{8}\.(js|css)$/.test(item.name))).toBe(true);
+  const client = ['dist/index.html', ...chunks.map(item => join('dist/assets', item.name))]
+    .map(path => readFileSync(path, 'utf8')).join('\n');
+  const forbidden = [
+    /data\/imported|imported-question-assets|evaluation\/(?:local|reference|diffs)/i,
+    /__saved-review|MEDENTRY_IMPORTED_BANK_FILES|\/api\/(?:bootstrap|attempts|submitted-reviews)/,
+    /data:image\/[^;]+;base64,|\.(?:sqlite|ndjson|csv)\b/i,
+  ];
+  for (const pattern of forbidden) expect(pattern.test(client)).toBe(false);
+  for (const section of ['vr', 'dm', 'qr', 'sjt']) expect(client.includes('fx-' + section + '-')).toBe(true);
+});
+
 test('every published chunk stays free of outbound platform destinations', async ({ page }) => {
   const assets = readdirSync('dist/assets').filter(name => /\.(?:js|css)$/.test(name));
   expect(assets.length).toBeGreaterThan(1);

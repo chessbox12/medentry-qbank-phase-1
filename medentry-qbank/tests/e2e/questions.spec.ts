@@ -821,7 +821,14 @@ test('Practice Prescore keeps submission failures visible and permits a safe ret
     await lastRow.click();
     await expect(page.locator('.exam-status')).toContainText('4 of 4');
     await page.getByRole('button', { name: /Next/i }).click();
-    await page.getByRole('button', { name: 'End Review' }).click();
+    const endButton = page.getByRole('button', { name: 'End Review', exact: true });
+    await expect(endButton).toBeVisible();
+    await expect.poll(() => endButton.evaluate(button => {
+      const box = button.getBoundingClientRect();
+      return [box.top + 2, box.top + box.height / 2, box.bottom - 2].every(y =>
+        button.contains(document.elementFromPoint(box.left + box.width / 2, y)));
+    })).toBe(true);
+    await endButton.click();
     const endReview = page.getByRole('dialog', { name: 'End Review' });
     const yes = endReview.getByRole('button', { name: 'Yes', exact: true });
     const no = endReview.getByRole('button', { name: 'No', exact: true });

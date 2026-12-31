@@ -597,21 +597,6 @@
   justify-content: flex-end !important;
 }
 
-/* On short displays a multi-line sticky heading can obscure the last
- * question even at the scroll limit. Let the heading scroll with the rows. */
-@media (max-height: 480px) {
-  .navigator-overlay .practice-navigator-panel {
-    max-height: calc(100dvh - 16px);
-    overflow-y: auto;
-  }
-  .practice-navigator-panel .question-status-table-wrap {
-    min-height: 90px;
-  }
-  .practice-navigator-panel .question-status-table th {
-    position: static;
-  }
-}
-
 .quit-attempt-modal p:last-of-type {
   color: #232323;
   font-weight: 600;
@@ -889,6 +874,9 @@
 
 .prescore-footer {
   position: fixed;
+  /* The sticky status headings use layer 1 and can intercept End Review
+   * when the table meets the fixed footer on a short phone. */
+  z-index: 2;
   right: 0;
   bottom: 0;
   left: 0;

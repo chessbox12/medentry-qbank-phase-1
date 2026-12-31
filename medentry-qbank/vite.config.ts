@@ -20,6 +20,9 @@ export default defineConfig(({ command }) => {
   if (command === 'build') assertNoLegacyPrivateAssets();
   return {
     base: process.env.GITHUB_PAGES === 'true' ? '/medentry-qbank-phase-1/' : '/',
+    // The Pages demo needs only the compiled application. Never copy loose
+    // files from a developer's public directory into the uploaded artifact.
+    build: { copyPublicDir: process.env.GITHUB_PAGES !== 'true' },
     css: { postcss: { plugins: [{
       postcssPlugin: 'practice-theme',
       Once(root) {
