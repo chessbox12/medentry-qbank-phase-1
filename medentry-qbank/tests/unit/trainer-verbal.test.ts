@@ -251,6 +251,7 @@ describe('Inference Trainer', () => {
 describe('Keyword Scanning Trainer', () => {
   it('rejects a damaged selection as a whole in saved scores and highlighted words', async () => {
     const round = startRound('keyword-scanning', emptyStore(), 27, 1000);
+    delete round.reportId; // Original saved seed, before topics rotated.
     // Both words of “last row” may have been saved for one match.
     for (const found of ['82,158,2', '82,158,3', '82,158,2,3', '3,2,158,82']) {
       expect(scoreRound({ ...round, data: { found } })).toMatchObject({ correct: 3, total: 3 });

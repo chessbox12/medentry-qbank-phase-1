@@ -1,6 +1,6 @@
 import type { TrainerId, ScoringProps } from './model.js';
 import { scoreDecision } from './decision.js';
-import { readingDurationMs, scoreVerbal } from './verbal.js';
+import { nextReport, readingDurationMs, scoreVerbal } from './verbal.js';
 import { graphCount, keypadProgress, keypadSequence, scoreQuantitative } from './quantitative.js';
 import type { Round, TrainerStore } from './progress.js';
 
@@ -42,9 +42,11 @@ export function targetMs(id: TrainerId, level: number, pace: number) {
 export function startRound(id: TrainerId, store: TrainerStore, seed: number, started: number): Round {
   const { level, pace } = store;
   const base = targetMs(id, level, pace);
-  const limitMs = id === 'speed-reading' ? base + readingDurationMs(seed, level)
+  const reportId = id === 'speed-reading' || id === 'keyword-scanning' ? nextReport(seed, store.history, store.draft) : undefined;
+  const limitMs = id === 'speed-reading' ? base + readingDurationMs(seed, level, reportId)
     : id === 'graph-table' ? base * 2 * graphCount(level) : base;
   const round: Round = { id, seed, started, level, pace, limitMs, elapsedMs: 0, data: {} };
+  if (reportId) round.reportId = reportId;
   if (id === 'inference') round.inferenceVersion = 3;
   if (id === 'syllogisms') round.syllogismVersion = 3;
   return round;

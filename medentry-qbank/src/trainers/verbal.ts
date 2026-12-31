@@ -1,4 +1,5 @@
 import type { Answers, Score, ScoringProps } from './model.js';
+import { additionalReports } from './additionalReports.js';
 
 function randomSource(seed: number) {
   // All text, order and answers are reproducible on resume, retry and review.
@@ -521,9 +522,33 @@ const reports = [
   },
 ];
 
-export function readingRound(seed: number) {
+const reportById = new Map([...reports, ...additionalReports].map(report => [report.location, report]));
+
+export function validReportId(id: string) {
+  return reportById.has(id);
+}
+
+// Use every topic before repeating one, then keep the most recent two
+// thirds out of the draw. A restart also excludes the current draft.
+export function nextReport(seed: number, history: readonly ScoringProps[], draft?: ScoringProps) {
+  const seen = new Set<string>();
+  const remember = (round: ScoringProps) => seen.add(round.reportId ?? randomSource(round.seed).pick(reports).location);
+  if (draft) remember(draft);
+  for (const round of history) {
+    remember(round);
+    if (seen.size === reportById.size) break;
+  }
+  const pool = [...reportById.keys()].filter(id => !seen.has(id));
+  return randomSource(seed).pick(pool.length ? pool : [...seen].slice(Math.floor(reportById.size * 2 / 3)));
+}
+
+export function readingRound(seed: number, reportId?: string) {
   const random = randomSource(seed);
-  const report = random.pick(reports);
+  // Consume the original topic draw even for pinned reports. This keeps
+  // the observation, place names and answer order stable for old seeds.
+  const legacy = random.pick(reports);
+  const report = reportId === undefined ? legacy : reportById.get(reportId);
+  if (!report) throw new Error('Unknown saved reading passage');
   const [answer, observation] = random.pick<(typeof report.alternatives)[number]>(report.alternatives);
   const location = random.pick(towns);
   const paragraphs = [report.start.replace(report.location, location), report.context, observation, report.end];
@@ -547,8 +572,8 @@ export function readingPace(level: number) {
   return { wpm: 180 + 30 * (level - 1), chunkSize: level < 5 ? 3 : level < 8 ? 4 : 5 };
 }
 
-export function readingDurationMs(seed: number, level: number) {
-  return Math.ceil(readingRound(seed).words.length * 60_000 / readingPace(level).wpm);
+export function readingDurationMs(seed: number, level: number, reportId?: string) {
+  return Math.ceil(readingRound(seed, reportId).words.length * 60_000 / readingPace(level).wpm);
 }
 
 export function readingFrame(wordCount: number, level: number, elapsedMs: number) {
@@ -579,9 +604,9 @@ function matches(words: string[], label: string) {
   });
 }
 
-export function keywordRound(seed: number, level: number) {
+export function keywordRound(seed: number, level: number, reportId?: string) {
   const random = randomSource(seed ^ 0x7f19);
-  const { words, breaks, report } = readingRound(seed);
+  const { words, breaks, report } = readingRound(seed, reportId);
   // Longer passages add related follow-up observations. Work out the targets
   // afterwards so repeated terms anywhere in the new text count too.
   const followUp: Record<string, string[]> = {
@@ -616,7 +641,8 @@ export function keywordRound(seed: number, level: number) {
       'The town now keeps copies of both versions in the tower. Beside them hangs a list of the special occasions on which the second tune is played.',
     ],
   };
-  for (const paragraph of followUp[report.location].slice(0, Math.floor((level - 1) / 3))) {
+  const extra = additionalReports.find(item => item.location === report.location)?.followUp ?? followUp[report.location];
+  for (const paragraph of extra.slice(0, Math.floor((level - 1) / 3))) {
     breaks.push(words.length);
     words.push(...paragraph.split(' '));
   }
@@ -691,9 +717,9 @@ export function keywordScore(round: ReturnType<typeof keywordRound>, indices: nu
   };
 }
 
-export function scoreVerbal({ id, seed, level, data, inferenceVersion }: ScoringProps): Score {
+export function scoreVerbal({ id, seed, level, data, inferenceVersion, reportId }: ScoringProps): Score {
   if (id === 'keyword-scanning') {
-    const round = keywordRound(seed, level);
+    const round = keywordRound(seed, level, reportId);
     return keywordScore(round, selection(data, 'found', round.words.length));
   }
   if (id === 'inference') {
@@ -704,7 +730,7 @@ export function scoreVerbal({ id, seed, level, data, inferenceVersion }: Scoring
     }).length;
     return { correct, total: questions.length, explanation: `You identified all the evidence for ${correct} of ${questions.length} questions. Each question earns one mark for a complete, correct selection.` };
   }
-  const { questions } = readingRound(seed);
+  const { questions } = readingRound(seed, reportId);
   const correct = questions.filter(({ answer }, i) => data[`question-${i}`] === answer).length;
   return { correct, total: questions.length, explanation: `You answered ${correct} of ${questions.length} questions correctly after reading at ${readingPace(level).wpm} words per minute.` };
 }

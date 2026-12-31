@@ -11,7 +11,7 @@ import { inferenceItems, inferenceRound, keywordRound, readingRound } from '../.
 
 // Build answers from the exercises rather than passing a synthetic total to
 // finishRound. Each checkpoint is one answer short of full marks.
-function exercise(id: TrainerId, seed: number, level: number) {
+function exercise(id: TrainerId, seed: number, level: number, reportId?: string) {
   function steps(content: unknown, entries: Answers[]) {
     const cursor = id === 'inference' || id === 'speed-reading' ? 'position' : 'index';
     const merge = (parts: Answers[]): Answers => Object.assign({ [cursor]: String(entries.length - 1) }, ...parts);
@@ -23,13 +23,13 @@ function exercise(id: TrainerId, seed: number, level: number) {
       return steps(questions.map(q => q.sentences), questions.map((q, i) => ({ ['question-' + i]: q.answers.join(',') })));
     }
     case 'keyword-scanning': {
-      const { targets } = keywordRound(seed, level);
+      const { targets } = keywordRound(seed, level, reportId);
       const matches = targets.flatMap(t => t.positions);
       return { content: targets, total: matches.length,
         partial: { found: matches.slice(0, -1).join(',') }, full: { found: matches.join(',') } };
     }
     case 'speed-reading': {
-      const { paragraphs, questions } = readingRound(seed);
+      const { paragraphs, questions } = readingRound(seed, reportId);
       return steps(paragraphs, questions.map((q, i) => ({ ['question-' + i]: q.answer })));
     }
     case 'syllogisms':
@@ -66,7 +66,7 @@ describe('Trainer session scenarios', () => {
   it.each(trainerIds)('%s excludes unverifiable scores and preserves the original record on the next save', id => {
     const state = emptyStore();
     const round = startRound(id, state, 137, 1000);
-    round.data = exercise(id, round.seed, round.level).full;
+    round.data = exercise(id, round.seed, round.level, round.reportId).full;
     const perfect = finishRound(state, round, scoreRound(round), 1100).history[0];
     expect(perfect.points).toBe(250);
     const damaged = { ...perfect, data: {} };
@@ -117,7 +117,7 @@ describe('Trainer session scenarios', () => {
     for (const [i, { difficulty }] of stages.entries()) for (const pace of [1, 1.5, 2] as const) {
       const state = { ...emptyStore(), level: difficulty, pace };
       const round = startRound(id, state, 0xffffffff - i, 10_000);
-      const { total, partial, full } = exercise(id, round.seed, difficulty);
+      const { total, partial, full } = exercise(id, round.seed, difficulty, round.reportId);
       const draft = { ...round, data: partial, elapsedMs: round.limitMs - 1 };
       const restored = parseStore(JSON.stringify({ ...state, draft }), id);
       expect(restored.draft).toEqual(draft);
@@ -134,12 +134,40 @@ describe('Trainer session scenarios', () => {
     }
   });
 
+  it.each(['speed-reading', 'keyword-scanning'] as const)('%s rotates topics even under repeated seeds and preserves the saved work', id => {
+    let state = emptyStore();
+    const played: string[] = [];
+    for (let i = 0; i < 24; i++) {
+      const round = startRound(id, state, 123, 1_000_000 * (i + 1));
+      expect(round.reportId).toBeTruthy();
+      expect(played.slice(-8)).not.toContain(round.reportId);
+      played.push(round.reportId!);
+      const restarted = startRound(id, { ...state, draft: round }, 123, round.started + 1);
+      expect(restarted.reportId).not.toBe(round.reportId);
+      const { total, full } = exercise(id, round.seed, round.level, round.reportId);
+      const draft = { ...round, data: full, elapsedMs: round.limitMs };
+      const saved = parseStore(JSON.stringify({ ...state, draft }), id);
+      expect(saved.draft).toEqual(draft);
+      const score = scoreRound(saved.draft!);
+      expect(score).toMatchObject({ total, correct: total });
+      state = finishRound(saved, draft, score, draft.started + draft.elapsedMs);
+    }
+    expect(new Set(played.slice(0, 12)).size).toBe(12);
+    const restored = parseStore(JSON.stringify(state), id);
+    expect(restored.history.map(r => r.reportId)).toEqual(played.reverse());
+    const invalid = { ...restored.history[0], reportId: 'unknown' };
+    const recovered = parseStore(JSON.stringify({ history: [invalid, restored.history[1]], draft: invalid }), id);
+    expect(recovered.draft).toBeUndefined();
+    expect(recovered.unverifiedHistory).toEqual([invalid]);
+    expect(recovered.history).toEqual([restored.history[1]]);
+  });
+
   it('restores either word of a saved phrase as one visible, scored match', async () => {
     const path = '../../src/trainers/VerbalExercise.tsx';
     const { VerbalExercise } = await import(path) as { VerbalExercise: ComponentType<ExerciseProps> };
     const state = emptyStore();
     const draft = startRound('keyword-scanning', state, 123, 1000);
-    const { words, targets, starts } = keywordRound(draft.seed, draft.level);
+    const { words, targets, starts } = keywordRound(draft.seed, draft.level, draft.reportId);
     const phrase = targets.find(target => target.size > 1)!;
     const first = phrase.positions[0];
     const all = targets.flatMap(target => target.positions);

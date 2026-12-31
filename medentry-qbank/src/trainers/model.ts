@@ -11,6 +11,9 @@ export interface ScoringProps {
   // Unversioned Inference drafts and results used one passage for all three questions.
   // Version 3 spreads clues beyond the fixed locations used by version 2.
   inferenceVersion?: 2 | 3;
+  // Pin the story, since selecting the next one depends on recent attempts.
+  // Older reading and scanning rounds select from the six original reports.
+  reportId?: string;
   // Unversioned Syllogisms treated 'some' as a single existential witness.
   // Version 2 is also used by existing QBank sets. Version 3 adds partial overlaps.
   syllogismVersion?: 2 | 3;

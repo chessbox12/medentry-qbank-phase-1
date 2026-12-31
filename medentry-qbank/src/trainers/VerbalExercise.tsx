@@ -96,8 +96,8 @@ function activate(event: KeyboardEvent<HTMLElement>) {
 
 // Roving focus keeps the passage accessible without adding hundreds of stops
 // before the submit button. Either half of a phrase selects the whole phrase.
-function KeywordScanning({ seed, level, data, preview, review, update, finish, timer }: ExerciseProps) {
-  const { targets, breaks, words, starts } = useMemo(() => keywordRound(seed, level), [seed, level]);
+function KeywordScanning({ seed, level, reportId, data, preview, review, update, finish, timer }: ExerciseProps) {
+  const { targets, breaks, words, starts } = useMemo(() => keywordRound(seed, level, reportId), [seed, level, reportId]);
   const [focus, setFocus] = useState(0);
   const selected = keywordSelection(starts, selection(data, 'found', words.length));
   function handleNavigation(event: KeyboardEvent<HTMLElement>, i: number) {
@@ -205,8 +205,8 @@ function PacedPassage({ words, breaks, frame, preview }: {
   </div>;
 }
 
-function SpeedReading({ seed, level, elapsedMs, data, preview, review, update, finish, timer }: ExerciseProps) {
-  const { words, breaks, paragraphs, questions } = useMemo(() => readingRound(seed), [seed]);
+function SpeedReading({ seed, level, reportId, elapsedMs, data, preview, review, update, finish, timer }: ExerciseProps) {
+  const { words, breaks, paragraphs, questions } = useMemo(() => readingRound(seed, reportId), [seed, reportId]);
   const [reviewIndex, setReviewIndex] = useState(0);
   const frame = readingFrame(words.length, level, elapsedMs);
   const panel = useRef<HTMLDivElement>(null);

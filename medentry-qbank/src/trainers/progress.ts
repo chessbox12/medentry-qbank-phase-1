@@ -1,6 +1,7 @@
 import { trainerIds, type ScoringProps, type Score, type TrainerId } from './model.js';
 import { advanceDifficulty, displayLevel, stages } from './levels.js';
 import { scoreRound } from './catalogue.js';
+import { validReportId } from './verbal.js';
 
 export type Pace = 1 | 1.5 | 2;
 export interface Round extends ScoringProps { pace: Pace; started: number }
@@ -35,6 +36,7 @@ function validStepTimes(r: Round) {
 function validRound(r: Round, id: TrainerId) {
   return r && r.id === id && Number.isSafeInteger(r.seed) && validLevel(r.level) && [1, 1.5, 2].includes(r.pace)
     && (r.inferenceVersion === undefined || (id === 'inference' && [2, 3].includes(r.inferenceVersion)))
+    && (r.reportId === undefined || ((id === 'speed-reading' || id === 'keyword-scanning') && validReportId(r.reportId)))
     && (r.syllogismVersion === undefined || (id === 'syllogisms' && [2, 3].includes(r.syllogismVersion)))
     && validTime(r.started) && validTime(r.elapsedMs) && validTime(r.limitMs) && r.limitMs > 0
     && r.data && typeof r.data === 'object' && !Array.isArray(r.data)

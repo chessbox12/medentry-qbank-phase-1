@@ -1,13 +1,36 @@
 import { expect, test } from '@playwright/test';
 import { startRound } from '../../src/trainers/catalogue.js';
 import { emptyStore, storeKey } from '../../src/trainers/progress.js';
-import { readingRound } from '../../src/trainers/verbal.js';
+import { readingDurationMs, readingRound } from '../../src/trainers/verbal.js';
+
+test('Keyword Scanning keeps the selected story through reload and picks another on retry', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/medentry-qbank-phase-1/ucat/skill-trainers/keyword-scanning-trainer');
+  await page.getByRole('button', { name: 'START', exact: true }).click();
+  const words = page.locator('.tr-keyword [data-word]');
+  await words.first().click();
+  const original = await words.allTextContents();
+  expect(original.length).toBeGreaterThan(100);
+  await page.reload();
+  await page.getByRole('button', { name: 'RESUME', exact: true }).click();
+  await expect(words.first()).toHaveAttribute('aria-pressed', 'true');
+  expect(await words.allTextContents()).toEqual(original);
+  await page.getByRole('button', { name: 'SUBMIT', exact: true }).click();
+  await expect(page.locator('.tr-review')).toBeVisible();
+  expect(await words.allTextContents()).toEqual(original);
+  await page.getByRole('button', { name: 'TRY AGAIN' }).click();
+  await expect(page.getByRole('button', { name: 'SUBMIT', exact: true })).toBeVisible();
+  expect((await words.allTextContents()).slice(0, 15)).not.toEqual(original.slice(0, 15));
+});
 
 test('Speed Reading keeps the whole group and next prompt visible on resume and rotation', async ({ page }) => {
   const root = '/medentry-qbank-phase-1/ucat/skill-trainers';
   const now = Date.UTC(2026, 11, 1, 12);
   const store = { ...emptyStore(), level: 10 };
   const draft = startRound('speed-reading', store, 0, now);
+  // A saved, pre-rotation story must keep the same group boundaries and deadline.
+  delete draft.reportId;
+  draft.limitMs = readingDurationMs(draft.seed, draft.level) + 60_000;
   // At 450 wpm, words 45–49 and 85–89 straddle paragraph breaks.
   draft.elapsedMs = 6100;
   const { words, breaks } = readingRound(draft.seed);

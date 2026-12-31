@@ -11,10 +11,10 @@ describe('Trainer time allowances', () => {
     const seed = 123;
     for (const { difficulty: level } of stages) {
       const standard = targetMs(id, level, 1);
-      const fixed = id === 'speed-reading' ? readingDurationMs(seed, level) : 0;
       const steps = id === 'graph-table' ? graphRound(seed, level).questions.length * 2 : 1;
       for (const pace of [1, 1.5, 2] as const) {
         const round = startRound(id, { ...emptyStore(), level, pace }, seed, 1000);
+        const fixed = id === 'speed-reading' ? readingDurationMs(seed, level, round.reportId) : 0;
         // Whole-second countdowns must never give less time than promised.
         const expected = Math.ceil(standard * pace / 1000) * 1000;
         expect(targetMs(id, level, pace)).toBe(expected);
@@ -30,7 +30,7 @@ describe('Trainer time allowances', () => {
       const round = startRound(id, state, 123, 1000);
       const { seed, level, data } = round;
       if (id === 'keyword-scanning') {
-        data.found = keywordRound(seed, level).targets.flatMap(t => t.positions).join(',');
+        data.found = keywordRound(seed, level, round.reportId).targets.flatMap(t => t.positions).join(',');
       } else if (id === 'numeric-keypad') {
         data.keys = [...keypadSequence(seed, level)].join(',');
       } else {

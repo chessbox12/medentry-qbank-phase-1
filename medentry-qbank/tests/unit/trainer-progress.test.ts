@@ -86,9 +86,9 @@ describe('Trainer catalogue and clocks', () => {
 
   it('gives reading and comprehension separate clocks, with extra time applied to comprehension', () => {
     for (const level of [1, 5, 10]) {
-      const duration = readingDurationMs(seed, level);
       for (const pace of [1, 1.5, 2] as const) {
         const round = roundFor('speed-reading', level, pace);
+        const duration = readingDurationMs(seed, level, round.reportId);
         expect(round.limitMs).toBe(duration + 60_000 * pace);
         expect(responseTimeMs(round)).toBe(0);
         expect(responseTimeMs({ ...round, elapsedMs: duration + 8_000 }) / 4).toBe(2_000);
