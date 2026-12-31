@@ -432,8 +432,9 @@ test('mock catalogues match retained desktop geometry and isolate rehearsal acti
   await expect(page.locator('.mock-row.rehearsal')).toHaveCount(1);
   await expect(page.locator('.rehearsal-kicker')).toHaveText('ISOLATED PHASE 1 REHEARSAL');
   await expect(page.locator('.vue-row')).toHaveCount(4);
-  await expect(page.locator('.vue-row a')).toHaveCount(4);
-  await expect(page.locator('.vue-row button:enabled')).toHaveCount(4);
+  await expect(page.locator('.vue-row a')).toHaveCount(0);
+  await expect(page.locator('.vue-row .vue-actions button:enabled')).toHaveCount(8);
+  await expect(page.locator('.vue-row').getByRole('button', { name: 'Attempt', exact: true })).toHaveCount(4);
 
   const instructionsTrigger = page.getByRole('button', { name: 'Rehearsal guide', exact: true });
   await instructionsTrigger.click();
@@ -490,7 +491,7 @@ test('VUE results keep measured card geometry and reachable actions through rota
   await expect(paperTitle).toHaveCSS('font-size', '16px');
   await expect(paperTitle).toHaveCSS('line-height', '24px');
   await expect(paperTitle).toHaveCSS('font-weight', '500');
-  await expectBox(first.getByRole('link', { name: /attempt/i }), { x: 947, width: 96, height: 50 });
+  await expectBox(first.getByRole('button', { name: 'Attempt', exact: true }), { x: 947, width: 96, height: 50 });
   await expectBox(enter, { x: 1059, width: 140, height: 50 });
   await expect(enter).toHaveCSS('letter-spacing', '1.2px');
   await expect(enter).toHaveCSS('color', 'rgb(0, 0, 0)');
@@ -571,7 +572,7 @@ test('VUE phone edits only persist for the selected paper and restore focus', as
     await page.setViewportSize({ width, height: 844 });
     await expectNoHorizontalOverflow(page);
     const row = rows.nth(1);
-    const attempt = row.getByRole('link', { name: /attempt/i });
+    const attempt = row.getByRole('button', { name: 'Attempt', exact: true });
     await expectBox(row, { x: 40, width: width - 80 });
     await expectBox(attempt, { width: 96, height: 50 });
     await expectBox(enter, { width: 140, height: 50 });
@@ -801,8 +802,19 @@ test('official mock shells stay unavailable under pointer, keyboard and stale cl
     await expectAllDisabled(page.locator('.mock-row.official .catalog-attempt'));
     await expect(page.locator('.rehearsal-kicker')).toHaveText('ISOLATED PHASE 1 REHEARSAL');
     await expect(page.getByRole('button', { name: 'LAUNCH NEXT MOCK (P1FD)' })).toBeEnabled();
-    await expect(page.locator('.vue-row a')).toHaveCount(4);
-    await expect(page.locator('.vue-row button:enabled')).toHaveCount(4);
+    await expect(page.locator('.vue-row a')).toHaveCount(0);
+    await expect(page.locator('.vue-row .vue-actions button:enabled')).toHaveCount(8);
+    const catalogue = page.url();
+    for (const testName of ['A', 'B', 'C', 'D']) {
+      const row = page.getByRole('article', { name: 'Practice Test ' + testName });
+      const attempt = row.getByRole('button', { name: 'Attempt', exact: true });
+      await attempt.press('Enter');
+      await expect(row).toContainText('This official paper is unavailable here.');
+      await expect(row.getByRole('button', { name: 'View full mock' })).toBeVisible();
+      await expect(page).toHaveURL(catalogue);
+      await attempt.click();
+      await expect(attempt).toHaveAttribute('aria-expanded', 'false');
+    }
     for (const button of await page.locator('.mock-row.official .catalog-attempt').all()) {
       await button.evaluate((element: HTMLButtonElement) => element.click());
     }

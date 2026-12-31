@@ -33,6 +33,26 @@
   cursor: pointer;
 }
 .exam-tools button:hover { background: #f6f6f6; }
+.visit-list button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 20px;
+  color: #202020;
+  font: 16px/22px Arial, sans-serif;
+  background: #fff;
+  border: 0;
+  border-top: 1px solid #d9dadd;
+  cursor: pointer;
+  scroll-margin-bottom: 70px;
+}
+.visit-list strong { font-variant-numeric:tabular-nums; }
+.visit-list button[aria-current=step] { background:#e1f1fc; color:#005a8c; }
+.visit-list button:hover { background: #f1f7fb; }
+.visit-timing button:focus-visible { outline: 2px solid #006daa; outline-offset: -3px; }
+.visit-summary p { font-size: 14px; color: #47556a; margin: 12px 20px; }
 .exam-tools button:focus-visible { outline: 2px solid #006daa; outline-offset: -2px; }
 .pace-widget {
   display: flex;

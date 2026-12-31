@@ -3,7 +3,7 @@ import { Info, X } from 'lucide-react';
 import type { Section } from '../types';
 import { ExamMaiIcon } from './ExamIcons';
 import { ReviewReport } from './ReviewReport';
-import { pace, readDurations, timingIsTemporary, visitTimer } from '../questionTiming';
+import { displayDuration, pace, readDurations, timingIsTemporary, visitTimer } from '../questionTiming';
 import '../styles/question-timing.css';
 
 export function useQuestionTiming(attempt: string | undefined, question: string | undefined, deadline: number | null,
@@ -75,6 +75,30 @@ function PaceBar({ id, question, section, current, checkpoint, close }: Props & 
     </div>
     <button aria-label="Close Timing Trainer" onClick={close}><X size={14} aria-hidden /></button>
     {timingIsTemporary(id) && <span className="pace-warning" role="status">Timing is saved in this tab only.</span>}
+  </div>;
+}
+
+// The active player only shows the current pace. The visit clock has stopped
+// by the time the learner explicitly expands this list on Review Prescore.
+export function VisitTimes({ id, ids, current, jump }: {
+  id: string; ids: string[]; current: number; jump: (index: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const times = open ? readDurations(id) : null;
+  return <div className="visit-timing prescore-section">
+    <button type="button" className="prescore-section-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+      Time by question <span aria-hidden>{open ? '−' : '+'}</span>
+    </button>
+    {times && <section aria-label="Time by question" className="visit-summary">
+      <div className="visit-list">
+        {ids.map((key, i) => <button type="button" key={key}
+          aria-current={i === current ? 'step' : undefined} onClick={() => jump(i)}>
+          <span>Question {i + 1}</span><strong>{displayDuration(times[key])}</strong>
+        </button>)}
+      </div>
+      <p>Times include return visits. A dash means no time was recorded.</p>
+      {timingIsTemporary(id) && <p role="status">Saved in this tab only.</p>}
+    </section>}
   </div>;
 }
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { Clock3, Flag, X } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { newPracticeClock } from '../../server/practice-clock';
-import { QuestionTiming, useQuestionTiming } from '../components/QuestionTiming';
+import { QuestionTiming, useQuestionTiming, VisitTimes } from '../components/QuestionTiming';
 import { isValidQuestionResponse } from '../../server/response-validation';
 import { api } from '../api';
 import { MockSectionConflict } from '../../server/mock-section';
@@ -1124,6 +1124,7 @@ function PracticePrescore({ attempt, ids, section, seenQuestionIds, feedback, on
         <button className="prescore-section-toggle" aria-expanded={sectionOpen} aria-controls="prescore-question-list" onClick={() => setSectionOpen((open) => !open)}><span id="prescore-section-title">{sectionNames[section]}</span><span>({incomplete} Unseen/Incomplete)</span></button>
         {sectionOpen && <div id="prescore-question-list"><div className="prescore-filters" role="group" aria-label="Prescore question filter"><button className={filter === 'all' ? 'selected' : ''} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Review All</button><button className={filter === 'incomplete' ? 'selected' : ''} aria-pressed={filter === 'incomplete'} onClick={() => setFilter('incomplete')}>Review Incomplete</button><button className={filter === 'flagged' ? 'selected' : ''} aria-pressed={filter === 'flagged'} onClick={() => setFilter('flagged')}>Review Flagged</button></div>{visible.length ? <QuestionStatusTable attempt={attempt} ids={ids} seenQuestionIds={seenQuestionIds} visibleIds={visibleIds} onJump={onJump} /> : <p className="prescore-empty" role="status">No {filter === 'flagged' ? 'flagged' : 'incomplete'} questions.</p>}</div>}
       </section>
+      <VisitTimes id={attempt.id} ids={ids} current={attempt.currentIndex} jump={onJump} />
     </main>
     <footer className="prescore-footer"><button onClick={onQuit}><ExamQuitIcon className="exam-glyph exam-quit-icon" />Quit Question Bank</button><button onClick={onEnd}>End Review</button></footer>
   </div>;
