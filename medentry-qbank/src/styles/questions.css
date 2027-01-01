@@ -135,7 +135,7 @@
   transform: none;
 }
 
-.exam-body label:has(input:focus-visible) {
+.exam-body label:not(.option-row):has(input:focus-visible) {
   outline: 2px solid #006daa;
   outline-offset: -2px;
 }
@@ -1039,12 +1039,15 @@
 }
 
 /* DM single choice at 1440px and 390px: control x20, letter x43, text x88. */
-.exam-body .option-row {
+.exam-body .option-row,
+.exam-body .option-row:hover {
+  background: transparent;
   gap: 0;
   padding: 1px 1px 15px 0;
 }
 
 .exam-body .option-row input {
+  box-sizing: border-box;
   margin: 0 6px 0 0;
 }
 
