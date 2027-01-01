@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -46,6 +46,36 @@ function approvedManifest(audit: ReturnType<typeof auditSource>[number], role: '
     },
   };
 }
+
+it('preserves complete QR units and rejects changed membership, partial approvals or inconsistent shared data', () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'qr-unit-')));
+  const root = join(dir, 'data', 'imported');
+  mkdirSync(root, { recursive: true });
+  const group = 'qrg-' + 'a'.repeat(24);
+  const rows = [1, 2, 3, 4].map(n => ({
+    ...cleanRecord(), section: 'QR', group_id: group, source_ids: ['item-' + n], images: [],
+    stimulus: 'Each tile costs five dollars.', prompt_or_combined_text: 'Cost of ' + n + ' tiles?',
+    choices: ['5', '10', '15', '20', '25'], correct_answer: 'ABCD'[n-1],
+    explanation: n + ' times 5 gives ' + n*5 + ' dollars.',
+  }));
+  const audits = auditSource(rows, 'QR');
+  const manifest: ValidationManifest = { schemaVersion: 2, section: 'QR', entries: Object.fromEntries(
+    audits.map(a => [a.sourceRef, { validated: true, sourceDigest: a.sourceDigest }]),
+  ) };
+  const run = (input: SourceRecord[]) => importSource(input, 'QR', manifest, root, join(root, 'assets', 'qr'), root);
+  const result = run(rows);
+  expect(result.questions.map(q => q.groupId)).toEqual(Array(4).fill(group));
+  const file = join(root, 'unit.json');
+  writeFileSync(file, JSON.stringify(result));
+  const provider = createQuestionSource([file], root, [result.provenance.bundleContentDigest]);
+  expect(provider.questionIds('QR').map(id => provider.questionById(id)?.groupId)).toEqual(Array(4).fill(group));
+  expect(run(rows.slice(1)).questions).toHaveLength(0);
+  expect(run([rows[0], rows[1], rows[2], rows[2]]).questions).toHaveLength(0);
+  expect(run([...rows].reverse()).questions).toHaveLength(0);
+  expect(run([...rows.slice(0, 3), { ...rows[3], stimulus: 'Different cost.' }]).questions).toHaveLength(0);
+  delete manifest.entries[audits[0].sourceRef];
+  expect(run(rows).questions).toHaveLength(0);
+});
 
 function syntheticVrRoot() {
   const common = {

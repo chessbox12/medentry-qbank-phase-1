@@ -51,6 +51,7 @@ function contentProjection(record: SourceRecord) {
   // Bind optional source evidence without changing digests for records that never had it.
   const reviewKeys = [...sourceDecisionKeys, 'correct_answer_text', 'renderer'];
   if (text(record.section) === 'VR') reviewKeys.push('__passageReview', '__passageMembers');
+  if (text(record.section) === 'QR' && isQrUnit(record)) reviewKeys.push('__unitMembers');
   keys.push(...reviewKeys.filter((key) => Object.hasOwn(record, key)));
   return Object.fromEntries(keys.map((key) => [key, record[key]]));
 }
@@ -209,15 +210,22 @@ function flattenSource(root: unknown): SourceRecord[] {
   }));
 }
 
+// Only the explicitly versioned group namespace denotes a complete shared
+// unit. Legacy extraction session IDs must never become practice units.
+export function isQrUnit(record: SourceRecord) {
+  return record.section === 'QR' && text(record.group_id).startsWith('qrg-');
+}
+
 export function recordsFromRoot(root: unknown): SourceRecord[] {
   const groups = new Map<string, SourceRecord[]>();
   const records = flattenSource(root).map(record => {
-    if (text(record.section) !== 'VR' || !text(record.group_id)) return record;
+    if ((text(record.section) !== 'VR' && !isQrUnit(record)) || !text(record.group_id)) return record;
     // Rebuild membership from this export even when a previously flattened
     // record is supplied. Never mutate a caller's source or trust its roster.
     const row = { ...record };
     delete row.__passageMembers;
-    const id = text(row.group_id);
+    delete row.__unitMembers;
+    const id = row.section + ':' + text(row.group_id);
     const members = groups.get(id) ?? [];
     members.push(row);
     groups.set(id, members);
@@ -226,9 +234,11 @@ export function recordsFromRoot(root: unknown): SourceRecord[] {
   for (const group of groups.values()) {
     // A reviewed capture establishes one question, not its siblings. Bind
     // both formats to these four source references regardless of row order.
-    const refs = group.map((row, index) => sourceRef(row, 'VR', index)).sort();
+    const qr = isQrUnit(group[0]);
+    const refs = group.map((row, index) => sourceRef(row, qr ? 'QR' : 'VR', index));
+    if (!qr) refs.sort();
     const roster = createHash('sha256').update(canonical(refs)).digest('hex');
-    for (const row of group) row.__passageMembers = roster;
+    for (const row of group) row[qr ? '__unitMembers' : '__passageMembers'] = roster;
   }
   return records;
 }
@@ -595,6 +605,20 @@ export function vrPassageIssues(rows: Array<{
   return reasons;
 }
 
+export function qrUnitIssues(rows: Array<{
+  groupId: string; category: string; stimulus?: string; table?: ImportedQuestion['table'];
+}>) {
+  const issues: string[] = [];
+  if (rows.length !== 4) issues.push('invalid-qr-unit-size');
+  if (rows.some(row => !/^qrg-[a-f0-9]{24}$/.test(row.groupId) || !row.category || !(row.stimulus || row.table))) {
+    issues.push('invalid-qr-stimulus');
+  }
+  if (new Set(rows.map(row => canonical([row.groupId, row.category, row.stimulus || '', row.table]))).size !== 1) {
+    issues.push('inconsistent-qr-unit');
+  }
+  return issues;
+}
+
 export function auditSource(root: unknown, section: ImportSection, assetsRoot?: string): AuditRecord[] {
   const records = recordsFromRoot(root);
   const audits = records.map((record, index) => auditRecord(record, section, index, assetsRoot));
@@ -616,17 +640,23 @@ export function auditSource(root: unknown, section: ImportSection, assetsRoot?: 
     audit.eligible = false;
     audit.reasons.push(section === 'VR' ? 'duplicate-source-ref' : 'conflicting-source-revisions');
   }
-  if (section !== 'VR') return audits;
+  if (section === 'DM') return audits;
   const groups = new Map<string, number[]>();
   records.forEach((record, index) => {
     const groupId = text(record.group_id);
-    if (!groupId) return;
+    if (!groupId || (section === 'QR' && !isQrUnit(record))) return;
     const group = groups.get(groupId) ?? [];
     group.push(index);
     groups.set(groupId, group);
   });
   for (const group of groups.values()) {
-    const issues = vrPassageIssues(group.map(index => {
+    const issues = section === 'QR' ? qrUnitIssues(group.map(index => {
+      const row = records[index];
+      return {
+        groupId: text(row.group_id), stimulus: text(row.stimulus), table: questionTable(row),
+        category: Array.isArray(row.suggested_topics) ? text(row.suggested_topics[0]) : '',
+      };
+    })) : vrPassageIssues(group.map(index => {
       const row = records[index];
       return {
         stimulus: text(row.stimulus), prompt: text(row.prompt_or_combined_text),
@@ -634,11 +664,12 @@ export function auditSource(root: unknown, section: ImportSection, assetsRoot?: 
         options: choiceEntries(row),
       };
     }));
+    if (section === 'QR' && new Set(group.map(i => audits[i].sourceRef)).size !== group.length) issues.push('duplicate-qr-unit-member');
     if (!issues.length && group.every(index => audits[index].eligible)) continue;
     for (const index of group) {
       const audit = audits[index];
       audit.reasons = [...new Set([...audit.reasons, ...issues])];
-      if (!audit.reasons.length) audit.reasons.push('incomplete-vr-passage');
+      if (!audit.reasons.length) audit.reasons.push(section === 'QR' ? 'incomplete-qr-unit' : 'incomplete-vr-passage');
       audit.eligible = false;
     }
   }

@@ -59,6 +59,14 @@ const selectionIndex = new Map(sections.flatMap(section => questionIds(section).
   return [id, { id, section, category, groupId, load:questionLoad(item) }] as const;
 })));
 const selectionMetadata = (id: string) => selectionIndex.get(id);
+const groupedQr = isImportedSection('QR') && questionIds('QR').some(id => selectionMetadata(id)?.groupId);
+const preserveUnits = (section: Section) => section === 'VR' || (section === 'QR' && groupedQr);
+// A standalone QR item is a one-question unit beside grouped data sets.
+// Keep that internal key out of the public question and review snapshot.
+function unitMetadata(id: string) {
+  const row = selectionMetadata(id);
+  return row?.section === 'QR' && !row.groupId ? { ...row, groupId: 'single:' + id } : row;
+}
 
 function remainingPracticeIds(section: Section, challenge?: Challenge) {
   const rows = db.prepare("SELECT question_ids FROM attempts WHERE activity_type='practice' AND status='active' AND practice_reserved=1 AND section=? AND bank_version=?")
@@ -68,8 +76,8 @@ function remainingPracticeIds(section: Section, challenge?: Challenge) {
   const available = ids.filter(id => !reserved.has(id));
   // Reserving a single retry also excludes its three siblings from new
   // passage sets. Retrying the missed item itself still uses the full index.
-  const eligible = section === 'VR'
-    ? rankCompletePassages(ids, available, challenge, selectionMetadata)
+  const eligible = preserveUnits(section)
+    ? rankCompletePassages(ids, available, challenge, unitMetadata)
     : adaptPool(available, challenge, selectionMetadata);
   if (!isImportedSection(section)) return eligible;
   const completed = db.prepare("SELECT question_ids FROM attempts WHERE activity_type='practice' AND status='submitted' AND section=? AND bank_version=?")
@@ -354,13 +362,13 @@ function createAttempt(input: StartInput) {
     const sectionQuestions = input.retryQuestionIds === undefined ? remainingPracticeIds(section, input.challenge)
       : activePracticeIds(questionIds(section), input.retryQuestionIds);
     const filtered = input.categories?.length ? sectionQuestions.filter((id) => input.categories?.includes(selectionMetadata(id)?.category ?? '')) : sectionQuestions;
-    const preserveVrPassages = section === 'VR' && isImportedSection(section) && !Array.isArray(input.retryQuestionIds);
-    const passageGroups = preserveVrPassages ? completePassageGroups(sectionQuestions, filtered, selectionMetadata) : [];
-    const available = preserveVrPassages ? passageGroups.flat() : filtered;
+    const wholeUnits = preserveUnits(section) && isImportedSection(section) && !Array.isArray(input.retryQuestionIds);
+    const passageGroups = wholeUnits ? completePassageGroups(sectionQuestions, filtered, unitMetadata) : [];
+    const available = wholeUnits ? passageGroups.flat() : filtered;
     if (!available.length) throw new Error('No eligible questions are available');
     const count = validatePracticeCount(input.questionCount, available.length, practiceTiming[section].questions);
-    const selected = preserveVrPassages ? selectExactPassageQuestions(passageGroups, count) : available.slice(0, count);
-    if (!selected) throw new Error(`No complete Verbal Reasoning passage set contains exactly ${count} eligible questions.`);
+    const selected = wholeUnits ? selectExactPassageQuestions(passageGroups, count) : available.slice(0, count);
+    if (!selected) throw new Error(`No complete ${sectionNames[section]} ${section === 'VR' ? 'passage' : 'question'} set contains exactly ${count} eligible questions.`);
     ids[section] = selected;
     label = `${sectionNames[section]} #${attemptCount('practice', section)}`;
     durationSeconds = Math.round(practiceDurationSeconds(section, count) * (input.extraTime ?? 1));
@@ -396,7 +404,7 @@ function createAttempt(input: StartInput) {
   return attemptFromRow(createdRow);
 }
 
-const app = express();
+export const app = express();
 app.disable('x-powered-by');
 app.use((req, res, next) => {
   if (!isLoopbackHost(req.headers.host) || !hasSafeForwardedHost(req.headers['x-forwarded-host']) || !isSafeOrigin(req.headers.origin)) {
@@ -731,12 +739,16 @@ if (process.env.NODE_ENV === 'production' && existsSync(dist)) {
   app.get('*path', (_req, res) => res.sendFile(resolve(dist, 'index.html')));
 }
 
-const port = Number(process.env.PORT || 4173);
-app.listen(port, '127.0.0.1', (error?: Error) => {
-  if (error) {
-    console.error('QBank API could not start:', error.message);
-    process.exitCode = 1;
-    return;
-  }
-  console.log(`MedEntry QBank Phase 1 API ready at http://127.0.0.1:${port}`);
-});
+// Importing the application for an isolated in-process check must not claim
+// a shared port or affect an already running website.
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT || 4173);
+  app.listen(port, '127.0.0.1', (error?: Error) => {
+    if (error) {
+      console.error('QBank API could not start:', error.message);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`MedEntry QBank Phase 1 API ready at http://127.0.0.1:${port}`);
+  });
+}

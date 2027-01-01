@@ -283,6 +283,7 @@ describe('local imported question provider', () => {
     const dm = join(directory, 'dm.bundle.json');
     const document = bundle('DM', 'imported-order-first');
     const secondQuestion = bundle('DM', 'imported-order-second').questions[0];
+    secondQuestion.prompt = 'Which synthetic option comes second?';
     secondQuestion.source.ref = 'dm-synthetic-source-second';
     document.questions.push(secondQuestion);
     seal(document);
@@ -439,6 +440,8 @@ describe('local imported question provider', () => {
       expect(() => load(a, b)).toThrow(/conflicting source decisions/i);
       expect(() => load(b, a)).toThrow(/conflicting source decisions/i);
       b.questions[0].source.ref += '-unrelated';
+      expect(() => load(a, seal(b))).toThrow(/duplicate imported question content/i);
+      b.questions[0].prompt = 'Which synthetic option is unrelated?';
       expect(load(a, seal(b)).questionIds('DM')).toEqual(['synthetic-first', 'synthetic-changed']);
     });
 
@@ -483,7 +486,21 @@ describe('local imported question provider', () => {
       expect(() => load(a, b)).toThrow(/passage.*bundles/i);
       expect(() => load(b, a)).toThrow(/passage.*bundles/i);
       for (const item of b.questions) Object.assign(item, { groupId: 'vrg-' + '3'.repeat(24) });
+      expect(() => load(a, seal(b))).toThrow(/duplicate imported question content/i);
+      for (const item of b.questions) Object.assign(item, { stimulus: 'A different synthetic passage.' });
       expect(load(a, seal(b)).questionIds('VR')).toEqual([...a.questions, ...b.questions].map(item => item.id));
+    });
+
+    it('blocks re-labelled copies across files but preserves numerical variants', () => {
+      const a = bundle('QR', 'first');
+      const b = bundle('QR', 'second');
+      b.questions[0].source.ref += '-other';
+      a.questions[0].prompt = 'What is 3.5 times the rate?';
+      b.questions[0].prompt = ' WHAT is  3.5 times the RATE. ';
+      b.questions[0].options.reverse();
+      expect(() => load(seal(a), seal(b))).toThrow(/duplicate imported question content/i);
+      b.questions[0].prompt = 'What is 35 times the rate?';
+      expect(load(seal(a), seal(b)).questionIds('QR')).toEqual(['first', 'second']);
     });
 
     it('rejects duplicate JSON decisions even when the final property would match the seal', () => {

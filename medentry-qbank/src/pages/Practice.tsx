@@ -229,7 +229,7 @@ export function Practice() {
   // Only the list is reordered. All and explicit selections keep their
   // original bank and click order respectively.
   const visibleCategories = [...activeCategories].sort((a, b) => categoryPosition(a) - categoryPosition(b));
-  const minimumCategories = isQR ? qrMinimumCategories : 1;
+  const minimumCategories = isQR && !data?.importedSections?.includes('QR') ? qrMinimumCategories : 1;
   const maximumCategories = isDM ? dmMaximumCategories : isQR ? Infinity : 1;
   const showOptions = multiSelect && activeCategories.length >= minimumCategories;
   const specificCategories = categoryScope === 'specific'
@@ -450,7 +450,8 @@ export function Practice() {
     : fixtureCount;
   const unitQuestionCounts = scopedSelection?.unitQuestionCounts;
   const unitSize = Math.max(1, Math.min(questionsPerUnit[activeSection], availableQuestionCount));
-  const availableUnits = unitQuestionCounts?.length ?? (retryIncorrect
+  const includeLastUnit = retryIncorrect || (isQR && data?.importedSections?.includes('QR'));
+  const availableUnits = unitQuestionCounts?.length ?? (includeLastUnit
     ? Math.ceil(availableQuestionCount / unitSize)
     : Math.floor(availableQuestionCount / unitSize));
   // Untimed practice stops at the longest preset even in a larger bank.
@@ -616,7 +617,7 @@ export function Practice() {
             </>}
             {step === 'category' && data && <>
               <h2>Category</h2>
-              {showOptions && <p className="category-prompt">Please select {isDM ? `1-${dmMaximumCategories}` : `at least ${qrMinimumCategories}`} categories</p>}
+              {showOptions && <p className="category-prompt">{isQR && minimumCategories === 1 ? 'Please select one or more categories' : <>Please select {isDM ? `1-${dmMaximumCategories}` : `at least ${minimumCategories}`} categories</>}</p>}
               <button className={`category-card all ${categoryScope === 'all' && categoriesAreValid ? 'selected' : ''}`} disabled={activeCategories.length === 0} onClick={() => chooseCategories(activeCategories, 'all')}>
                 <span>All {sectionNames[activeSection]} Question Types</span>
               </button>

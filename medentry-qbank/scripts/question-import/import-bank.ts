@@ -4,6 +4,7 @@ import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ImportBundle, ImportedAsset, ImportedAssetRole, ImportedQuestion, ImportSection, SourceRecord, ValidationEntry, ValidationManifest } from './contract.js';
 import { conflictsWithView, hasConflictingAssetRoles, parseImportJson } from './contract.js';
+import { isQrUnit } from './validate.js';
 import { assertOutputWithin, auditSource, choiceEntries, hasExplanationVisual, hasQuestionVisual, questionTable, recordsFromRoot, rendererFor, resolveSourceAsset, singleChoiceMatches, sourceImages, supportedAssetType, unsupportedExplanationSource } from './validate.js';
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -161,7 +162,7 @@ function toQuestion(record: SourceRecord, section: ImportSection, ref: string, d
   const stimulus = text(record.stimulus);
   if (stimulus) question.stimulus = stimulus;
   const groupId = text(record.group_id);
-  if (section === 'VR' && groupId) question.groupId = groupId;
+  if ((section === 'VR' || isQrUnit(record)) && groupId) question.groupId = groupId;
   if (format === 'five_yes_no') {
     question.statements = statements.map((statement, index) => ({ id: `s${index + 1}`, text: text(statement.statement) }));
     if (Object.keys(statementExplanations).length) question.statementExplanations = statementExplanations;
@@ -227,7 +228,7 @@ export function importSource(root: unknown, section: ImportSection, manifest: Va
   // even if records from different passages were interleaved in the export.
   const groups = new Map<string, number[]>();
   records.forEach((record, index) => {
-    const key = section === 'VR' ? text(record.group_id) : String(index);
+    const key = section === 'VR' || isQrUnit(record) ? text(record.group_id) : String(index);
     const group = groups.get(key) ?? [];
     group.push(index);
     groups.set(key, group);
@@ -239,7 +240,7 @@ export function importSource(root: unknown, section: ImportSection, manifest: Va
     prepared.forEach((entry, offset) => {
       const index = group[offset];
       if ('reasons' in entry || incomplete) {
-        outcomes[index] = 'reasons' in entry ? entry.reasons : ['incomplete-vr-passage'];
+        outcomes[index] = 'reasons' in entry ? entry.reasons : [section === 'QR' ? 'incomplete-qr-unit' : 'incomplete-vr-passage'];
         return;
       }
       const record = records[index];

@@ -3,7 +3,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'nod
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { QuestionAsset, ReviewQuestion, Section } from '../src/types.js';
 import { conflictsWithView, hasConflictingAssetRoles, parseImportJson } from '../scripts/question-import/contract.js';
-import { displayText, vrPassageIssues } from '../scripts/question-import/validate.js';
+import { displayText, qrUnitIssues, vrPassageIssues } from '../scripts/question-import/validate.js';
 import {
   BANK_VERSION as FIXTURE_BANK_VERSION,
   definitions,
@@ -163,6 +163,8 @@ function question(value: unknown, section: ImportSection, importedRoot: string, 
   const stimulus = text(value.stimulus);
   if (section === 'VR') {
     if (!/^vrg-[a-f0-9]{24}$/.test(groupId) || !stimulus) throw new Error('Imported VR passage group is invalid');
+  } else if (section === 'QR' && value.groupId !== undefined) {
+    if (!/^qrg-[a-f0-9]{24}$/.test(groupId)) throw new Error('Invalid QR unit identifier');
   } else if (value.groupId !== undefined) {
     throw new Error('Imported non-VR question cannot declare a passage group');
   }
@@ -347,6 +349,21 @@ export function authorizeAttemptAsset(
   return belongsToAttempt ? { section: section as ImportSection, file: request.file } : null;
 }
 
+// Source IDs, choice labels, file names and explanations may change across
+// exports. Compare what the student is given, preserving mathematical signs,
+// decimal points, units, table structure and visible diagram identities.
+export function questionFingerprint(q: ReviewQuestion) {
+  const normal = (value: string) => displayText(value).toLowerCase()
+    .replace(/[’‘]/g, "'").replace(/[\s.!?,;:]+$/u, '');
+  return objectDigest([
+    q.section, normal(q.stimulus ?? ''), normal(q.prompt),
+    q.options?.map(o => normal(o.text)).sort() ?? null,
+    q.statements?.map(s => normal(s.text)).sort() ?? null,
+    q.table ? [q.table.columns, ...q.table.rows].map(row => row.map(normal)) : null,
+    q.assets?.filter(a => a.role === 'question').map(a => a.path.match(privateAssetPath)?.[3]).sort() ?? [],
+  ]);
+}
+
 export function createQuestionSource(
   bundleFiles: string[] = [],
   importedRoot = resolve(process.cwd(), 'data/imported'),
@@ -371,7 +388,7 @@ export function createQuestionSource(
   const semanticQuestions: Array<ReturnType<typeof semanticQuestion>> = [];
   const approvals = new Set<string>();
   const exclusions = new Set<string>();
-  const vrGroupOwner = new Map<string, number>();
+  const groupOwner = new Map<string, number>();
   for (const [index, file] of bundleFiles.entries()) {
     const path = assertInside(importedRoot, file, trustedRoot);
     const raw = readFileSync(path, 'utf8');
@@ -401,10 +418,10 @@ export function createQuestionSource(
     }
     for (const item of bundle.questions) {
       const parsed = question(item, bundle.section, importedRoot, trustedRoot);
-      if (parsed.section === 'VR' && parsed.groupId) {
-        const owner = vrGroupOwner.get(parsed.groupId);
-        if (owner !== undefined && owner !== index) throw new Error('Imported VR passage spans independently validated bundles');
-        vrGroupOwner.set(parsed.groupId, index);
+      if (parsed.groupId) {
+        const owner = groupOwner.get(parsed.groupId);
+        if (owner !== undefined && owner !== index) throw new Error('Imported passage or unit spans independently validated bundles');
+        groupOwner.set(parsed.groupId, index);
       }
       imported.push(parsed);
       semanticQuestions.push(semanticQuestion(parsed, item, bundle.section));
@@ -416,19 +433,30 @@ export function createQuestionSource(
   for (const item of imported) {
     if (ids.has(item.id)) throw new Error('Duplicate imported question id');
     ids.add(item.id);
-    if (item.section === 'VR' && item.groupId) {
+    if (item.groupId) {
       const group = passages.get(item.groupId) ?? [];
       group.push(item);
       passages.set(item.groupId, group);
     }
   }
   for (const group of passages.values()) {
+    if (group[0].section === 'QR') {
+      const issues = qrUnitIssues(group.map(q => ({ ...q, groupId: q.groupId! })));
+      if (issues.length) throw new Error('Invalid imported QR unit: ' + issues.join(', '));
+      continue;
+    }
     const issues = vrPassageIssues(group.map(item => ({
       stimulus: item.stimulus!, prompt: item.prompt, type: item.renderer,
       options: item.options!.map(option => [option.id, option.text]),
     })));
     if (issues.includes('inconsistent-passage-group')) throw new Error('Imported VR passage group has inconsistent stimulus text');
     if (issues.length) throw new Error('Invalid imported VR passage: ' + issues.join(', '));
+  }
+  const fingerprints = new Set<string>();
+  for (const item of imported) {
+    const key = questionFingerprint(item);
+    if (fingerprints.has(key)) throw new Error('Duplicate imported question content');
+    fingerprints.add(key);
   }
   const importedSections = new Set(imported.map((item) => item.section));
   const activeQuestions = [
