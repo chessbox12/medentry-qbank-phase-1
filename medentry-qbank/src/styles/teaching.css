@@ -95,3 +95,9 @@
   .teach-events { margin: 0; }
   .teach-unlock > div { grid-template-columns: 1fr; }
 }
+@container teaching (max-width: 340px) {
+  .interview-destination-grid [data-resource="interview-curriculum"] { min-height: 258px; }
+  .interview-destination-grid [data-resource="interview-practice-bank"] { min-height: 238px; }
+  .interview-destination-grid [data-resource="live-events"] { min-height: 230px; }
+  .interview-destination-grid [data-resource="interview-tutoring"] { min-height: 190px; }
+}

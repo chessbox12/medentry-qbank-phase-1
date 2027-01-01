@@ -3715,6 +3715,72 @@ test('timed Practice expiry keeps the question visible until an explicit durable
   }
 });
 
+test('Time Expired keeps both choices and keyboard focus during a delayed save, long error and rotation', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api';
+  const created = await request.post(root + '/attempts', {
+    data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'timed' },
+  });
+  expect(created.ok()).toBeTruthy();
+  const { id } = await created.json() as Attempt;
+  const url = root + '/attempts/' + id;
+  const changeMode = '**/api/attempts/' + id + '/switch-to-untimed';
+  const error = 'Temporary interruption. ' + 'SyntheticDetail'.repeat(24);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let switches = 0;
+  try {
+    expect((await request.post(root + '/test/expire/' + id)).ok()).toBeTruthy();
+    await page.route(changeMode, async route => {
+      if (++switches > 1) return route.continue();
+      await pending;
+      await route.fulfill({ status: 503, json: { error } });
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/attempt/' + id);
+    const dialog = page.getByRole('dialog', { name: 'Time Expired' });
+    const untimed = dialog.getByRole('button', { name: 'Switch to untimed mode' });
+    const submit = dialog.getByRole('button', { name: 'Submit for grading' });
+    await expect(untimed).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => switches).toBe(1);
+    await expect(dialog).toBeFocused();
+    await expect(untimed).toBeDisabled();
+    await expect(submit).toBeDisabled();
+    await page.setViewportSize({ width: 568, height: 320 });
+    await page.keyboard.press('Shift+Tab');
+    await expect(dialog).toBeFocused();
+    release();
+    await expect(dialog.getByRole('alert')).toHaveText(error);
+    await expect(untimed).toBeFocused();
+    for (const width of [568, 320, 768]) {
+      await page.setViewportSize({ width, height: 320 });
+      await expect(dialog.getByRole('heading')).toBeInViewport({ ratio: 1 });
+      await expect(untimed).toBeInViewport({ ratio: 1 });
+      await expect(submit).toBeInViewport({ ratio: 1 });
+      const message = dialog.locator('.expiry-message');
+      await expect(message.evaluate(element => element.scrollWidth <= element.clientWidth)).resolves.toBe(true);
+      await page.keyboard.press('Home');
+      await expect.poll(() => message.evaluate(element => element.scrollTop)).toBe(0);
+      await page.keyboard.press('PageDown');
+      await expect.poll(() => message.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+      await expect(untimed).toBeFocused();
+      await page.keyboard.press('Shift+Tab');
+      await expect(submit).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(untimed).toBeFocused();
+    }
+    expect(await (await request.get(url)).json()).toMatchObject({ mode: 'timed', status: 'active' });
+    await page.keyboard.press('Enter');
+    await expect(dialog).toHaveCount(0);
+    expect(switches).toBe(2);
+    expect(await (await request.get(url)).json()).toMatchObject({ mode: 'untimed', status: 'active' });
+  } finally {
+    release();
+    await page.unroute(changeMode);
+    await request.delete(url);
+  }
+});
+
 test('timed Practice expiry decisions retain focus and retry once after transient failures', async ({ page, request }) => {
   const switchStart = await request.post('http://127.0.0.1:4173/api/attempts', {
     data: { activityType: 'practice', section: 'VR', categories: [], questionCount: 4, mode: 'timed' },

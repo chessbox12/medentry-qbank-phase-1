@@ -171,13 +171,10 @@ export function Results() {
     setRetryBusy(true); setError("");
     try {
       const next = await api.retry(attempt.id);
-      if (!mountedRef.current || retryOperation.current !== operation) {
-        void refresh().catch(() => undefined);
-        return;
-      }
-      try { await refresh(); } catch { /* The destination loads the created retry directly. */ }
-      if (!mountedRef.current || retryOperation.current !== operation) return;
-      navigate(`/attempt/${next.id}`);
+      // The player loads the new attempt by ID. Refresh History independently,
+      // including when the learner has already left this result.
+      if (mountedRef.current && retryOperation.current === operation) navigate(`/attempt/${next.id}`);
+      void refresh().catch(() => undefined);
     } catch (cause) {
       if (mountedRef.current && retryOperation.current === operation) {
         setError(cause instanceof Error ? cause.message : "Incorrect questions could not be retried.");

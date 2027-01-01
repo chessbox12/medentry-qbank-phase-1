@@ -189,6 +189,33 @@ describe('Trainer results and persistence', () => {
     expect(saved.unverifiedDrafts).toEqual([damaged]);
   });
 
+  it.each(trainerIds)('keeps damaged %s recovery records separate on repeated saves', id => {
+    const valid = roundFor(id);
+    const previous = { ...valid, seed: seed + 1, started: started - 100 };
+    const result = finishRound(emptyStore(), previous, scoreRound(previous), started - 1).history[0];
+    // These fields should be arrays. Even plausible-looking individual
+    // records in them must neither be restored nor disappear on the next save.
+    const oldDraft = { ...valid, seed: seed + 2 };
+    const oldResult = { ...result, started: started - 200 };
+    const broken = { ...result, points: -1 };
+    let raw = JSON.stringify({ ...emptyStore(), draft: valid, history: [broken, result],
+      unverifiedDrafts: oldDraft, unverifiedHistory: oldResult });
+    vi.stubGlobal('localStorage', {
+      getItem: () => raw,
+      setItem: (_: string, next: string) => { raw = next; },
+    });
+    for (const automatic of [false, true]) {
+      const session = progressSession(id);
+      const state = session.read();
+      expect(state.draft).toEqual(valid);
+      expect(state.history).toEqual([result]);
+      expect(session.write({ ...state, automatic }).state.unavailable).toBe(false);
+      expect(JSON.parse(raw)).toMatchObject({
+        automatic, unverifiedDrafts: [oldDraft], unverifiedHistory: [oldResult, broken],
+      });
+    }
+  });
+
   it('never counts one saved round twice or resumes a completed round from a stale draft', () => {
     for (const id of trainerIds) {
       const draft = roundFor(id);

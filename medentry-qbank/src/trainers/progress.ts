@@ -71,12 +71,19 @@ function verifiedResult(r: Result, id: TrainerId) {
   }
 }
 
+// A damaged recovery list can itself be a single record. Preserve the
+// original value once without treating it as playable or scored work.
+function recoveryRecords(value: unknown): unknown[] {
+  if (value == null) return [];
+  return Array.isArray(value) ? [...value] : [value];
+}
+
 function decodeStore(raw: string | null, id: TrainerId): TrainerStore | undefined {
   if (raw === null) return emptyStore();
   const store = JSON.parse(raw);
   if (!store || !Array.isArray(store.history)) return undefined;
-  const unverified: unknown[] = Array.isArray(store.unverifiedHistory) ? [...store.unverifiedHistory] : [];
-  const unverifiedDrafts: unknown[] = Array.isArray(store.unverifiedDrafts) ? [...store.unverifiedDrafts] : [];
+  const unverified = recoveryRecords(store.unverifiedHistory);
+  const unverifiedDrafts = recoveryRecords(store.unverifiedDrafts);
   const completed = new Set<string>();
   const history = store.history.filter((r: Result) => {
     if (!verifiedResult(r, id)) {

@@ -65,6 +65,8 @@ test('all comparisons reject stale shared shell or theme renders', () => {
   expect(manifest.sharedSources).toEqual(expect.arrayContaining([
     'src/components/Shell.tsx', 'src/components/HeaderMenus.tsx', 'src/styles/header-menus.css',
     'src/theme.ts', 'src/theme-palette.ts', 'src/profile.ts', 'src/calendarResources.ts', 'src/studyTime.ts', 'vite.config.ts',
+    'package-lock.json', 'src/admissions.ts', 'src/trainers/model.ts', 'server/index.ts', 'server/db.ts',
+    'server/response-validation.ts',
   ]));
 });
 
@@ -72,7 +74,10 @@ test('changes to chart styles, review controls and adaptive practice invalidate 
   const manifest = JSON.parse(readFileSync('evaluation/visual-manifest.json', 'utf8'));
   const sources = (id: string) => manifest.comparisons.find((entry: { id: string }) => entry.id === id).sources;
   expect(sources('attempt-details')).toContain('src/styles/question-timing.css');
+  expect(sources('attempt-details')).toContain('src/historyReturn.ts');
   expect(sources('answer-review')).toEqual(expect.arrayContaining([
+    'src/historyReturn.ts', 'src/components/QuestionText.tsx', 'src/components/QuestionTable.tsx',
+    'src/reviewGuide.ts', 'src/studyGuide.ts',
     'src/components/PracticeChart.tsx', 'src/components/ReviewReport.tsx', 'src/components/ReviewGuide.tsx',
     'src/styles/review-report.css', 'src/styles/question-timing.css', 'src/trainers/calculator.ts',
   ]));

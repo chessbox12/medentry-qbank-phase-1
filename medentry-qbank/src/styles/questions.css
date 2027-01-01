@@ -625,6 +625,8 @@
 }
 
 .time-expired-modal {
+  display: flex;
+  flex-direction: column;
   width: min(580px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   overflow-x: hidden;
@@ -638,6 +640,7 @@
 }
 
 .time-expired-modal h2 {
+  flex: none;
   min-height: 34px;
   margin: 0;
   border-bottom: 1px solid rgba(255, 255, 255, .9);
@@ -650,9 +653,24 @@
 
 .time-expired-content {
   display: grid;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: 30px minmax(0, 1fr);
   gap: 12px;
   padding: 17px 28px 19px;
+}
+
+/* Keep both decisions on screen during rotation and long save errors. */
+.expiry-decision {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.expiry-message {
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
 }
 
 .time-expired-info {
@@ -698,6 +716,7 @@
 
 .time-expired-actions {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   justify-content: center;
   gap: 6px;

@@ -14,7 +14,7 @@ const home = [
   [BookOpen, 'Learn', 'Interview Curriculum', 'interview-curriculum', 'Find out what interviewers listen for in an answer and practise responding to different types of questions.'],
   [Archive, 'Practice', 'Interview Practice Bank', 'interview-practice-bank', 'Choose your themes and timing, practise answering aloud and review your responses.'],
   [CalendarPlus, 'Develop', 'Live Teaching', 'live-events', 'Explore interview strategy sessions, university mock interviews, Bond training and Casper webinars.'],
-  [UsersRound, 'Calibrate', 'Interview Tutoring', 'interview-tutoring', 'Prepare a session plan and decide which parts of your answers you want a tutor to review.'],
+  [UsersRound, 'Calibrate', 'Interview Tutoring', 'interview-tutoring', 'Plan what to practise with an interview tutor.'],
 ] as const;
 const modules = [
   [81, 'How to Prepare for Your Interview'], [82, 'What Interviewers Are Looking For'],
@@ -83,7 +83,7 @@ function InterviewHome() {
             </div>}
           {slug === 'live-events' && <small>View sessions</small>}
         </>;
-        return <Link className="teach-card" key={slug} to={path}>{content}</Link>;
+        return <Link className="teach-card" data-resource={slug} key={slug} to={path}>{content}</Link>;
       })}
     </div>
   </>;

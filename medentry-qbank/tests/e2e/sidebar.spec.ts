@@ -512,6 +512,141 @@ test('Account and Notifications match desktop and phone bounds and return keyboa
   }
 });
 
+test('Settings follows the measured layouts and leaves modified or composing navigation keys alone', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/profile/settings');
+  const heading = page.getByRole('heading', { name: 'Settings', exact: true });
+  const details = page.getByRole('tab', { name: /Your UCAT .*Details/ });
+  const options = page.getByRole('tab', { name: 'Online Platform Options' });
+  const mocks = page.getByRole('tab', { name: 'UCAT Practice Mocks' });
+  const notifications = page.getByRole('tab', { name: 'Notifications' });
+  const origin = () => heading.evaluate(element => {
+    const { x, y } = element.getBoundingClientRect();
+    return [Math.round(x), Math.round(y)];
+  });
+  await expect(details).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(origin).toEqual([558, 168]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(origin).toEqual([40, 152]);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  await details.focus();
+  for (const modifier of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey', 'isComposing', 'keyCode']) {
+    const ignored = await details.evaluate((element, flag) => element.dispatchEvent(new KeyboardEvent('keydown', {
+      bubbles: true, cancelable: true, key: 'ArrowRight', [flag]: flag === 'keyCode' ? 229 : true,
+    })), modifier);
+    expect(ignored, modifier).toBe(true);
+    await expect(details).toBeFocused();
+    await expect(details).toHaveAttribute('aria-selected', 'true');
+  }
+  for (const [key, tab] of [
+    ['ArrowRight', options], ['End', notifications], ['ArrowLeft', mocks], ['Home', details],
+    ['ArrowLeft', notifications], ['ArrowRight', details],
+  ] as const) {
+    await page.keyboard.press(key);
+    await expect(tab).toBeFocused();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { selected: true })).toHaveCount(1);
+  }
+});
+
+const profileKey = 'ucat.profile.local.v1';
+const readProfile = (page: Page) => page.evaluate(key => localStorage.getItem(key), profileKey);
+
+test('Home counts down to the saved UCAT date in the study timezone and honours the notification switch', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-31T12:57:00Z') });
+  await page.goto('/profile/settings');
+  await page.getByRole('combobox', { name: 'UCAT Year', exact: true }).selectOption('2027');
+  await page.getByLabel('UCAT 2027 Date', { exact: true }).fill('2027-07-01');
+  await page.getByRole('tab', { name: 'Online Platform Options' }).click();
+  await page.getByRole('combobox', { name: 'Timezone' }).selectOption('Australia/Melbourne');
+  await page.goto('/');
+  const reminder = page.getByRole('status', { name: 'UCAT exam countdown' });
+  await expect(reminder).toHaveText('182 days until your UCAT');
+  await page.reload();
+  await expect(reminder).toHaveText('182 days until your UCAT');
+  await page.clock.pauseAt(new Date('2026-12-31T12:59:59Z'));
+  await page.clock.runFor(1000);
+  await expect(reminder).toHaveText('181 days until your UCAT');
+  await page.clock.resume();
+  await page.goto('/profile/settings');
+  await page.getByRole('tab', { name: 'Notifications' }).click();
+  await page.getByRole('switch', { name: 'Hide UCAT Exam Countdown' }).check();
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+  await expect(reminder).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+  await expect(reminder).toHaveCount(0);
+  expect(JSON.parse((await readProfile(page))!)).toMatchObject({ year: '2027', examDate: '2027-07-01', hideCountdown: true });
+});
+
+test('Settings retries a blocked profile read without replacing other preferences', async ({ page }) => {
+  await page.goto('/profile/settings');
+  await page.getByRole('tab', { name: 'Online Platform Options' }).click();
+  const toggle = page.getByRole('switch', { name: 'Colour Accessibility Mode' });
+  await expect(toggle).not.toBeChecked();
+  const original = JSON.stringify({ name: 'Synthetic learner', accessible: false, notifications: false });
+  await page.evaluate(({ key, original }) => {
+    localStorage.setItem(key, original);
+    const read = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (name) {
+      if (this === localStorage && name === key && sessionStorage.getItem('block-profile') === 'true') {
+        throw new DOMException('Storage unavailable', 'SecurityError');
+      }
+      return read.call(this, name);
+    };
+    sessionStorage.setItem('block-profile', 'true');
+  }, { key: profileKey, original });
+  await toggle.click();
+  await expect(page.getByText(/could not be saved/i)).toBeVisible();
+  await expect(toggle).not.toBeChecked();
+  await page.evaluate(() => sessionStorage.removeItem('block-profile'));
+  expect(await readProfile(page)).toBe(original);
+  await toggle.check();
+  await expect.poll(async () => JSON.parse((await readProfile(page))!)).toMatchObject({
+    name: 'Synthetic learner', accessible: true, notifications: false,
+  });
+  await page.reload();
+  await page.getByRole('tab', { name: 'Online Platform Options' }).click();
+  await expect(toggle).toBeChecked();
+});
+
+test('Personal Info keeps a draft and the original bytes when the stored profile is malformed', async ({ page }) => {
+  await page.goto('/profile/personal-info');
+  const name = page.getByRole('textbox', { name: 'Display name' });
+  const save = page.getByRole('button', { name: 'Save changes' });
+  await name.fill('Local draft');
+  const malformed = '{"name":"Earlier profile"';
+  await page.evaluate(({ key, malformed }) => localStorage.setItem(key, malformed), { key: profileKey, malformed });
+  await save.click();
+  await expect(page.getByText(/could not be saved/i)).toBeVisible();
+  await expect(name).toHaveValue('Local draft');
+  expect(await readProfile(page)).toBe(malformed);
+  await page.evaluate(key => localStorage.removeItem(key), profileKey);
+  await save.click();
+  await expect.poll(async () => JSON.parse((await readProfile(page)) ?? 'null')).toMatchObject({ name: 'Local draft' });
+  await page.reload();
+  await expect(name).toHaveValue('Local draft');
+});
+
+test('Personal Info preserves a newer name in another tab and the unsaved local draft', async ({ page, context }) => {
+  const peer = await context.newPage();
+  const name = (tab: Page) => tab.getByRole('textbox', { name: 'Display name' });
+  const save = (tab: Page) => tab.getByRole('button', { name: 'Save changes' });
+  await Promise.all([page.goto('/profile/personal-info'), peer.goto('/profile/personal-info')]);
+  await name(page).fill('First draft');
+  await name(peer).fill('Peer edit');
+  await save(peer).click();
+  await expect.poll(async () => JSON.parse((await readProfile(page)) ?? 'null')).toMatchObject({ name: 'Peer edit' });
+  const saved = await readProfile(page);
+  await save(page).click();
+  await expect(page.getByText(/another tab/i)).toBeVisible();
+  await expect(name(page)).toHaveValue('First draft');
+  expect(await readProfile(page)).toBe(saved);
+  await page.reload();
+  await expect(name(page)).toHaveValue('Peer edit');
+});
+
 test('Notifications remember read submissions and show a later completion separately', async ({ page }) => {
   const attempts = [
     { id: 'finished-1', label: 'Verbal Reasoning #1', activityType: 'practice', section: 'VR', status: 'submitted', submittedAt: '2026-12-29T10:00:00Z' },

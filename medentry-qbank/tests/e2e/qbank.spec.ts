@@ -174,8 +174,22 @@ test('Practice Category matches live geometry and hover with an unfinished attem
     expect(await reading.boundingBox()).toEqual(geometry.second);
     await page.setViewportSize({ width: 390, height: 844 });
     await reading.hover();
+    const allTypes = page.getByRole('button', { name: /All Verbal Reasoning/ });
+    await expect.poll(() => allTypes.boundingBox()).toEqual({ x: 40, y: 352, width: 310, height: 98 });
     await expect.poll(() => reading.boundingBox()).toEqual({ x: 40, y: 464, width: 310, height: 74 });
     await expect.poll(() => tfct.boundingBox()).toEqual({ x: 40, y: 556, width: 310, height: 74 });
+    for (const card of [allTypes, reading, tfct]) {
+      await expect(card).toHaveCSS('font-size', '16px');
+      await expect(card).toHaveCSS('font-weight', '600');
+      await expect(card).toHaveCSS('line-height', '24px');
+    }
+    await expectNoHorizontalOverflow(page);
+    await page.mouse.move(0, 0);
+    await page.setViewportSize({ width: 1440, height: 1130 });
+    await settleCapture(page);
+    await expect.poll(() => allTypes.boundingBox()).toEqual(geometry.first);
+    await expect.poll(() => reading.boundingBox()).toEqual(geometry.second);
+    await expect(reading).toHaveCSS('border-top-color', 'rgb(224, 224, 224)');
   } finally {
     expect((await request.delete(`http://127.0.0.1:4173/api/attempts/${attempt.id}`)).ok()).toBeTruthy();
   }

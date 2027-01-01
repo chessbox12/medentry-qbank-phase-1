@@ -6,6 +6,7 @@ test('Calendar, study clock and notifications use the chosen timezone across mid
   // Let React settle the lazy Settings route before pausing the test clock.
   await page.clock.install({ time: new Date('2026-12-31T12:57:00Z') });
   await page.goto('/medentry-qbank-phase-1/profile/settings');
+  await page.getByRole('tab', { name: 'Online Platform Options' }).click();
   const zone = page.getByRole('combobox', { name: 'Timezone' });
   await zone.selectOption('Australia/Melbourne');
   await page.clock.pauseAt(new Date('2026-12-31T12:58:59Z'));

@@ -41,7 +41,7 @@ import { Shell, activityNames, sectionNames } from '../components/Shell';
 import { WorkHeatMap, workCounts } from '../components/WorkHeatMap';
 import { useAppState } from '../context';
 import { calendarResources, filterResources, parsePlan, planDate, planKey, resourceTypes, type CalendarResource } from '../calendarResources';
-import { useProfile } from '../profile';
+import { countdown, useProfile } from '../profile';
 import { useStudyClock } from '../studyTime';
 import { PlanButton, StudyCell, StudyPlanner } from '../components/StudyPlanner';
 import type { HistoryItem } from '../types';
@@ -377,8 +377,15 @@ function HomeWork({ attempts, pending }: { attempts: HistoryItem[] | null; pendi
   </section>;
 }
 
+function HomeCountdown({ date, timezone }: { date: string; timezone: string }) {
+  const clock = useStudyClock(timezone);
+  const message = countdown(date, clock.date);
+  return message ? <p role="status" aria-label="UCAT exam countdown">{message}</p> : null;
+}
+
 function HomePage() {
   const { data, error, loading, refresh } = useAppState();
+  const profile = useProfile();
   // Keep the active Progress tab on this history entry when returning
   // from Performance or QBank. Arrow keys only move focus.
   const [params, setParams] = useSearchParams();
@@ -406,7 +413,12 @@ function HomePage() {
     <div className="sidebar-destination-page home-dashboard" data-reference-status="functional-partial">
       <div className="home-ask">
         <MessageCircle size={36} aria-hidden="true" />
-        <div><h1>Home</h1><p>Ask the study guide about UCAT practice and revision.</p></div>
+        <div>
+          <h1>Home</h1>
+          <p>Ask the study guide about UCAT practice and revision.</p>
+          {profile.examDate && !profile.hideCountdown &&
+            <HomeCountdown date={profile.examDate} timezone={profile.timezone} />}
+        </div>
         <Link to="/ucat/chatbot">ASK MAI</Link>
       </div>
       <div className="home-columns">

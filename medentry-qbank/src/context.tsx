@@ -25,8 +25,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       return null;
     }
     catch (cause) {
+      // An obsolete error must not reach an action's catch handler and put
+      // a failure banner over the newer, successfully refreshed list.
+      if (refreshGeneration.current !== generation) return null;
       const failure = cause instanceof Error ? cause : new Error('Could not load QBank');
-      if (refreshGeneration.current === generation) setError(failure.message);
+      setError(failure.message);
       throw failure;
     }
     finally { if (refreshGeneration.current === generation) setLoading(false); }

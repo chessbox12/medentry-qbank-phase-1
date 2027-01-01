@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
 const base = '/medentry-qbank-phase-1';
 const admissions = base + '/university-admission/';
@@ -43,6 +43,120 @@ test('interview setup, timing choices, response review and local session history
   await expect(panel.getByText('A practice answer.')).toBeVisible();
   await page.setViewportSize({ width: 320, height: 720 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+});
+
+const practicePath = base + '/interviews/interview-practice-bank';
+const historyKey = 'ucat.interview.sessions.v1';
+const earlier = { id: 'earlier', date: 1000, answers: [{ theme: 0, prompt: 'Sample prompt', note: 'An earlier note', seconds: 44 }] };
+
+async function answerStation(page: Page, note: string) {
+  const panel = page.locator('.admission-study');
+  const click = (name: string) => panel.getByRole('button', { name, exact: true }).click();
+  await click('You choose');
+  await panel.getByLabel('Motivation').check();
+  await click('Next');
+  await panel.getByRole('radio', { name: '1', exact: true }).check();
+  await click('Next');
+  await panel.getByRole('radio', { name: 'None' }).check();
+  await click('Next');
+  await click('Next');
+  await click('Start practice');
+  await panel.getByLabel('Response notes').fill(note);
+}
+
+test('interview retry preserves peer sessions and multiple results after read and write outages', async ({ page, context }) => {
+  const peer = await context.newPage();
+  await peer.goto(practicePath);
+  await peer.evaluate(({ key, earlier }) => localStorage.setItem(key, JSON.stringify([earlier])), { key: historyKey, earlier });
+  await page.goto(practicePath);
+  const panel = page.locator('.admission-study');
+  const click = (name: string) => panel.getByRole('button', { name, exact: true }).click();
+  const stored = () => peer.evaluate(key => JSON.parse(localStorage.getItem(key)!), historyKey);
+  await answerStation(page, 'First draft');
+  await page.evaluate(key => {
+    const read = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (name) {
+      if (name === key && this === localStorage) {
+        Storage.prototype.getItem = read;
+        throw new DOMException('Read denied', 'SecurityError');
+      }
+      return read.call(this, name);
+    };
+  }, historyKey);
+  await click('Finish practice');
+  await expect(panel.getByRole('alert')).toContainText('One session could not be saved');
+  await expect(panel.getByText('First draft')).toBeVisible();
+  expect(await stored()).toEqual([earlier]);
+  await click('Practise again');
+  await answerStation(page, 'Second draft');
+  await page.evaluate(key => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key && this === localStorage) {
+        Storage.prototype.setItem = write;
+        throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      }
+      write.call(this, name, value);
+    };
+  }, historyKey);
+  await click('Finish practice');
+  await expect(panel.getByRole('alert')).toContainText('2 sessions could not be saved');
+  expect(await stored()).toEqual([earlier]);
+  await click('My Sessions');
+  const reviews = panel.getByRole('button', { name: 'Review', exact: true });
+  await expect(reviews).toHaveCount(3);
+  await peer.evaluate(({ key, earlier }) => {
+    localStorage.setItem(key, JSON.stringify([{ ...earlier, id: 'peer', date: 2000 }, earlier]));
+  }, { key: historyKey, earlier });
+  await expect(reviews).toHaveCount(4);
+  await reviews.nth(1).click();
+  await expect(panel.getByText('First draft')).toBeVisible();
+  await click('Retry save');
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  await expect.poll(async () => (await stored()).length).toBe(4);
+  const rows = await stored() as typeof earlier[];
+  expect(new Set(rows.map(row => row.id)).size).toBe(4);
+  expect(rows.map(row => row.answers[0].note)).toEqual(['Second draft', 'First draft', 'An earlier note', 'An earlier note']);
+  await page.reload();
+  await click('Analytics');
+  await expect(panel.getByText('4 sessions · 4 stations completed')).toBeVisible();
+});
+
+test('unreadable interview history stays intact and invalid rows are excluded from review and analytics', async ({ page }) => {
+  await page.goto(practicePath);
+  const panel = page.locator('.admission-study');
+  const click = (name: string) => panel.getByRole('button', { name, exact: true }).click();
+  const replace = (raw: string) => page.evaluate(({ key, raw }) => localStorage.setItem(key, raw), { key: historyKey, raw });
+  const bytes = () => page.evaluate(key => localStorage.getItem(key), historyKey);
+  const partiallyReadable = JSON.stringify([earlier, { ...earlier, id: 'invalid',
+    answers: [{ ...earlier.answers[0], theme: 'constructor' }] }, { ...earlier, id: 'twice' }, { ...earlier, id: 'twice' }]);
+  await replace(partiallyReadable);
+  await page.reload();
+  await click('My Sessions');
+  await expect(panel.getByRole('alert')).toContainText('Only readable sessions');
+  await expect(panel.getByRole('button', { name: 'Review', exact: true })).toHaveCount(1);
+  await click('Analytics');
+  await expect(panel.getByText('1 session · 1 station completed')).toBeVisible();
+  await replace('{invalid');
+  await click('Reload history');
+  await expect(panel.getByText(/Session totals are unavailable/)).toBeVisible();
+  await click('Practice');
+  await answerStation(page, 'Keep these notes');
+  await click('Finish practice');
+  await expect(panel.getByRole('alert')).toContainText('One session could not be saved');
+  expect(await bytes()).toBe('{invalid');
+  await replace(partiallyReadable);
+  await click('Retry save');
+  await expect(panel.getByRole('alert')).toContainText('Only readable sessions');
+  expect(await bytes()).toBe(partiallyReadable);
+  await expect(panel.getByText('Keep these notes')).toBeVisible();
+  await replace(JSON.stringify([earlier]));
+  await click('Retry save');
+  await expect.poll(async () => JSON.parse((await bytes())!).length).toBe(2);
+  await page.reload();
+  await click('My Sessions');
+  await panel.getByRole('button', { name: 'Review', exact: true }).first().click();
+  await expect(panel.getByText('Keep these notes')).toBeVisible();
 });
 
 test('interview modules and event destinations support completion and study planning', async ({ page }) => {

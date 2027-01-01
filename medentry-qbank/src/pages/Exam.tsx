@@ -189,7 +189,7 @@ export function Exam() {
   const submissionAttemptRef = useRef<string | null>(null);
   const quitAttemptRef = useRef<string | null>(null);
   const timeDecisionAttemptRef = useRef<string | null>(null);
-  const interruptedConfirmationRef = useRef(false);
+  const expiryActionRef = useRef<'switch' | 'submit'>('switch');
   const timeExpiredSwitchRef = useRef<HTMLButtonElement | null>(null);
   const timeExpiredSubmitRef = useRef<HTMLButtonElement | null>(null);
   const transitionStartRef = useRef<HTMLButtonElement | null>(null);
@@ -462,6 +462,7 @@ export function Exam() {
   const switchToUntimed = useCallback(async () => {
     const started = attemptRef.current;
     if (!started || started.activityType !== 'practice' || started.mode !== 'timed' || timeDecisionAttemptRef.current || submissionAttemptRef.current || quitAttemptRef.current) return;
+    expiryActionRef.current = 'switch';
     const queue = saveQueue.current;
     timeDecisionAttemptRef.current = started.id;
     if (mountedRef.current) {
@@ -492,12 +493,7 @@ export function Exam() {
     } finally {
       if (queue === saveQueue.current && timeDecisionAttemptRef.current === started.id) {
         timeDecisionAttemptRef.current = null;
-        if (mountedRef.current && attemptRef.current?.id === started.id) {
-          setTimeDecisionBusy(false);
-          window.requestAnimationFrame(() => {
-            if (queue === saveQueue.current && timeExpiredSwitchRef.current?.isConnected && !timeExpiredSwitchRef.current.disabled) timeExpiredSwitchRef.current.focus();
-          });
-        }
+        if (mountedRef.current && attemptRef.current?.id === started.id) setTimeDecisionBusy(false);
       }
     }
   }, [enqueueSave, refresh]);
@@ -505,13 +501,9 @@ export function Exam() {
   const submitExpiredAttempt = useCallback(async () => {
     const started = attemptRef.current;
     if (!started || submissionAttemptRef.current || timeDecisionAttemptRef.current || quitAttemptRef.current) return;
-    const queue = saveQueue.current;
+    expiryActionRef.current = 'submit';
     setError('');
     await completeSection();
-    if (!mountedRef.current || attemptRef.current?.id !== started.id) return;
-    window.requestAnimationFrame(() => {
-      if (queue === saveQueue.current && timeExpiredSubmitRef.current?.isConnected && !timeExpiredSubmitRef.current.disabled) timeExpiredSubmitRef.current.focus();
-    });
   }, [completeSection]);
 
   useEffect(() => {
@@ -541,7 +533,7 @@ export function Exam() {
       // expiry on the next tick. No previous dialog should mask its recovery.
       if (autoRef.current || (!practice && quitAttemptRef.current)) return;
       autoRef.current = true;
-      interruptedConfirmationRef.current = practice && Boolean(quitAttemptRef.current || submissionAttemptRef.current);
+      expiryActionRef.current = practice ? 'switch' : 'submit';
       setNavigatorOpen(false);
       setConfirmOpen(false);
       setPrescoreOpen(false);
@@ -679,16 +671,22 @@ export function Exam() {
   }, [confirmOpen, submissionBusy, error]);
   useDialogFocus(quitOpen, '.modal-backdrop[aria-labelledby="quit-attempt-title"]');
   useDialogFocus(timeExpiredOpen, '.time-expired-backdrop[aria-labelledby="time-expired-title"]');
-  // Expiry can replace a confirmed Quit or End Review while its final save
-  // is still pending. Neither expiry action can run until that write settles.
+  // Expiry can interrupt an earlier confirmation. Hold focus while the buttons
+  // are disabled, then recover it before the next keyboard action, not a frame later.
   const decisionPending = quitBusy || submissionBusy || timeDecisionBusy;
-  useEffect(() => {
-    if (!timeExpiredOpen || decisionPending || !interruptedConfirmationRef.current) return;
-    interruptedConfirmationRef.current = false;
-    if (!error) return;
-    const first = timeExpiredSwitchRef.current;
-    const dialog = first?.closest('[role="dialog"]');
-    if (dialog && (document.activeElement === dialog || document.activeElement === document.body)) first?.focus();
+  useLayoutEffect(() => {
+    if (!timeExpiredOpen) return;
+    const dialog = document.querySelector<HTMLElement>('.time-expired-backdrop');
+    if (!dialog) return;
+    if (decisionPending) {
+      dialog.focus({ preventScroll: true });
+      return;
+    }
+    if (error) dialog.querySelector('[role="alert"]')?.scrollIntoView({ block: 'nearest' });
+    if (document.activeElement === dialog || document.activeElement === document.body) {
+      const action = expiryActionRef.current === 'submit' ? timeExpiredSubmitRef : timeExpiredSwitchRef;
+      action.current?.focus({ preventScroll: true });
+    }
   }, [timeExpiredOpen, decisionPending, error]);
   useEffect(() => {
     if (attemptStatus !== 'transition') return;
@@ -770,10 +768,12 @@ export function Exam() {
       <h2 id="time-expired-title">Time Expired</h2>
       <div className="time-expired-content">
         <span className="time-expired-info" aria-hidden="true">i</span>
-        <div>
-          <strong>Your time has been reached.</strong>
-          <p>You have chosen to complete this QBank attempt under timed conditions, which allows you to receive accurate feedback and percentile rankings. Please choose how you would like to proceed.</p>
-          {error && <p className="time-expired-error" role="alert">{error}</p>}
+        <div className="expiry-decision" onKeyDown={scrollExpiryMessage}>
+          <div className="expiry-message" tabIndex={-1}>
+            <strong>Your time has been reached.</strong>
+            <p>You have chosen to complete this QBank attempt under timed conditions, which allows you to receive accurate feedback and percentile rankings. Please choose how you would like to proceed.</p>
+            {error && <p className="time-expired-error" role="alert">{error}</p>}
+          </div>
           <div className="time-expired-actions">
             <button ref={timeExpiredSwitchRef} disabled={decisionPending} aria-busy={timeDecisionBusy} onClick={() => { void switchToUntimed(); }}>Switch to untimed mode</button>
             <button ref={timeExpiredSubmitRef} disabled={decisionPending} aria-busy={submissionBusy} onClick={() => { void submitExpiredAttempt(); }}>Submit for grading</button>
@@ -789,10 +789,12 @@ export function Exam() {
       <h2 id="time-expired-title">Time Expired</h2>
       <div className="time-expired-content">
         <span className="time-expired-info" aria-hidden="true">i</span>
-        <div>
+        <div className="expiry-decision" onKeyDown={scrollExpiryMessage}>
           {submissionBusy ? <p role="status">Finishing this rehearsal section…</p> : <>
-            <strong>We couldn’t confirm the end of this section.</strong>
-            {error && <p className="time-expired-error" role="alert">{error}</p>}
+            <div className="expiry-message" tabIndex={-1}>
+              <strong>We couldn’t confirm the end of this section.</strong>
+              {error && <p className="time-expired-error" role="alert">{error}</p>}
+            </div>
             <div className="time-expired-actions">
               <button ref={timeExpiredSubmitRef} autoFocus onClick={() => { void submitExpiredAttempt(); }}>Try again</button>
             </div>
@@ -855,6 +857,17 @@ export function Exam() {
     {isPractice ? timeExpiredDialog : expiredRehearsal}
     {calculatorOpen && <CalculatorPanel ref={calculatorRef} onClose={() => setCalculatorOpen(false)} />}
   </div>;
+}
+
+function scrollExpiryMessage(event: React.KeyboardEvent<HTMLDivElement>) {
+  if (event.defaultPrevented || event.nativeEvent.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+  const message = event.currentTarget.querySelector<HTMLElement>('.expiry-message');
+  if (!message || message.scrollHeight <= message.clientHeight) return;
+  const page = Math.max(1, message.clientHeight - 20);
+  const offset = { PageUp: -page, PageDown: page, ArrowUp: -40, ArrowDown: 40, Home: -message.scrollHeight, End: message.scrollHeight };
+  if (!Object.hasOwn(offset, event.key)) return;
+  event.preventDefault();
+  message.scrollTop += offset[event.key as keyof typeof offset];
 }
 
 function useDialogFocus(open: boolean, selector: string, preferred?: string) {

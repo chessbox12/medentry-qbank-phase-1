@@ -1384,7 +1384,7 @@ test('Review enters fullscreen, keeps the current question and recovers when nat
   await expect(page.locator('.review-pagination [aria-current="page"]')).toHaveText('4');
 });
 
-async function longReview(page: Page, request: APIRequestContext, count = 44) {
+async function longReview(page: Page, request: APIRequestContext, count = 44, correctNumber?: number) {
   const id = await submittedPractice(request);
   const record = await request.get(`http://127.0.0.1:4173/api/attempts/${id}`);
   const attempt = await record.json() as Attempt;
@@ -1395,11 +1395,14 @@ async function longReview(page: Page, request: APIRequestContext, count = 44) {
     stimulus: 'Synthetic extended passage for scroll containment.\n'.repeat(60),
     explanation: 'Synthetic explanation for scroll containment. '.repeat(120),
   }));
+  const answered = correctNumber === undefined ? undefined : review[correctNumber - 1];
+  const earned = answered ? 1 : 0;
   const expanded: Attempt = {
-    ...attempt, review, responses: {}, questionIds: { ...attempt.questionIds, VR: review.map((item) => item.id) },
+    ...attempt, review, responses: answered ? { [answered.id]: answered.correct } : {},
+    questionIds: { ...attempt.questionIds, VR: review.map((item) => item.id) },
     flags: [review[1].id, review[count - 2].id],
     reviewMeta: Object.fromEntries(review.map((item) => [item.id, { reviewed: true }])),
-    score: { earned: 0, possible: count, unanswered: count, correct: 0, partial: 0, incorrect: 0, bySection: { VR: { earned: 0, possible: count } } },
+    score: { earned, possible: count, unanswered: count - earned, correct: earned, partial: 0, incorrect: 0, bySection: { VR: { earned, possible: count } } },
   };
   await page.route(`**/api/attempts/${id}`, (route) => route.fulfill({ json: expanded }));
   return id;
@@ -1889,6 +1892,31 @@ test('Back does not refocus a deep Results row after user input during the reloa
 test.describe('Long mobile review navigation', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
+  test('A saved answer in the last unit survives touch navigation, rotation and reload', async ({ page, request }) => {
+    const id = await longReview(page, request, 44, 42);
+    await page.goto(`/results/${id}`);
+    await page.getByRole('button', { name: 'GROUP BY UNIT' }).tap();
+    const unit = page.getByRole('group', { name: 'Unit 11', exact: true });
+    await unit.getByRole('link', { name: 'Review Question 42: correct' }).tap();
+    const selected = page.locator('.review-option.chosen');
+    const current = page.locator('.review-pagination [aria-current="page"]');
+    await expect(page).toHaveURL(`/review/${id}/42`);
+    await expect(current).toHaveText('42');
+    await expect(selected.locator('.correct-answer-badge')).toHaveCount(1);
+    const answer = await selected.locator('.review-option-copy > span').innerText();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.reload();
+    await expect(current).toHaveText('42');
+    await expect(selected.locator('.review-option-copy > span')).toHaveText(answer);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'NEXT', exact: true }).tap();
+    await expect(current).toHaveText('43');
+    await expect(selected).toHaveCount(0);
+    await page.getByRole('button', { name: 'PREV', exact: true }).tap();
+    await expect(current).toHaveText('42');
+    await expect(selected.locator('.review-option-copy > span')).toHaveText(answer);
+  });
+
   test('Tapping the last grouped marks and a non-first unit entry opens each submitted position', async ({ page, request }) => {
     const id = await longReview(page, request);
     await page.goto(`/results/${id}`);
@@ -2303,6 +2331,44 @@ test('Results shows unavailable date and timing instead of rendering malformed a
   await expect(date.locator('strong')).toHaveText('Unavailable');
   await expect(timing.locator('strong')).toHaveText('Unavailable');
   await expect(page.locator('.attempt-summary')).not.toContainText('Invalid Date');
+});
+
+test('Results opens the new retry while History is pending and keeps edits after a refresh failure', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  await page.goto(`/results/${id}`);
+  const retry = page.getByRole('button', { name: 'Retry Incorrect Questions' });
+  await expect(retry).toBeEnabled();
+
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/bootstrap', async route => {
+    await gate;
+    await route.fulfill({ status: 503, json: { error: 'History temporarily unavailable' } });
+  });
+  try {
+    const refresh = page.waitForRequest('**/api/bootstrap');
+    const created = page.waitForResponse(`**/api/attempts/${id}/retry`);
+    await retry.click();
+    const next = await (await created).json() as Attempt;
+    await refresh;
+    await expect(page).toHaveURL(`/attempt/${next.id}`);
+    const count = next.questionIds.VR.length;
+    expect(count).toBeGreaterThan(1);
+    await expect(page.locator('.exam-status')).toContainText(`1 of ${count}`);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('.option-row').first().click();
+    const answer = page.getByRole('radio').first();
+    await expect(answer).toBeChecked();
+    const failed = page.waitForResponse('**/api/bootstrap');
+    release();
+    expect((await failed).status()).toBe(503);
+    await expect(answer).toBeChecked();
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(page.locator('.exam-status')).toContainText(`2 of ${count}`);
+    await expect(page).toHaveURL(`/attempt/${next.id}`);
+  } finally {
+    release();
+  }
 });
 
 test('Results exposes partial-credit retries without hijacking a newer route after a delayed response', async ({ page, request }) => {

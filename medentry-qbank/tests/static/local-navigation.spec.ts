@@ -87,3 +87,34 @@ test('performance carries only filter names into local study guidance',async({pa
   await page.getByRole('menuitem',{name:'Clear the chat'}).click();
   await expect(page.getByRole('log')).toContainText('Local UCAT study guide');
 });
+
+test('phone account navigation preserves UCAT details, study group edits and local session access', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base + '/profile/settings');
+  const sections = page.getByRole('button', { name: 'Sections', exact: true });
+  const nav = page.getByRole('navigation', { name: 'My Account' });
+  await expect(nav).toBeHidden();
+  await page.getByLabel('Skill Level').selectOption('Advanced');
+  await page.getByLabel('Learning preference').selectOption('Practice');
+  await page.getByLabel('Rural/non-rural').selectOption('Non-rural');
+  await page.reload();
+  await expect(page.getByLabel('Rural/non-rural')).toHaveValue('Non-rural');
+  await sections.click();
+  await nav.getByRole('link', { name: 'Personal Info' }).click();
+  await expect(page.getByLabel('Skill Level')).toHaveValue('Advanced');
+  await expect(page.getByLabel('Learning preference')).toHaveValue('Practice');
+  await sections.click();
+  await nav.getByRole('link', { name: 'My Group' }).click();
+  await page.getByLabel('Study group name').fill('Study partners');
+  await page.getByLabel('Shared study goal').fill('Two sessions per week');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.reload();
+  await expect(page.getByLabel('Shared study goal')).toHaveValue('Two sessions per week');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(sections).toBeHidden();
+  await nav.getByRole('link', { name: 'Session & privacy' }).click();
+  await page.getByRole('link', { name: 'End this session' }).click();
+  await expect(page).toHaveURL(base + '/signed-out');
+  await page.getByRole('link', { name: 'Return to study' }).click();
+  await expect(page).toHaveURL(base + '/');
+});

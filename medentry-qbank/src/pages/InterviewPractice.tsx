@@ -80,13 +80,52 @@ const shuffle = <T,>(items: T[]) => {
   return result;
 };
 
-function sessions(): Session[] {
+type SessionHistory = { rows: Session[]; warning: string };
+const unreadable = 'Unable to read interview history. Check browser storage and try again.';
+function readHistory(): SessionHistory {
   try {
-    const list: Session[] = JSON.parse(localStorage.getItem(storageKey) || '[]');
-    return list.filter(s => s && typeof s.id === 'string' && Number.isFinite(s.date) && Array.isArray(s.answers)
-      && s.answers.length && s.answers.every(a => a && themes[a.theme] && typeof a.prompt === 'string'
-        && typeof a.note === 'string' && Number.isFinite(a.seconds) && a.seconds >= 0));
-  } catch { return []; }
+    return parseHistory(localStorage.getItem(storageKey));
+  } catch { return { rows: [], warning: unreadable }; }
+}
+
+function parseHistory(raw: string | null): SessionHistory {
+  if (raw === null) return { rows: [], warning: '' };
+  const list: unknown = JSON.parse(raw);
+  if (!Array.isArray(list)) return { rows: [], warning: unreadable };
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const item of list) {
+    if (typeof item?.id !== 'string') continue;
+    if (seen.has(item.id)) duplicates.add(item.id);
+    seen.add(item.id);
+  }
+  const rows = list.filter((s: Session) => s && typeof s.id === 'string' && s.id.trim() && !duplicates.has(s.id)
+    && Number.isSafeInteger(s.date) && Number.isFinite(new Date(s.date).getTime())
+    && Array.isArray(s.answers) && s.answers.length && s.answers.every(a => a
+      && Number.isInteger(a.theme) && a.theme >= 0 && a.theme < themes.length && typeof a.prompt === 'string'
+      && typeof a.note === 'string' && Number.isSafeInteger(a.seconds) && a.seconds >= 0));
+  return { rows, warning: rows.length === list.length ? ''
+    : 'Some sessions could not be read. Only readable sessions are shown. The original history has been kept.' };
+}
+
+function appendSessions(pending: Session[]): SessionHistory {
+  // Never let the display fallback authorise a write. Read inside the lock
+  // and retain sessions finished in another tab since the last render.
+  const raw = localStorage.getItem(storageKey);
+  const history = parseHistory(raw);
+  if (history.warning) return history;
+  const saved = new Map(history.rows.map(session => [session.id, session]));
+  const additions = pending.filter(session => {
+    const prior = saved.get(session.id);
+    if (!prior) return true;
+    if (JSON.stringify(prior) !== JSON.stringify(session)) throw new Error('Conflicting session');
+    return false;
+  });
+  if (!additions.length) return history;
+  const rows = [...additions, ...history.rows].sort((a, b) => b.date - a.date);
+  if (localStorage.getItem(storageKey) !== raw) throw new Error('History changed');
+  localStorage.setItem(storageKey, JSON.stringify(rows));
+  return { rows, warning: '' };
 }
 
 function Recorder({ onClip }: { onClip: (file: Blob) => void }) {
@@ -225,13 +264,26 @@ export default function InterviewPractice() {
   const [selected, setSelected] = useState<number[]>([]);
   const [count, setCount] = useState(3);
   const [options, setOptions] = useState(defaults);
-  const [history, setHistory] = useState(sessions);
+  const [saved, setSaved] = useState(readHistory);
+  const [pending, setPending] = useState<Session[]>([]);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    const refresh = () => setSaved(readHistory());
+    const sync = (event: StorageEvent) => {
+      if (event.key === storageKey || event.key === null) refresh();
+    };
+    window.addEventListener('storage', sync);
+    window.addEventListener('pageshow', refresh);
+    return () => {
+      window.removeEventListener('storage', sync);
+      window.removeEventListener('pageshow', refresh);
+    };
+  }, []);
   const [stations, setStations] = useState<Station[]>([]);
   const [view, setView] = useState<'Practice' | 'My Sessions' | 'Analytics' | 'Review'>('Practice');
   const [review, setReview] = useState<Session>();
   const [audio, setAudio] = useState<Record<string, Blob>>({});
   const [runId, setRunId] = useState('');
-  const [error, setError] = useState(false);
   const names = [...new Set(universities.split(',').map(u => u.trim()).filter(Boolean))];
   const ready = !!selected.length && (!format || (format === 1 ? names.length >= 2 : names.length === 1));
   const total = options.reading < 0 || options.answer < 0 ? 'Untimed' : minutes(count * (options.reading + options.answer));
@@ -247,19 +299,29 @@ export default function InterviewPractice() {
       return { theme, prompt: !format ? question : question + ' How would you apply your answer as a student at ' + school + '?' };
     }));
   }
+  async function save(batch: Session[]) {
+    setSaving(true);
+    try {
+      const write = () => appendSessions(batch);
+      const next = navigator.locks ? await navigator.locks.request(storageKey, write) : write();
+      setSaved(next);
+      if (!next.warning) setPending([]);
+    } catch {
+      // Keep the review and all earlier unsaved sessions available to retry.
+      setSaved(readHistory());
+    } finally { setSaving(false); }
+  }
   function finish(answers: Response[]) {
     const result = { id: runId, date: Date.now(), answers };
-    const next = [result, ...sessions().filter(s => s.id !== runId)];
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-      setError(false);
-      setHistory(next);
-    } catch { setError(true); setHistory([result, ...history]); }
+    const batch = [result, ...pending];
+    setPending(batch);
+    void save(batch);
     setStations([]);
     setReview(result);
     setView('Review');
     setStep(0);
   }
+  const history = [...pending, ...saved.rows.filter(row => !pending.some(session => session.id === row.id))];
   const all = history.flatMap(session => session.answers);
   const reviewView = review && view === 'Review';
   return <Shell><section className="page-card teach-page"><div className="admission-study">
@@ -270,7 +332,15 @@ export default function InterviewPractice() {
       leave={() => { setStations([]); setStep(0); }} /> : <>
       <div className="admission-steps">{(['Practice','My Sessions','Analytics'] as const).map(label =>
         <button key={label} aria-current={view === label ? 'step' : undefined} onClick={() => setView(label)}>{label}</button>)}</div>
-      {error && <p role="alert">Storage unavailable. Your latest session is only available while this page is open.</p>}
+      {saving ? <p role="status">Saving interview sessions…</p> : (saved.warning || pending.length > 0) &&
+        <div className="admission-actions">
+          <p role="alert">{saved.warning} {pending.length > 0 && <>
+            {pending.length === 1 ? 'One session could not be saved.' : pending.length + ' sessions could not be saved.'}
+            {' '}Keep this page open until you save your work.
+          </>}</p>
+          {pending.length > 0 ? <button className="button" onClick={() => void save(pending)}>Retry save</button>
+            : <button className="button" onClick={() => setSaved(readHistory())}>Reload history</button>}
+        </div>}
       {reviewView ? <>
         <h2>Session review</h2>
         {review.answers.map((answer, i) => <article key={i}><h3>Station {i+1} · {themes[answer.theme]}</h3>
@@ -282,11 +352,13 @@ export default function InterviewPractice() {
         <div className="admission-actions"><button className="button primary" onClick={() => setView('Practice')}>Practise again</button></div>
       </> : view === 'My Sessions' ? <>
         <h2>My Sessions</h2>
-        {!history.length && <p>Complete a practice session to review it here.</p>}
+        {!history.length && !saved.warning && <p>Complete a practice session to review it here.</p>}
         {history.map(s => <article key={s.id}><h3>{new Date(s.date).toLocaleString()}</h3>
           <p>{s.answers.length} {s.answers.length===1?'station':'stations'}</p>
           <button className="button" onClick={() => { setReview(s); setView('Review'); }}>Review</button>
         </article>)}
+      </> : view === 'Analytics' && saved.warning && !history.length ? <>
+        <h2>Analytics</h2><p>Session totals are unavailable until history can be read.</p>
       </> : view === 'Analytics' ? <>
         <h2>Analytics</h2><p>{history.length} {history.length===1?'session':'sessions'} · {all.length} {all.length===1?'station':'stations'} completed</p>
         {themes.map((theme, i) => {
@@ -334,7 +406,7 @@ export default function InterviewPractice() {
             <p role="status">{count} {count === 1 ? 'station' : 'stations'} · {total} total</p>
             <div className="admission-actions">
               <button className="button" onClick={() => setStep(step - 1)}>Back</button>
-              <button className="button primary" disabled={!ready} onClick={step < 5 ? () => setStep(step+1) : start}>{step < 5 ? 'Next' : 'Start practice'}</button>
+              <button className="button primary" disabled={!ready || (step === 5 && saving)} onClick={step < 5 ? () => setStep(step+1) : start}>{step < 5 ? 'Next' : 'Start practice'}</button>
             </div>
           </>}
         </article>

@@ -48,3 +48,18 @@ test('Teaching and Interviews retain their routes, links and geometry after resi
     }
   }
 });
+
+test('the phone Interviews catalogue preserves every measured destination and gap', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base + '/interviews');
+  const cards = page.locator('.interview-destination-grid').getByRole('link');
+  await expect(cards).toHaveCount(4);
+  await expect.poll(() => cards.evaluateAll(links => links.map(link => {
+    const { x, y, width, height } = link.getBoundingClientRect();
+    return [x, y, width, height].map(Math.round);
+  }))).toEqual([[40, 152, 310, 258], [40, 434, 310, 238], [40, 696, 310, 230], [40, 950, 310, 190]]);
+  await page.setViewportSize({ width: 320, height: 568 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await cards.last().click();
+  await expect(page).toHaveURL(base + '/interviews/interview-tutoring');
+});
