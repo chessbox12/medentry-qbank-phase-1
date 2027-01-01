@@ -386,7 +386,9 @@ export function Exam() {
       }
       const value = saved.status !== 'active' ? saved
         : current.activityType === 'full' ? await api.endSection(current.id, current.currentSection) : await api.submit(current.id);
-      await refresh().catch(() => undefined);
+      // The confirmed submission or section transition is authoritative.
+      // A slow History read must not leave both expiry actions disabled.
+      void refresh().catch(() => undefined);
       if (!mountedRef.current || queue !== saveQueue.current || attemptRef.current?.id !== current.id) return;
       if (value.status === 'submitted') navigate(`/results/${value.id}`);
       else {
@@ -474,7 +476,8 @@ export function Exam() {
       const current = attemptRef.current;
       if (!current || current.id !== started.id) return;
       const value = await api.switchToUntimed(current.id);
-      await refresh().catch(() => undefined);
+      // Resume from the saved attempt immediately, including its elapsed time.
+      void refresh().catch(() => undefined);
       if (!mountedRef.current || queue !== saveQueue.current || attemptRef.current?.id !== current.id) return;
       attemptRef.current = value;
       setAttempt(value);

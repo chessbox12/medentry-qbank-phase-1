@@ -605,22 +605,25 @@ dialog.mock-review-choice::backdrop { background: rgba(73, 73, 73, .8); }
   gap: 16px;
 }
 
-.history-tabs button,
 .history-tabs a {
+  flex: none;
   white-space: nowrap;
 }
 
 .history-tabs > :nth-child(1) {
-  width: 53.61px;
+  width: 51.70px;
 }
+.history-tabs > :nth-child(1).selected { width: 53.61px; }
 
 .history-tabs > :nth-child(2) {
   width: 92.64px;
 }
+.history-tabs > :nth-child(2).selected { width: 95.61px; }
 
 .history-tabs > :nth-child(3) {
   width: 67.58px;
 }
+.history-tabs > :nth-child(3).selected { width: 69.94px; }
 
 .history-layout {
   grid-template-columns: minmax(0, 1fr) max(132px, 25% - 5px);

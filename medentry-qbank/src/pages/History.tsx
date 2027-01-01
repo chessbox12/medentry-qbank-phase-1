@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { CircleHelp, List, Search, Trash2, X } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
@@ -13,6 +13,29 @@ import { AttemptCompleted, AttemptMissing, historyCategoryId, historySearch, sec
 import type { ActivityType, Bootstrap, HistoryItem, Section } from '../types';
 import { historyQuestions, type HistoryQuestion } from '../historyQuestions';
 import { historySelection, rememberHistory } from '../historyReturn';
+
+function moveHistorySelection(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey
+    || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a, button'));
+  const index = controls.findIndex(control => control === event.target);
+  if (index < 0) return;
+  const last = controls.length - 1;
+  let next: number;
+  switch (event.key) {
+    case 'ArrowLeft': next = index === 0 ? last : index - 1; break;
+    case 'ArrowRight': next = index === last ? 0 : index + 1; break;
+    case 'Home': next = 0; break;
+    case 'End': next = last; break;
+    default: return;
+  }
+  event.preventDefault();
+  // Reuse the real link or button so the selected activity, URL and rows agree.
+  // Home on the first tab must not clear that tab's filters.
+  if (next === index) return;
+  controls[next].focus();
+  controls[next].click();
+}
 
 function practiceCategoryLabels(data: Bootstrap | null, section: Section | '') {
   const labels = new Map<string, string>();
@@ -524,7 +547,12 @@ export function History() {
       Could not load questions from {failedAttempts} {failedAttempts === 1 ? 'attempt' : 'attempts'}.{' '}
       <button className="text-button" onClick={() => setQuestionReload((value) => value + 1)}>TRY AGAIN</button>
     </div>}
-    <div className="history-tabs" role="tablist" aria-label="History activity type">{(['practice', 'subtest', 'full'] as ActivityType[]).map((value) => <Link role="tab" aria-selected={tab === value} aria-current={tab === value ? 'page' : undefined} key={value} className={tab === value ? 'selected' : ''} onClick={prepareTabChange} to={historyRoutes[value]}>{activityNames[value]}</Link>)}</div>
+    <div className="history-tabs" role="tablist" aria-label="History activity type" onKeyDown={moveHistorySelection}>
+      {(['practice', 'subtest', 'full'] as ActivityType[]).map(value =>
+        <Link role="tab" key={value} tabIndex={tab === value ? 0 : -1} aria-selected={tab === value}
+          aria-current={tab === value ? 'page' : undefined} className={tab === value ? 'selected' : ''}
+          onClick={prepareTabChange} to={historyRoutes[value]}>{activityNames[value]}</Link>)}
+    </div>
     {overview ? <div className={tab === 'subtest' ? 'history-mock-grid' : 'history-mock-full'}>
       {tab === 'subtest' && <MockSectionPicker data={data} selected={selectedSection} onSelect={value => {
         if (selectedSection !== value) {
@@ -536,7 +564,14 @@ export function History() {
         <h3>{tab === 'subtest' ? sectionNames[selectedSection] : 'Full Mocks'}</h3>
         {rows ?? <MockHistoryEmpty section={tab === 'subtest' ? selectedSection : undefined} />}
       </section>
-    </div> : <div className="history-layout"><section className="history-main"><div className="history-title"><h2>QBank History</h2><div className="segmented" role="group" aria-label="History view"><button aria-pressed={view === 'attempts'} className={view === 'attempts' ? 'selected' : ''} onClick={() => changeView('attempts')}>ATTEMPTS</button><button aria-pressed={view === 'questions'} className={view === 'questions' ? 'selected' : ''} onClick={() => changeView('questions')}>QUESTIONS</button></div></div>
+    </div> : <div className="history-layout"><section className="history-main">
+      <div className="history-title"><h2>QBank History</h2>
+        <div className="segmented" role="group" aria-label="History view" onKeyDown={moveHistorySelection}>
+          {(['attempts', 'questions'] as const).map(value =>
+            <button type="button" key={value} tabIndex={view === value ? 0 : -1} aria-pressed={view === value}
+              className={view === value ? 'selected' : ''} onClick={() => changeView(value)}>{value.toUpperCase()}</button>)}
+        </div>
+      </div>
       {compactFilters && <button type="button" className="button outline history-filter-trigger"
         aria-haspopup="dialog" ref={filterTrigger} onClick={() => {
           filterScroll.current = window.scrollY;

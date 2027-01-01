@@ -301,9 +301,9 @@ a.nav-static.active { color: var(--red); }
 
 /* History */
 .history-page > h1 { margin-bottom: 24px; }
-.history-tabs { border-bottom: 1px solid #eee; display: flex; gap: 20px; }
-.history-tabs button, .history-tabs a { border: 0; background: #fff; padding: 0 0 12px; color: inherit; cursor: pointer; text-decoration: none; }
-.history-tabs button.selected, .history-tabs a.selected { font-weight: 700; border-bottom: 1px solid var(--red); }
+.history-tabs { display: flex; padding-top: 3px; margin-bottom: 2px; border-bottom: 1px solid #f2f2f2; }
+.history-tabs a { margin-bottom: -1px; border-bottom: 1px solid transparent; padding-bottom: 8px; color: #494949; line-height: 20px; text-decoration: none; }
+.history-tabs a.selected { color: #202020; font-weight: 600; border-color: var(--red); }
 .history-layout { display: grid; grid-template-columns: minmax(0, 1fr) 262px; gap: 24px; padding-top: 24px; }
 .history-title { min-height: 50px; margin-bottom: 24px; display: flex; align-items: center; justify-content: space-between; }
 .history-title h2 { margin: 0; font-size: 24px; white-space: nowrap; }

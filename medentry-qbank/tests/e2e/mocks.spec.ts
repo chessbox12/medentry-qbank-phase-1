@@ -2016,6 +2016,69 @@ test('Full Mock History presents full-width cards, correct saved rows and local 
   await expect(page).toHaveURL('/results/' + first.id);
 });
 
+test('History keyboard selection keeps focus, filters and rows aligned across resizing and reload', async ({ page, request }) => {
+  const saved = await submitAttempt(request, { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' });
+  const base = '/ucat/qbank/history';
+  const filtered = base + '?subtest=1';
+  const tabs = page.getByRole('tablist', { name: 'History activity type' });
+  const activity = (name: string) => tabs.getByRole('tab', { name, exact: true });
+  const views = page.getByRole('group', { name: 'History view' });
+  const attempts = views.getByRole('button', { name: 'ATTEMPTS' });
+  const questions = views.getByRole('button', { name: 'QUESTIONS' });
+  const selected = async (name: string, path: string) => {
+    await expect(page).toHaveURL(path);
+    await expect(activity(name)).toBeFocused();
+    await expect(activity(name)).toHaveAttribute('aria-selected', 'true');
+    await expect(activity(name)).toHaveAttribute('tabindex', '0');
+    await expect(tabs.locator('[aria-selected="false"][tabindex="-1"]')).toHaveCount(2);
+  };
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(filtered);
+  await activity('Practice').focus();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+ArrowRight');
+  await selected('Practice', filtered);
+  await page.keyboard.press('Tab');
+  await expect(attempts).toBeFocused();
+  await expect(questions).toHaveAttribute('tabindex', '-1');
+  await page.keyboard.press('ArrowLeft');
+  await expect(questions).toBeFocused();
+  await expect(questions).toHaveAttribute('aria-pressed', 'true');
+  await expect(questions).toHaveAttribute('tabindex', '0');
+  await expect(attempts).toHaveAttribute('tabindex', '-1');
+  await expect(page.locator('.question-history-row')).toHaveCount(4);
+  await expect(page.locator('.question-history-row').first()).toHaveAttribute('href', '/review/' + saved.id + '/1');
+  await expect(page).toHaveURL(filtered);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoHorizontalOverflow(page);
+  await page.keyboard.press('Control+Home');
+  await expect(questions).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(attempts).toBeFocused();
+  await expect(page.locator('.history-row')).toHaveCount(1);
+  await page.keyboard.press('End');
+  await expect(questions).toBeFocused();
+  await page.reload();
+  await expect(page).toHaveURL(filtered);
+  await expect(attempts).toHaveAttribute('aria-pressed', 'true');
+  await attempts.press('Shift+Tab');
+  await selected('Practice', filtered);
+  await page.keyboard.press('ArrowRight');
+  await selected('Subtest Mocks', base + '/subtest');
+  await expect(page.locator('.history-mock-list h3')).toHaveText('Verbal Reasoning');
+  await page.keyboard.press('End');
+  await selected('Full Mocks', base + '/full-exam');
+  await expect(page.locator('.history-mock-list h3')).toHaveText('Full Mocks');
+  await page.keyboard.press('ArrowRight');
+  await selected('Practice', base);
+  await expect(attempts).toHaveAttribute('aria-pressed', 'true');
+  await page.goBack();
+  await expect(activity('Full Mocks')).toHaveAttribute('aria-selected', 'true');
+  await activity('Full Mocks').press('Home');
+  await selected('Practice', base);
+});
+
 test('History activity tabs use the official routes and survive Back, reload and direct loads', async ({ page }) => {
   await page.goto('/ucat/qbank/history');
   await expect(page.getByRole('tab', { name: 'Practice' })).toHaveAttribute('aria-selected', 'true');

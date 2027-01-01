@@ -3715,6 +3715,58 @@ test('timed Practice expiry keeps the question visible until an explicit durable
   }
 });
 
+for (const action of ['Switch to untimed mode', 'Submit for grading']) {
+  test(`Time Expired releases keyboard control after ${action} even if History stalls`, async ({ page, request }) => {
+    const root = 'http://127.0.0.1:4173/api';
+    const created = await request.post(root + '/attempts', {
+      data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'timed' },
+    });
+    expect(created.ok()).toBeTruthy();
+    const { id } = await created.json() as Attempt;
+    const url = root + '/attempts/' + id;
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    try {
+      expect((await request.post(root + '/test/expire/' + id)).ok()).toBeTruthy();
+      await page.goto('/attempt/' + id);
+      const expiry = page.getByRole('dialog', { name: 'Time Expired' });
+      await expect(expiry.getByRole('button', { name: 'Switch to untimed mode' })).toBeFocused();
+      await page.route('**/api/bootstrap', async route => {
+        await pending;
+        await route.fulfill({ status: 503, json: { error: 'History unavailable' } });
+      });
+      const refresh = page.waitForRequest('**/api/bootstrap');
+      const resume = action === 'Switch to untimed mode';
+      if (!resume) await page.keyboard.press('Tab');
+      await expect(expiry.getByRole('button', { name: action })).toBeFocused();
+      await page.keyboard.press('Enter');
+      await refresh;
+      await expect(expiry).toBeHidden();
+      if (resume) {
+        await expect(page.getByRole('timer')).toContainText('Time elapsed');
+        await page.keyboard.press('Alt+n');
+        await expect(page.locator('.exam-status')).toContainText('2 of 4');
+        await page.keyboard.press('a');
+        await expect(page.getByRole('radio').first()).toBeChecked();
+        await expect.poll(async () => (await (await request.get(url)).json()).currentIndex).toBe(1);
+      } else {
+        await expect(page).toHaveURL('/results/' + id);
+        await expect(page.locator('.attempt-summary')).toBeVisible();
+      }
+      const failed = page.waitForResponse('**/api/bootstrap');
+      release();
+      expect((await failed).status()).toBe(503);
+      if (resume) await expect(page.getByRole('radio').first()).toBeChecked();
+      else await expect(page.locator('.attempt-summary')).toBeVisible();
+      await expect(expiry).toHaveCount(0);
+    } finally {
+      release();
+      await page.unroute('**/api/bootstrap');
+      await request.delete(url);
+    }
+  });
+}
+
 test('Time Expired keeps both choices and keyboard focus during a delayed save, long error and rotation', async ({ page, request }) => {
   const root = 'http://127.0.0.1:4173/api';
   const created = await request.post(root + '/attempts', {

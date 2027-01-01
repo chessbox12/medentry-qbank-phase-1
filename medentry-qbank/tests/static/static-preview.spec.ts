@@ -3,6 +3,30 @@ import { expect, test, type Page } from '@playwright/test';
 const basePath = '/medentry-qbank-phase-1';
 const attemptsKey = 'medentry-qbank-phase1-attempts';
 
+test('History keeps the selected activity underline aligned after switching and resizing', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(basePath + '/ucat/qbank/history');
+  const tabs = page.getByRole('tablist', { name: 'History activity type' });
+  for (const [name, left, width] of [
+    ['Practice', 312, 54], ['Subtest Mocks', 380, 96], ['Full Mocks', 488, 70],
+  ] as const) {
+    const tab = tabs.getByRole('tab', { name, exact: true });
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(tab).toHaveCSS('font-weight', '600');
+    await expect(tab).toHaveCSS('border-bottom-color', 'rgb(242, 71, 58)');
+    for (const viewport of [1280, 390, 320, 1280]) {
+      await page.setViewportSize({ width: viewport, height: viewport === 1280 ? 720 : 844 });
+      const desktop = viewport === 1280;
+      await expect.poll(() => tab.evaluate(element => {
+        const box = element.getBoundingClientRect();
+        return [box.x, box.y, box.width, box.height].map(Math.round);
+      })).toEqual([desktop ? left : left - 272, desktop ? 171 : 155, width, 29]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport);
+    }
+  }
+});
+
 for (const persistent of [false, true]) {
   test('a stale History chunk refreshes the deep link only once ' + (persistent ? 'even on repeated failure' : 'and recovers'), async ({ page }) => {
     let failures = 0;
