@@ -6,7 +6,7 @@ import { dirname, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ActivityType, Attempt, ResponseValue, Section } from '../src/types.js';
 import { assertMockSection, MockSectionConflict } from './mock-section.js';
-import { assertValidQuestionResponse, practiceVisits, updatedFlags } from './response-validation.js';
+import { assertResponsePayload, assertValidQuestionResponse, practiceVisits, updatedFlags } from './response-validation.js';
 import { practiceClocks } from './practice-clock.js';
 import { newestFirst } from '../src/historyDate.js';
 import { practiceFilter, rankCompletePassages } from './practice-selection.js';
@@ -561,6 +561,7 @@ app.patch('/api/attempts/:id', (req, res, next) => {
     if (row.activity_type === 'full') {
       assertMockSection(req.body?.expectedSectionIndex, row.current_section, row.status === 'active');
     }
+    assertResponsePayload(req.body.response);
     const reachedTimedPracticeBoundary = assertTimedPracticeMutationBoundary(row, req.body, receivedAt);
     const attempt = attemptFromRow(row);
     if (reachedTimedPracticeBoundary
@@ -584,8 +585,8 @@ app.patch('/api/attempts/:id', (req, res, next) => {
       void _questionId;
       reviewMeta[questionId] = { ...(reviewMeta[questionId] ?? {}), ...metadata };
     }
-    if (attempt.status === 'active' && req.body.response?.questionId) {
-      const questionId = String(req.body.response.questionId);
+    if (attempt.status === 'active' && req.body.response !== undefined) {
+      const questionId = req.body.response.questionId;
       const currentSection = attempt.activityType === 'full' ? sections[attempt.currentSection] : attempt.section;
       if (!currentSection || !attempt.questionIds[currentSection].includes(questionId)) throw new Error('Question is not in the active section');
       const question = questionById(questionId);

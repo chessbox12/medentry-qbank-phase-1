@@ -67,10 +67,11 @@ test('all comparisons reject stale shell, theme or question data renders', () =>
     'src/theme.ts', 'src/theme-palette.ts', 'src/profile.ts', 'src/calendarResources.ts', 'src/studyTime.ts', 'vite.config.ts',
     'package-lock.json', 'src/admissions.ts', 'src/trainers/model.ts', 'server/index.ts', 'server/db.ts',
     'server/response-validation.ts', 'server/question-source.ts', 'server/scoring.ts', 'src/historyDate.ts',
+    'src/fullMock/mock.css', 'src/adaptivePractice.ts', 'server/practice-clock.ts',
   ]));
 });
 
-test('changes to chart styles, review controls and adaptive practice invalidate their own captures', () => {
+test('changes to chart styles, review controls and Practice tiles invalidate their own captures', () => {
   const manifest = JSON.parse(readFileSync('evaluation/visual-manifest.json', 'utf8'));
   const sources = (id: string) => manifest.comparisons.find((entry: { id: string }) => entry.id === id).sources;
   expect(sources('attempt-details')).toContain('src/styles/question-timing.css');
@@ -81,7 +82,7 @@ test('changes to chart styles, review controls and adaptive practice invalidate 
     'src/components/PracticeChart.tsx', 'src/components/ReviewReport.tsx', 'src/components/ReviewGuide.tsx',
     'src/styles/review-report.css', 'src/styles/question-timing.css', 'src/trainers/calculator.ts',
   ]));
-  expect(sources('practice-category')).toContain('src/adaptivePractice.ts');
+  expect(sources('practice-category')).toContain('src/pages/Practice.tsx');
 });
 
 test('invalid coordinates cannot wrap to another row or match a transparent pixel', () => {

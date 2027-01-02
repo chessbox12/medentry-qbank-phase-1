@@ -190,6 +190,25 @@ test('API rejects impossible answer payloads atomically while preserving valid p
   expect(partial.ok()).toBeTruthy();
   expect(await partial.json()).toMatchObject({ responses: { [statementQuestionId]: { s1: 'Yes', s2: 'No' } } });
 
+  const value = { s1: 'No' };
+  for (const response of [null, false, [], 'answer', {}, { value }, { questionId: statementQuestionId },
+    ...['', ' ', 0, null, [statementQuestionId]].map(questionId => ({ questionId, value }))]) {
+    const rejected = await request.patch(`${api}/attempts/${attempt.id}`, {
+      data: {
+        response, currentIndex: 1, elapsedSeconds: 18,
+        flag: { questionId: nextQuestionId, flagged: true },
+        reviewMeta: { questionId: statementQuestionId, note: 'must not persist' },
+      },
+    });
+    expect(rejected.status()).toBe(400);
+    expect(await rejected.json()).toEqual({ error: 'Choose a valid answer' });
+  }
+  const after = await request.get(`${api}/attempts/${attempt.id}`);
+  expect(await after.json()).toMatchObject({
+    currentIndex: 0, elapsedSeconds: 0, flags: [], reviewMeta: {},
+    responses: { [statementQuestionId]: { s1: 'Yes', s2: 'No' } },
+  });
+
   const unknownOption = await request.patch(`${api}/attempts/${attempt.id}`, {
     data: { response: { questionId: nextQuestionId, value: 'unknown-option' } },
   });

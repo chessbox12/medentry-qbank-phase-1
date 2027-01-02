@@ -4,7 +4,7 @@ import { activePracticeQuestion, practiceIds as questionIds, practiceQuestion as
 import type { Attempt, Bootstrap, ResponseValue, Section } from './types.js';
 import { assertMockSection } from '../server/mock-section.js';
 import { isUnanswered } from './scoreIntegrity.js';
-import { assertValidQuestionResponse, isValidQuestionResponse, practiceVisits, SavedAnswerError, updatedFlags } from '../server/response-validation.js';
+import { assertResponsePayload, assertValidQuestionResponse, isValidQuestionResponse, practiceVisits, SavedAnswerError, updatedFlags } from '../server/response-validation.js';
 import { AttemptCompleted, AttemptMissing, historySummary, practiceCoverage } from '../server/history.js';
 import { practiceClocks } from '../server/practice-clock.js';
 import { newestFirst } from './historyDate.js';
@@ -546,6 +546,7 @@ export const demoApi = {
       assertMockSection(input.expectedSectionIndex, record.attempt.currentSection, record.attempt.status === 'active');
     }
     const receivedAt = timedNow(record.attempt);
+    assertResponsePayload(input.response);
     const reachedTimedPracticeBoundary = assertTimedPracticeMutationBoundary(record.attempt, input, receivedAt);
     if (reachedTimedPracticeBoundary
       && input.reserveQuestions !== true
@@ -567,7 +568,7 @@ export const demoApi = {
       if (!allQuestionIds.has(questionId)) throw new Error('Question is not in this attempt');
       reviewMeta[questionId] = { ...(reviewMeta[questionId] ?? {}), ...metadata };
     }
-    if (attempt.status === 'active' && input.response?.questionId) {
+    if (attempt.status === 'active' && input.response !== undefined) {
       const currentSection = attempt.activityType === 'full' ? sections[attempt.currentSection] : attempt.section;
       if (!currentSection || !attempt.questionIds[currentSection].includes(input.response.questionId)) throw new Error('Question is not in the active section');
       const question = questionById(input.response.questionId);

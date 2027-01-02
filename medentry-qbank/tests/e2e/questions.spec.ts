@@ -1722,6 +1722,63 @@ test('calculator supports native keyboard activation and restores focus without 
   }
 });
 
+test('QR calculator resets on reopen without losing the current answer, flag or position', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const created = await request.post(root, {
+    data: { activityType: 'practice', section: 'QR', questionCount: 4, mode: 'untimed' },
+  });
+  expect(created.ok()).toBeTruthy();
+  const { id, questionIds } = await created.json() as Attempt;
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const launcher = button('Open calculator');
+  const close = button('Close calculator');
+  const panel = page.getByRole('dialog', { name: 'Calculator' });
+  const display = panel.locator('.calculator-display');
+  const answer = page.getByRole('radio').nth(1);
+  const flag = button('Flag for review');
+  const checkQuestion = async () => {
+    await expect(page.locator('.exam-status')).toContainText('2 of 4');
+    await expect(answer).toBeChecked();
+    await expect(flag).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel).toHaveCount(0);
+  };
+  const whole = async (value: string) => {
+    await expect(display).toHaveText(value);
+    expect(await display.evaluate(el => getComputedStyle(el, '::after').content)).toBe('"."');
+  };
+  try {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/attempt/' + id);
+    await button('Next').click();
+    await expect(page.locator('.exam-status')).toContainText('2 of 4');
+    await answer.check();
+    await flag.click();
+    await checkQuestion();
+    for (const [width, expression, result] of [[390, '44-31', '13'], [320, '3.5+0.5', '4']] as const) {
+      await launcher.click();
+      await expect(close).toBeFocused();
+      await whole('0');
+      for (const key of expression) await page.keyboard.press(key);
+      await page.setViewportSize({ width, height: 844 });
+      await expect(panel).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press('Enter');
+      await whole(result);
+      await close.click();
+      await expect(launcher).toBeFocused();
+      await checkQuestion();
+    }
+    const second = questionIds.QR[1];
+    await expect.poll(async () => {
+      const saved = await (await request.get(root + '/' + id)).json() as Attempt;
+      return [saved.currentIndex, saved.flags, saved.responses];
+    }).toEqual([1, [second], { [second]: 'B' }]);
+    await page.reload();
+    await checkQuestion();
+  } finally {
+    expect((await request.delete(root + '/' + id)).ok()).toBeTruthy();
+  }
+});
+
 test('QR calculator supports six rows, memory, percentages and bounded dragging on Exam and Review', async ({ page, request }) => {
   const api = 'http://127.0.0.1:4173/api';
   const started = await request.post(`${api}/attempts`, {

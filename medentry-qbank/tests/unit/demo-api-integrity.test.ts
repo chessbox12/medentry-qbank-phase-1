@@ -363,6 +363,29 @@ describe('static demo attempt integrity', () => {
     })).rejects.toThrow('Choose a valid answer');
   });
 
+  it.each(['DM', 'VR', 'QR', 'SJT'] as const)('rejects malformed %s answers before saving any other fields', async section => {
+    const attempt = await demoApi.start({ activityType: 'practice', section, mode: 'untimed', questionCount: 2 });
+    const [first, next] = attempt.questionIds[section];
+    const question = activePracticeQuestion(first)!;
+    const value = section === 'DM' ? { s1: 'Yes' } : question.options![0].id;
+    const response = { questionId: first, value };
+    await demoApi.save(attempt.id, { response, flag: { questionId: first, flagged: true } });
+    const before = localStorage.getItem(storageKey);
+    for (const invalid of [null, false, [], 'answer', {}, { value }, { questionId: first },
+      ...['', ' ', 0, null, [first]].map(questionId => ({ questionId, value }))]) {
+      await expect(demoApi.save(attempt.id, {
+        response: invalid as typeof response,
+        currentIndex: 1,
+        flag: { questionId: next, flagged: true },
+        elapsedSeconds: 18,
+        reviewMeta: { questionId: first, note: 'must not persist' },
+      })).rejects.toThrow('Choose a valid answer');
+      expect(localStorage.getItem(storageKey)).toBe(before);
+    }
+    const moved = await demoApi.save(attempt.id, { currentIndex: 1 });
+    expect(moved).toMatchObject({ currentIndex: 1, responses: { [first]: value }, flags: [first] });
+  });
+
   it('derives retry correctness only from the submitted review snapshot', async () => {
     const attempt = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 1, mode: 'untimed' });
     const questionId = attempt.questionIds.VR[0];

@@ -22,6 +22,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+// A navigation-only save can omit the answer. A malformed answer must not
+// turn a combined edit into a successful navigation, flag or note update.
+export function assertResponsePayload(response: unknown) {
+  if (response === undefined) return;
+  if (!isRecord(response) || !Object.hasOwn(response, 'questionId')
+    || typeof response.questionId !== 'string' || !response.questionId.trim()
+    || !Object.hasOwn(response, 'value')) {
+    throw new Error('Choose a valid answer');
+  }
+}
+
 // An absolute update can be replayed safely when the first response was lost.
 // Keep toggleFlag for older clients but reject ambiguous requests.
 export function updatedFlags(current: string[], activeIds: string[], input: { flag?: unknown; toggleFlag?: unknown }) {
