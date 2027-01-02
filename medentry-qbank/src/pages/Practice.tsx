@@ -241,7 +241,21 @@ export function Practice() {
     : specificCategories.length === selectedCategories.length && validOptionCount);
   const categorySummary = categoryScope === 'all' && categoriesAreValid ? 'All Question Types'
     : isDM && specificCategories.length > 1 ? 'Multiple Categories' : specificCategories.map(categoryLabel).join(', ');
-  const showCategorySummary = step === 'time' || (step === 'category' && isDM && !!categorySummary);
+  // Stored categories alone do not mean this visit reached Time. Remember a
+  // valid visit (including a restored Time link) until the selection changes.
+  const [timingBank, setTimingBank] = useState<string>();
+  const bankVersion = data?.bankVersion;
+  useLayoutEffect(() => {
+    if (step === 'time' && section && categoriesAreValid && bankVersion) setTimingBank(bankVersion);
+  }, [bankVersion, categoriesAreValid, section, step]);
+  const canRevisitTime = !!section && !!bankVersion && categoriesAreValid && timingBank === bankVersion;
+  const showSectionSummary = step !== 'subtest' || canRevisitTime;
+  const showCategorySummary = step === 'time' || canRevisitTime || (step === 'category' && isDM && !!categorySummary);
+  const revisit = (target: Step) => {
+    // Keep the active button mounted and focusable without pushing another history entry.
+    if (target === step || (target !== 'subtest' && !canRevisitTime)) return;
+    navigate(`${practiceRoot}/${target}`);
+  };
   // Ordinary starts exclude quit attempts. Retries use only the distinct
   // missed questions in compatible history, even for a partial unit.
   const remaining = retryIncorrect ? data?.retryAvailability?.[activeSection] : data?.practiceAvailability?.[activeSection];
@@ -311,6 +325,7 @@ export function Practice() {
 
   const chooseSection = (value: Section) => {
     editConfiguration();
+    setTimingBank(undefined);
     setSection(value);
     setSelectedCategories([]);
     setCategoryScope('specific');
@@ -322,6 +337,7 @@ export function Practice() {
   };
   const saveCategories = (values: string[], scope: 'all' | 'specific') => {
     editConfiguration();
+    setTimingBank(undefined);
     setSelectedCategories(values);
     setCategoryScope(scope);
     storeConfiguration(activeSection, values, scope);
@@ -562,11 +578,15 @@ export function Practice() {
               setOptionsOpen(false);
               optionsToggle.current.focus();
             }}>
-            <button type="button" aria-current={step === 'subtest' ? 'step' : undefined} className={`setup-step ${step === 'subtest' ? 'current' : ''} ${section ? 'done' : ''}`} onClick={() => navigate(`${practiceRoot}/subtest`)}><span>1</span><span><small>{step !== 'subtest' ? 'Subtest' : ''}</small>{step !== 'subtest' ? sectionNames[activeSection] : 'Subtest'}</span></button>
-            <button type="button" disabled={step !== 'time'} aria-current={step === 'category' ? 'step' : undefined} className={`setup-step ${step === 'category' ? 'current' : ''} ${categoriesAreValid ? 'done' : ''}`} onClick={() => navigate(`${practiceRoot}/category`)}>
+            <button type="button" aria-current={step === 'subtest' ? 'step' : undefined} className={`setup-step ${step === 'subtest' ? 'current' : ''} ${section ? 'done' : ''}`} onClick={() => revisit('subtest')}>
+              <span>1</span><span>{showSectionSummary && <small>Subtest</small>}{showSectionSummary ? sectionNames[activeSection] : 'Subtest'}</span>
+            </button>
+            <button type="button" disabled={!canRevisitTime} aria-current={step === 'category' ? 'step' : undefined} className={`setup-step ${step === 'category' ? 'current' : ''} ${categoriesAreValid ? 'done' : ''}`} onClick={() => revisit('category')}>
               <span>2</span><span>{showCategorySummary && <small>Category</small>}{showCategorySummary ? categorySummary : 'Category'}</span>
             </button>
-            <div aria-current={step === 'time' ? 'step' : undefined} className={`setup-step ${step === 'time' ? 'current' : ''}`}><span>3</span><div>Time</div></div>
+            <button type="button" disabled={!canRevisitTime} aria-current={step === 'time' ? 'step' : undefined} className={`setup-step ${step === 'time' ? 'current' : ''}`} onClick={() => revisit('time')}>
+              <span>3</span><span>Time</span>
+            </button>
             {(['adaptive','retry'] as const).map(option=>{
               const personalise = option==='adaptive';
               const label = personalise ? 'Power Up with AI' : 'Retry incorrect';

@@ -1700,6 +1700,66 @@ test('Practice setup rail exposes current and keyboard-operable completed steps'
   await expect(page).toHaveURL(/practice\/subtest$/);
 });
 
+test('completed Practice steps keep their summaries, keyboard focus and untimed length on return', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  const rail = page.locator('.setup-rail');
+  const subtest = rail.getByRole('button', { name: /^1 Subtest/ });
+  const category = rail.getByRole('button', { name: /^2 Category/ });
+  const time = rail.getByRole('button', { name: /^3 Time/ });
+  const current = async (control: Locator, route: string) => {
+    await expect(page).toHaveURL('/ucat/qbank/practice/' + route);
+    await expect(rail.locator('[aria-current="step"]')).toHaveCount(1);
+    await expect(control).toHaveAttribute('aria-current', 'step');
+    await expect(control).toBeFocused();
+  };
+  await expect(category).toBeDisabled();
+  await expect(time).toBeDisabled();
+  await page.getByRole('button', { name: /^Verbal Reasoning/ }).click();
+  await expect(time).toBeDisabled();
+  await page.getByRole('button', { name: 'All Verbal Reasoning Question Types' }).click();
+  const untimed = page.getByRole('tab', { name: 'UNTIMED', exact: true });
+  await untimed.click();
+  const length = page.getByLabel('Number of units');
+  await length.fill('2');
+  await category.press('Enter');
+  await current(category, 'category');
+  await expect(category).toContainText('All Question Types');
+  await expect.poll(() => roundedBox(category.locator('small'))).toMatchObject({ x: 332, y: 256, height: 20 });
+  await expect.poll(() => roundedBox(time.locator('span').last())).toMatchObject({ x: 332, y: 324, height: 20 });
+  await subtest.press('Space');
+  await current(subtest, 'subtest');
+  await expect(subtest).toContainText('Verbal Reasoning');
+  await expect(category).toContainText('All Question Types');
+  await category.click();
+  await current(category, 'category');
+  await time.press('Enter');
+  await current(time, 'time');
+  await expect(untimed).toHaveAttribute('aria-selected', 'true');
+  await expect(length).toHaveValue('2');
+  // Repeating the current step must not insert a duplicate Back destination.
+  await time.press('Space');
+  await page.goBack();
+  await expect(page).toHaveURL(/practice\/category$/);
+  await time.click();
+  await expect(length).toHaveValue('2');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(rail.locator('.setup-step').first()).toBeHidden();
+  await page.getByRole('button', { name: 'Category', exact: true }).click();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await subtest.click();
+  await page.getByRole('button', { name: /^Decision Making/ }).click();
+  await expect(time).toBeDisabled();
+  await expect(category).not.toContainText('All Question Types');
+  await page.locator('.category-option input').first().check();
+  await expect(time).toBeDisabled();
+  await page.locator('.category-continue').click();
+  await expect(page.getByRole('tab', { name: 'TIMED', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await category.press('Enter');
+  await page.locator('.category-option input').first().uncheck();
+  await expect(time).toBeDisabled();
+});
+
 test('a timed Practice opens question one while the history refresh is still pending', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/ucat/qbank/practice/subtest');
