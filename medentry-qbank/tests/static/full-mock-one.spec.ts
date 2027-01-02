@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 
 const sections = ['VR','DM','QR','SJT'], sizes = [44,35,36,69]
 export function sample(){
-  const rows=[]
+  const rows: Record<string, unknown>[] = []
   sections.forEach((section,s)=>{
     for(let i=1;i<=sizes[s];i++) {
       const renderer=(s===0&&i<=12)?'tfct':(s===1&&i<=12)?'yesno':(s===2&&i<=15)?'table':s===3?i<=65?'sjt':'sjt-statements':'single'
@@ -96,7 +96,7 @@ test('Full Mock 1 rejects unverified files, runs four sections and restores resu
   await page.reload();
   await expect(page.locator('.p1-statement')).toHaveCount(5);
   await btn('ALL RESULTS').click();
-  await page.getByRole('combobox').selectOption('partial');
+  await page.locator('.p1-overview select').selectOption('partial');
   await expect(page.locator('.p1-grid button')).toHaveCount(2);
   await page.goto(base+'/ucat/qbank/history/full-exam');
   await page.locator('.p1-row').getByRole('link',{name:'REVIEW'}).click();
