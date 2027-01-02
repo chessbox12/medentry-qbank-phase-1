@@ -508,6 +508,10 @@ function PerformancePanel({ section, attempts, nextMock, firstMock, busy, launch
   const activeScope = section ?? scope;
   const label = activeScope === 'Overall' ? activeScope : sectionNames[activeScope];
   const chartLabel = `${label} ${metric} performance chart`;
+  // An image's descendants are presentational in the accessibility tree.
+  const emptyMessage = metric === 'Raw Score'
+    ? `No completed ${label} rehearsal scores available.`
+    : `${label} ${metric} data is unavailable in this isolated Phase 1 build.`;
   const privatePoints = useLocalPoints(!section && local && metric === 'Raw Score', activeScope);
   const points = metric !== 'Raw Score' ? [] : attempts.flatMap(attempt => {
     const submitted = submissionTime(attempt);
@@ -544,8 +548,8 @@ function PerformancePanel({ section, attempts, nextMock, firstMock, busy, launch
             </div>;
           })}
         </div>
-      </div> : <div className="chart-unavailable" role="img" aria-label={chartLabel}>
-        <span>{metric === 'Raw Score' ? `No completed ${label} rehearsal scores available.` : `${label} ${metric} data is unavailable in this isolated Phase 1 build.`}</span>
+      </div> : <div className="chart-unavailable" role="img" aria-label={`${chartLabel}. ${emptyMessage}`}>
+        <span>{emptyMessage}</span>
       </div>}
       <div className="launch-panel">
         <span className="launch-icon"><ArrowRight /></span>

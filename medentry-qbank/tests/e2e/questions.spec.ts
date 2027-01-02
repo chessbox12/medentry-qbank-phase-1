@@ -2131,6 +2131,86 @@ test('an acknowledged correction supersedes a failed answer and a lost flag ackn
   }
 });
 
+test('Practice keeps flag removal reachable during a failed correction and retries each edit independently', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const started = await request.post(root, {
+    data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const { id, questionIds, questions } = await started.json() as Attempt;
+  const [first, , third] = questionIds.VR;
+  const [original, corrected] = questions.find(q => q.id === first)!.options!;
+  const url = root + '/' + id;
+  const read = async () => await (await request.get(url)).json() as Attempt;
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const flag = button('Flag for review');
+  const retry = button('RETRY SAVE');
+  const alert = page.getByRole('alert');
+  const longError = 'Temporary answer save failure. '.repeat(30).trim();
+  let corrections = 0;
+  let removals = 0;
+  try {
+    await page.addInitScript(() => localStorage.setItem('ucat.profile.local.v1', JSON.stringify({ zoom: true })));
+    await page.route('**/api/attempts/' + id, route => {
+      if (route.request().method() !== 'PATCH') return route.continue();
+      const { response, flag } = route.request().postDataJSON();
+      if (response?.questionId === first && response.value === corrected.id && ++corrections === 1) {
+        return route.fulfill({ status: 503, json: { error: longError } });
+      }
+      if (flag?.questionId === first && !flag.flagged && ++removals <= 2) {
+        return route.fulfill({ status: 503, json: { error: 'Flag removal failed' } });
+      }
+      return route.continue();
+    });
+    await page.goto('/attempt/' + id);
+    await page.getByRole('radio').first().check();
+    await flag.click();
+    await page.getByRole('radio').nth(1).check();
+    await expect(alert).toHaveText(longError);
+    for (const [width, height] of [[1280, 720], [390, 844], [568, 320], [320, 568]]) {
+      await page.setViewportSize({ width, height });
+      if (width === 390) {
+        await button('Zoom in').click();
+        await expect(button('Reset zoom')).toHaveText('110%');
+      }
+      await expect(flag).toBeInViewport({ ratio: 1 });
+      await expect(retry).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const error = box('.save-error');
+        return error.top >= box('.exam-toolbar').bottom && error.bottom <= box('.exam-body').top + 1;
+      })).toBe(true);
+    }
+    await alert.press('PageDown');
+    await expect.poll(() => alert.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+    await flag.click();
+    await expect(flag).toHaveAttribute('aria-pressed', 'false');
+    await button('Navigator').click();
+    await button('Question 3').click();
+    await expect(page.locator('.exam-status')).toContainText('3 of 4');
+    await flag.click();
+    await expect.poll(read).toMatchObject({ currentIndex: 2, flags: [first, third], responses: { [first]: original.id } });
+    await retry.click();
+    await expect(alert).toHaveText('Flag removal failed');
+    expect(await read()).toMatchObject({ currentIndex: 2, flags: [first, third], responses: { [first]: corrected.id } });
+    await retry.press('Enter');
+    await expect(alert).toHaveCount(0);
+    expect([corrections, removals]).toEqual([2, 3]);
+    expect(await read()).toMatchObject({ currentIndex: 2, flags: [third], responses: { [first]: corrected.id } });
+    await page.reload();
+    await expect(page.locator('.exam-status')).toContainText('3 of 4');
+    await expect(flag).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+    await button('Navigator').click();
+    await button('Question 1').click();
+    await expect(page.getByRole('radio').nth(1)).toBeChecked();
+    await expect(flag).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(async () => (await read()).currentIndex).toBe(0);
+  } finally {
+    await request.delete(url);
+  }
+});
+
 for (const failures of [1, 2]) {
   test(`Practice saves a missed visit before restoring the latest jump after ${failures} position failure(s)`, async ({ page, request }) => {
     const root = 'http://127.0.0.1:4173/api/attempts';

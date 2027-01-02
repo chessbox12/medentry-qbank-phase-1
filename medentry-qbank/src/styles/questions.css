@@ -12,7 +12,8 @@
  * scroll surface at the desktop/mobile boundary. */
 .exam-screen,
 .prescore-screen {
-  --exam-body-top: 87px;
+  --exam-toolbar-bottom: 87px;
+  --exam-body-top: var(--exam-toolbar-bottom);
 }
 
 .exam-screen {
@@ -483,13 +484,33 @@
   gap: 8px;
 }
 
-.exam-screen .save-error {
+/* A save failure must leave the flag, the question and Retry accessible
+ * together. Only the error text scrolls, even on a short phone screen. */
+.exam-screen > .save-error,
+.exam-screen > .save-error + .exam-body {
+  --save-feedback-height: clamp(48px, 16dvh, 64px);
+}
+
+.exam-screen > .save-error + .exam-body {
+  --exam-body-top: calc(var(--exam-toolbar-bottom) + var(--save-feedback-height));
+}
+
+.exam-screen > .save-error {
+  top: var(--exam-toolbar-bottom);
+  height: var(--save-feedback-height);
   display: flex;
   align-items: center;
   gap: 12px;
   width: max-content;
   max-width: calc(100% - 24px);
   overflow-wrap: anywhere;
+}
+
+.exam-screen .save-error [role="alert"] {
+  min-width: 0;
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .exam-screen .save-error button {
@@ -1262,7 +1283,7 @@
 @media (max-width: 768px) {
   .exam-screen,
   .prescore-screen {
-    --exam-body-top: 119px;
+    --exam-toolbar-bottom: 119px;
   }
 
   .exam-screen {

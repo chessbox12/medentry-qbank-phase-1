@@ -113,6 +113,8 @@ function examShortcut(event: KeyboardEvent, resetPendingScroll: () => void) {
     const page = event.key === 'PageUp' || event.key === 'PageDown';
     const arrow = event.key === 'ArrowUp' || event.key === 'ArrowDown';
     if (page || arrow) {
+      // Keep native scrolling inside a long save message.
+      if (target?.closest('.save-error [role="alert"]')) return;
       // Radios and the split divider use native/group-specific arrow keys.
       if (arrow && target?.closest('input, [role="separator"]')) return;
       resetPendingScroll();
@@ -823,7 +825,7 @@ export function Exam() {
   // the same recovery action there without making the user submit or quit.
   const saveFeedback = error && !confirmOpen && !quitOpen && !timeExpiredOpen && !navigatorOpen && !reportOpen && (
     <div className={prescoreOpen ? 'prescore-error error-text' : 'save-error'}>
-      <span role="alert">{error}</span>
+      <span role="alert" tabIndex={prescoreOpen ? undefined : 0}>{error}</span>
       {saveError && <button type="button" className="text-button" disabled={retryingSave || submissionBusy || quitBusy} onClick={retrySave}>{retryingSave ? 'SAVING…' : 'RETRY SAVE'}</button>}
     </div>
   );

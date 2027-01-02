@@ -825,11 +825,45 @@ test('both mock catalogues follow the measured 1280px layout and launch only a l
   await expectBox(page.locator('.mock-row').first(), { x: 312, y: 723, width: 912 });
 });
 
+test('empty mock charts name the visible reason across metrics, sections and first mock prompts', async ({ page, request }) => {
+  const metric = (name: string) => page.getByRole('group', { name: 'Performance metric' }).getByRole('button', { name, exact: true });
+  const empty = async (label: string, reason: string) => {
+    const image = page.locator('.chart-unavailable');
+    await expect(image).toHaveRole('img');
+    await expect(image).toHaveAccessibleName(`${label} performance chart. ${reason}`);
+    await expect(image).toHaveText(reason);
+    await expect(image.locator('span')).toBeVisible();
+    await expect(page.locator('.mock-score-chart, .first-mock-panel')).toHaveCount(0);
+  };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/ucat/qbank/full-exam-mocks');
+  await metric('Percentile').press('Enter');
+  await empty('Overall Percentile', 'Overall Percentile data is unavailable in this isolated Phase 1 build.');
+  await page.getByRole('group', { name: 'Performance section' }).getByRole('button', { name: 'Decision Making' }).click();
+  await empty('Decision Making Percentile', 'Decision Making Percentile data is unavailable in this isolated Phase 1 build.');
+  await metric('Raw Score').click();
+  await empty('Decision Making Raw Score', 'No completed Decision Making rehearsal scores available.');
+  await expectNoHorizontalOverflow(page);
+
+  await startAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/subtest-mocks');
+  await empty('Verbal Reasoning Scaled Score', 'Verbal Reasoning Scaled Score data is unavailable in this isolated Phase 1 build.');
+  await page.getByRole('button', { name: /^Decision Making/ }).click();
+  await metric('Raw Score').click();
+  await expect(page.getByRole('heading', { name: 'No Mocks Completed Yet' })).toBeVisible();
+  await expect(page.locator('.chart-unavailable, .mock-score-chart')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Verbal Reasoning/ }).click();
+  await empty('Verbal Reasoning Raw Score', 'No completed Verbal Reasoning rehearsal scores available.');
+});
+
 test('raw performance charts show submitted rehearsal scores for the chosen section only', async ({ page, request }) => {
   const vr = await submitAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
   const full = await submitAttempt(request, { activityType: 'full', definitionId: 'phase1-full-rehearsal' });
   await page.goto('/ucat/qbank/subtest-mocks');
   await page.getByRole('button', { name: 'Raw Score', exact: true }).click();
+  await expect(page.locator('.mock-score-chart')).toHaveAccessibleName('Verbal Reasoning Raw Score performance chart');
+  await expect(page.locator('.chart-unavailable')).toHaveCount(0);
   await expect(page.locator('.mock-bar')).toHaveCount(1);
   await expect(page.locator('.mock-bar')).toContainText(`0/${vr.score.possible}`);
   await page.getByRole('button', { name: /Decision Making/ }).click();
@@ -840,6 +874,7 @@ test('raw performance charts show submitted rehearsal scores for the chosen sect
   await expect(page.locator('.mock-bar')).toHaveCount(1);
   await expect(page.locator('.mock-bar')).toContainText(`0/${full.score.possible}`);
   await page.getByRole('button', { name: 'Decision Making', exact: true }).click();
+  await expect(page.locator('.mock-score-chart')).toHaveAccessibleName('Decision Making Raw Score performance chart');
   await expect(page.locator('.mock-bar')).toContainText(`0/${full.score.bySection.DM.possible}`);
   await page.getByRole('button', { name: 'Scaled Score' }).click();
   await expect(page.locator('.chart-unavailable')).toContainText('Decision Making Scaled Score data is unavailable');
