@@ -60,12 +60,45 @@ test('Full Mock 1 rejects unverified files, runs four sections and restores resu
   await file(body);
   await page.setViewportSize({width:1440,height:900});
   await btn('START UNTIMED').click();
+  const mark = async (selector:string) => {
+    await page.locator(selector).evaluate(pane=>{
+      const range=document.createRange();
+      range.selectNodeContents(pane);
+      const selection=window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+    });
+    await btn('Highlight').click();
+  };
+  const highlights = () => page.evaluate(()=>Array.from(CSS.highlights.get('mock-one-marker')??[],r=>r.toString()));
+  await mark('.stimulus-pane');
+  await mark('.answer-pane h2');
+  await expect.poll(highlights).toEqual(['Sample text g1','Synthetic question 1']);
+  await btn('Calculator').click();
+  const calc=page.getByRole('dialog',{name:'Calculator'});
+  for (const name of ['2','+','3','=']) await calc.getByRole('button',{name,exact:true}).click();
+  await expect(calc.locator('output')).toContainText('5');
+  await btn('Close calculator').click();
+  await btn('Question timing').click();
+  await btn('TIMING TRAINER').click();
+  await btn('Time by question').click();
+  await expect(page.getByRole('region',{name:'Time by question'})).toBeVisible();
+  await btn('Close question tools').click();
+  await page.locator('.option-row').first().click();
+  await btn('Clear answer for this question').click();
+  await expect(page.getByRole('radio').first()).not.toBeChecked();
   await page.locator('.option-row').first().click();
   await btn('Flag for review').click();
   await btn('Next').click();
+  await expect.poll(highlights).toEqual(['Sample text g1']);
   await page.reload();
   await expect(page.locator('.exam-status')).toContainText('2 of 44');
+  await expect.poll(highlights).toEqual(['Sample text g1']);
   await btn('Previous').click();
+  await expect.poll(highlights).toEqual(['Sample text g1','Synthetic question 1']);
+  await btn('Clear visible highlights').click();
+  await expect.poll(highlights).toEqual([]);
+  await mark('.stimulus-pane');
   await expect(page.getByRole('radio').first()).toBeChecked();
   await expect(btn('Flag for review')).toHaveAttribute('aria-pressed','true');
   await btn('Save and exit').click();
@@ -85,8 +118,20 @@ test('Full Mock 1 rejects unverified files, runs four sections and restores resu
       await page.locator('.option-row').nth(1).click();
       await btn('Navigator').click();
       await btn('Question 66, incomplete').click();
-      await page.locator('.p1-action').first().getByRole('button').first().click();
+      await page.setViewportSize({width:390,height:844});
+      const first=page.getByRole('group',{name:'First response'});
+      await first.getByRole('button').first().click();
+      await first.getByRole('button').last().click();
+      await expect(btn('Clear Most appropriate')).toHaveCount(0);
+      await expect(page.locator('.p1-rank [role=status]')).toContainText('Most appropriate cleared');
+      await btn('Clear Least appropriate').click();
+      await first.getByRole('button').first().click();
       await page.locator('.p1-action').nth(1).getByRole('button').last().click();
+      expect(await page.locator('.p1-rank').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+      await page.setViewportSize({width:1440,height:900});
+      await btn('Next').click();
+      await first.getByRole('button').first().click();
+      await page.locator('.p1-action').last().getByRole('button').last().click();
     }
     await btn('Navigator').click();
     const action = s==='SJT' ? 'SUBMIT MOCK' : 'END SECTION';
@@ -94,8 +139,19 @@ test('Full Mock 1 rejects unverified files, runs four sections and restores resu
     await btn(action).click();
     if (s !== 'SJT') await btn('START NEXT SECTION').click();
   }
-  await expect(page.getByText('4.5 / 196 raw marks')).toBeVisible();
+  await expect(page.getByText('5 / 196 raw marks')).toBeVisible();
   await expect(page.locator('.p1-grid button')).toHaveCount(184);
+  for (const [number,state,score] of [[66,'correct','1'],[67,'partial','0.5'],[68,'unanswered','0']] as const) {
+    await btn('SJT '+number+', '+state).click();
+    await expect(page.locator('.p1-explain h3')).toContainText(state.toUpperCase()+' · '+score+' / 1');
+    await page.reload();
+    const actions=page.locator('.p1-actions-review li');
+    await expect(actions).toHaveCount(3);
+    await expect(actions).toContainText(['First response','Second response','Third response']);
+    await expect(actions.last()).toContainText(number===67?'Your ranking · Least appropriate':'Your ranking · Not selected');
+    await expect(actions.last()).toContainText('Correct ranking · Neither');
+    await btn('ALL RESULTS').click();
+  }
   await btn('DM 1, partial').click();
   await expect(page).toHaveURL(/review=45$/);
   expect(errors).toEqual([]);
@@ -104,13 +160,14 @@ test('Full Mock 1 rejects unverified files, runs four sections and restores resu
   await expect(page.locator('.p1-statement')).toHaveCount(5);
   await btn('ALL RESULTS').click();
   await page.locator('.p1-overview select').selectOption('partial');
-  await expect(page.locator('.p1-grid button')).toHaveCount(2);
+  await expect(page.locator('.p1-grid button')).toHaveCount(3);
   await page.goto(base+'/ucat/qbank/history/full-exam');
   await page.locator('.p1-row').getByRole('link',{name:'REVIEW'}).click();
-  await expect(page.getByText('4.5 / 196 raw marks')).toBeVisible();
+  await expect(page.getByText('5 / 196 raw marks')).toBeVisible();
   await link('RETAKE').click();
   await btn('START TIMED').click();
   await expect(page.getByRole('timer')).toContainText('Time remaining');
+  await expect.poll(highlights).toEqual([]);
   await expect(page.getByRole('radio').first()).not.toBeChecked();
   await page.goto(base+'/ucat/qbank/full-exam-mocks');
   await btn('Close private set').click();
@@ -120,6 +177,11 @@ test('Full Mock 1 rejects unverified files, runs four sections and restores resu
   await file(body);
   await link('Continue saved attempt').click();
   await expect(page.getByRole('timer')).toContainText('Time remaining');
+  await page.clock.setFixedTime(new Date(await page.evaluate(()=>Date.now())+22*60*1000+1000));
+  await expect(btn('START NEXT SECTION')).toBeVisible();
+  await page.reload();
+  await expect(btn('START NEXT SECTION')).toBeVisible();
+  await expect(page.getByRole('radio')).toHaveCount(0);
   expect(uploads).toEqual([]);
   expect(errors).toEqual([]);
 });

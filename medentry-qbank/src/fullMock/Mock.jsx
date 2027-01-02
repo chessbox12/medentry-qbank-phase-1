@@ -150,6 +150,93 @@ function Dialog({close,children,title}) {
     <h2>{title}</h2>{children}
   </dialog>
 }
+// Persist offsets only. Keep shared passages independent of the changing
+// question and exclude controls whose labels change as answers are edited.
+function markedRange(pane,start,end) {
+  if (!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<=start) return
+  const walker=document.createTreeWalker(pane,NodeFilter.SHOW_TEXT)
+  const range=document.createRange()
+  let offset=0
+  for (let node=walker.nextNode();node;node=walker.nextNode()) {
+    const next=offset+node.length
+    if (start>=offset&&start<next) range.setStart(node,start-offset)
+    if (end<=next) {
+      range.setEnd(node,end-offset)
+      return range
+    }
+    offset=next
+  }
+}
+
+function Markers({attempt,q}) {
+  const [hint,notify]=useState('')
+  const [count,setCount]=useState(0)
+  const panes=useRef([])
+  const supported=globalThis.CSS?.highlights && typeof Highlight==='function'
+  function paint() {
+    const ranges=panes.current.flatMap(({pane,marks})=>marks.map(pair=>markedRange(pane,...pair))).filter(Boolean)
+    CSS.highlights.set('mock-one-marker',new Highlight(...ranges))
+    setCount(ranges.length)
+  }
+  useLayoutEffect(()=>{
+    if (!supported) return
+    const prefix='mock-one:marks:'+attempt+':'+q.section+':'
+    panes.current=[]
+    for (const [selector,id] of [
+      ['.stimulus-pane, .answer-pane > .question-stem','passage:'+(q.groupId||q.id)],
+      ['.answer-pane > h2','prompt:'+q.id]
+    ]) {
+      const pane=document.querySelector('.exam-body '+selector)
+      if (!pane) continue
+      const key=prefix+id
+      let marks=[]
+      try {
+        const saved=JSON.parse(localStorage.getItem(key))
+        if (Array.isArray(saved)) marks=saved.filter(p=>Array.isArray(p)&&p.length===2).slice(-100)
+      } catch {notify('Saved highlights could not be read.')}
+      panes.current.push({pane,key,marks})
+    }
+    paint()
+    return ()=>{CSS.highlights.delete('mock-one-marker')}
+  },[attempt,q,supported])
+  if (!supported) return null
+  function save(entry,marks) {
+    entry.marks=marks
+    try {
+      if (marks.length) localStorage.setItem(entry.key,JSON.stringify(marks))
+      else localStorage.removeItem(entry.key)
+    } catch {notify('Highlight changes could not be saved.')}
+  }
+  function mark() {
+    const selected=window.getSelection()
+    const range=selected?.rangeCount && selected.getRangeAt(0)
+    const entry=range&&!range.collapsed&&panes.current.find(x=>x.pane.contains(range.commonAncestorContainer))
+    if (!entry) return notify('Select text in the passage or question, then press Highlight.')
+    const before=document.createRange()
+    before.selectNodeContents(entry.pane)
+    before.setEnd(range.startContainer,range.startOffset)
+    const start=before.toString().length,end=start+range.toString().length
+    notify('')
+    if (end>start&&!entry.marks.some(([a,b])=>a===start&&b===end)) {
+      if (entry.marks.length>=100) return notify('Clear highlights to add more.')
+      save(entry,[...entry.marks,[start,end]])
+    }
+    selected.removeAllRanges()
+    paint()
+  }
+  function clear() {
+    notify('')
+    panes.current.forEach(entry=>save(entry,[]))
+    paint()
+  }
+  return <>
+    <button type="button" onMouseDown={e=>e.preventDefault()} onClick={mark}
+      title="Highlight selected passage or question text">Highlight</button>
+    <button type="button" disabled={!count} aria-label="Clear visible highlights" title="Clear visible highlights" onClick={clear}>Erase</button>
+    {hint&&<button type="button" className="p1-hint" onClick={()=>notify('')}><span role="status">{hint}</span> ×</button>}
+  </>
+}
+
 function Player({a,send}) {
   const [now,tick]=useState(()=>clock(a))
   const [dialog,open]=useState('')
@@ -184,6 +271,7 @@ function Player({a,send}) {
     </header>
     <div className="exam-toolbar">
       <button aria-keyshortcuts="Alt+C" onClick={()=>toggle(!calc)}><ExamCalculatorIcon className="exam-glyph exam-calculator-icon"/> Calculator</button>
+      <Markers key={q.id} q={q} attempt={a.id}/>
       <button type="button" className="p1-clear" disabled={!Object.hasOwn(a.answers,a.index)}
         aria-label="Clear answer for this question" onClick={()=>send({type:'clear',index:a.index})}>
         {q.statements?'Clear responses':'Clear answer'}

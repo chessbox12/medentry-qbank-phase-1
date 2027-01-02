@@ -1,4 +1,4 @@
-import { createElement, useEffect, useRef } from 'react'
+import { createElement, useEffect, useRef, useState } from 'react'
 import { MockQuestionView as QuestionView, mockExamShortcut as examShortcut } from '../pages/Exam'
 import { QuestionTable } from '../components/QuestionTable'
 import { QuestionText } from '../components/QuestionText'
@@ -25,22 +25,38 @@ function Paragraphs({row, field, media}) {
 
 function Ranking({q,value={},change}) {
   const drag=useRef(null)
+  const [notice,announce]=useState('')
   const items=q.statements[0].choices
+  function assign(action,slot) {
+    const previous=q.statements.find(s=>s.id!==slot && value[s.id]===action)
+    announce(previous ? previous.text+' cleared because you moved the action.' : '')
+    change(action,slot)
+  }
   return <div className="p1-rank">
     <p>Assign one different action to each position. Select a button or drag an action to its position. Selecting an assigned action again clears it.</p>
     <div className="p1-positions">{q.statements.map(s=><div key={s.id}
       onDragOver={e=>{if(drag.current!==null) e.preventDefault()}}
-      onDrop={e=>{e.preventDefault();if(drag.current!==null) change(items[drag.current],s.id);drag.current=null}}>
+      onDrop={e=>{e.preventDefault();if(drag.current!==null) assign(items[drag.current],s.id);drag.current=null}}>
       <strong>{s.text}</strong><div>{value[s.id] || 'Drop an action here'}</div>
-      {value[s.id]&&<button className="text-button" onClick={()=>change('',s.id)}>Clear</button>}
+      {value[s.id]&&<button className="text-button" aria-label={'Clear '+s.text} onClick={()=>assign('',s.id)}>Clear</button>}
     </div>)}</div>
-    {items.map((action,i)=><div className="p1-action" key={i} draggable
+    <div role="status">{notice}</div>
+    {items.map((action,i)=><div className="p1-action" role="group" aria-label={action} key={i} draggable
       onDragStart={e=>{drag.current=i;e.dataTransfer.setData('text/plain',String(i))}} onDragEnd={()=>{drag.current=null}}>
       <span>{action}</span>
       {q.statements.map(s=><button key={s.id} aria-pressed={value[s.id]===action}
-        onClick={()=>change(value[s.id]===action?'':action,s.id)}>{s.text}</button>)}
+        onClick={()=>assign(value[s.id]===action?'':action,s.id)}>{s.text}</button>)}
     </div>)}
   </div>
+}
+
+function RankingReview({q,value}) {
+  const position=(answers,action)=>q.statements.find(s=>answers?.[s.id]===action)?.text
+  return <ol className="p1-actions-review">{q.statements[0].choices.map((action,i)=>
+    <li key={i}>{action}
+      <div>Your ranking · {position(value,action)||'Not selected'}</div>
+      <div>Correct ranking · {position(q.correct,action)||'Neither'}</div>
+    </li>)}</ol>
 }
 
 export function Content({q,media,value,change,attemptId,review=false,oneHit}) {
@@ -57,9 +73,10 @@ export function Content({q,media,value,change,attemptId,review=false,oneHit}) {
   const outcome=review?award(q,value,oneHit):null
   return <div className={review?'p1-detail':'question-layout p1-inline question-'+q.section.toLowerCase()}>
     <section className={review?'review-content p1-stem':'answer-pane'}>
-      <Paragraphs row={q} field="stimulus" media={media}/>
+      <div className="question-stem"><Paragraphs row={q} field="stimulus" media={media}/></div>
       {q.table&&<div className="question-table-wrap"><QuestionTable className="question-table" table={q.table}/></div>}
       <h2><QuestionText text={q.prompt}/></h2>
+      {review&&rank&&<RankingReview q={q} value={value}/>}
       {q.options?<div className="option-list">{q.options.map(o=>{
         const selected=o.id===value
         const assets=q.assets.filter(a=>a.optionId===o.id&&a.role==='question')
@@ -73,7 +90,7 @@ export function Content({q,media,value,change,attemptId,review=false,oneHit}) {
           <strong>{s.text}</strong><p>Your answer · {value?.[s.id]||'Unanswered'}</p>
           <p>Correct answer · {q.correct[s.id]}</p>
           <QuestionText block text={q.statementExplanations[s.id]}/>
-        </div>):<Ranking q={q} value={value} change={change}/>}
+        </div>):<Ranking key={q.id} q={q} value={value} change={change}/>}
       {review&&<section className="p1-explain">
         <h3>{outcome.state.toUpperCase()} · {outcome.points} / {outcome.max}</h3>
         <Paragraphs row={q} field="explanation" media={media}/>

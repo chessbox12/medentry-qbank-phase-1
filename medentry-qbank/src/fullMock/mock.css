@@ -41,10 +41,15 @@
 .p1-action button{max-width:130px;flex:0 0 120px}
 .p1-action button[aria-pressed=true]{background:var(--blue);color:white}
 .p1-inline .answer-pane{padding-bottom:95px}
-.exam-toolbar .p1-clear:disabled{opacity:.65;cursor:default}
-@media(max-width:420px){
+::highlight(mock-one-marker){background-color:#ffe16b;color:#17202a}
+.p1-actions-review li{padding:8px 0;border-bottom:1px solid #d3dbe2}
+.p1-actions-review li div{font-size:.92em;color:#304860}
+.exam-toolbar:has(.p1-clear)>button:disabled{opacity:.65;cursor:default}
+.exam-toolbar:has(.p1-clear)>.p1-hint{position:absolute;top:100%;left:8px;max-width:calc(100% - 16px);padding:8px 12px;background:#173f61;color:white;font-size:14px;line-height:1.4;white-space:normal;box-shadow:0 2px 5px #0003}
+@media(max-width:760px){
  .exam-toolbar:has(.p1-clear){padding-inline:6px;gap:5px}
  .exam-toolbar:has(.p1-clear)>button{font-size:11px;line-height:13px;min-width:0;white-space:normal}
+ .exam-toolbar:has(.p1-clear) .exam-glyph{display:none}
 }
 @media(max-width:760px){
  .p1-action{flex-wrap:wrap;gap:8px}
