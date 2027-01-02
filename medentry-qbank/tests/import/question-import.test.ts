@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createQuestionSource } from '../../server/question-source.js';
 import type { SourceRecord, ValidationManifest } from '../../scripts/question-import/contract.js';
-import { parseImportJson } from '../../scripts/question-import/contract.js';
+import { conflictsWithView, parseImportJson } from '../../scripts/question-import/contract.js';
 import { importSource, resolveImportCliOutputs } from '../../scripts/question-import/import-bank.js';
 import { assertOutputWithin, auditSource, candidateManifest, displayText, recordsFromRoot, resolveAuditCliOutput } from '../../scripts/question-import/validate.js';
 
@@ -1117,6 +1117,23 @@ describe('private question import boundary', () => {
     ['explanation diagram', 'question'],
     ['question diagram', 'explanation'],
     ['explanation', 'question'],
+    ['stem cap\u200bture', 'question'],
+    ['review screen\u00adshot', 'explanation'],
+    ['stem\u200bcapture', 'explanation'],
+    ['Expl\u200danation diagram', 'question'],
+    ['que\u200cstion diagram', 'explanation'],
+    ['explan\u2066ation diagram', 'question'],
+    ['que\ufe0fstion', 'explanation'],
+    ['Ques\u0007tion_diagram', 'explanation'],
+    ['explanation\u200bdiagram', 'question'],
+    ['stem\u200bcap\u200bture', 'question'],
+    ['expla\u200bnation\u200bdiagram', 'question'],
+    ['review\u200bscree\u00adnshot', 'question'],
+    ['scree\u001b[31mnshot', 'question'],
+    ['ques\u001b[0mtion diagram', 'explanation'],
+    ['expla\u009b0mnation diagram', 'question'],
+    ['scree\u001bnshot', 'question'],
+    ['scree\u009bnshot', 'explanation'],
   ] as const)('rejects a manifest displaying %s as %s before copying any bytes', (view, role) => {
     const directory = mkdtempSync(join(tmpdir(), 'medentry-asset-view-'));
     const output = join(directory, 'synthetic', 'private');
@@ -1130,10 +1147,37 @@ describe('private question import boundary', () => {
     expect(rejected.questions).toHaveLength(0);
     expect(rejected.summary.exclusionReasons).toEqual({ 'conflicting-asset-role': 1 });
     expect(existsSync(assets)).toBe(false);
-    expect(run('source-capture').questions[0].assets[0].role).toBe('source-capture');
+    expect(run('source-capture').questions[0].assets[0]).toMatchObject({ role: 'source-capture', view });
     if (view.endsWith(' diagram')) {
       const matching = role === 'question' ? 'explanation' : 'question';
-      expect(run(matching).questions[0].assets[0].role).toBe(matching);
+      expect(run(matching).questions[0].assets[0]).toMatchObject({ role: matching, view });
+    }
+  });
+
+  it('handles repeated hidden marks inside and between view keywords without matching unrelated labels', () => {
+    const marks = '\u00ad\u200d\u200b\ufe0f'.repeat(2048);
+    const view = 'que' + marks + 'stion' + marks + 'diag' + marks + 'ram';
+    expect(conflictsWithView(view, 'explanation')).toBe(true);
+    expect(conflictsWithView(view, 'question')).toBe(false);
+    expect(conflictsWithView('review' + marks + 'screen' + marks + 'shot', 'question')).toBe(true);
+    for (const neutral of ['questiondiagram', 'recap' + marks + 'ture', 'scree' + marks + 'nshots', view + ' preview']) {
+      expect(conflictsWithView(neutral, 'explanation')).toBe(false);
+    }
+  });
+
+  it('preserves an explicitly reviewed neutral view without inferring a role from its label', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'medentry-neutral-view-'));
+    const output = join(directory, 'synthetic', 'private');
+    writeFileSync(join(directory, 'capture.png'), 'synthetic image');
+    const view = 'custom\u200dpanel';
+    const record = { ...cleanRecord(), images: [{ path: 'capture.png', view }] };
+    const [audit] = auditSource([record], 'DM', directory);
+    const pending = candidateManifest([audit], 'DM');
+    expect(pending.entries[audit.sourceRef].assetReviews?.['asset-01'].role).toBe('source-capture');
+    for (const role of ['question', 'explanation'] as const) {
+      const manifest = approvedManifest(audit, role);
+      const bundle = importSource([record], 'DM', manifest, directory, join(output, 'assets', 'dm'), output);
+      expect(bundle.questions[0].assets[0]).toMatchObject({ role, view });
     }
   });
 

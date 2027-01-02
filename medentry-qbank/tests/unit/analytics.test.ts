@@ -70,6 +70,20 @@ describe('Performance analytics', () => {
     ]) expect(analyticsRows({ ...a, ...patch })).toEqual([]);
   });
 
+  it('uses only versioned Full Mock totals without discarding recorded question visits', () => {
+    const full = submission();
+    for (const elapsedSeconds of [0, 197]) {
+      for (const timingVersion of [null, 0, 2, 1]) {
+        const rows = analyticsRows({ ...full, timingVersion, elapsedSeconds }, { v: 1234 });
+        expect(rows).toHaveLength(4);
+        expect(rows[0].questionSeconds).toBe(1.234);
+        expect(rows[1].questionSeconds).toBeUndefined();
+        expect(rows.map((row: { durationSeconds: number | null }) => row.durationSeconds))
+          .toEqual(Array(4).fill(timingVersion === 1 ? elapsedSeconds : null));
+      }
+    }
+  });
+
   it.each(['practice', 'subtest'] as const)('keeps %s duration at attempt scope and excludes it from CSV', activityType => {
     const full = submission();
     const attempt: Attempt = {

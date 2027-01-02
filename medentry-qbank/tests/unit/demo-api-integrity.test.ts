@@ -1043,6 +1043,30 @@ describe('static demo attempt integrity', () => {
     }
   });
 
+  it.each([17, 180])('recovers %i active seconds in a legacy second section without counting the break', async seconds => {
+    vi.useFakeTimers();
+    const full = await demoApi.start({ activityType: 'full', definitionId: 'phase1-full-rehearsal' });
+    vi.advanceTimersByTime(30_000);
+    await demoApi.endSection(full.id);
+    vi.advanceTimersByTime(600_000);
+    const next = await demoApi.beginSection(full.id);
+    expect(next.currentSection).toBe(1);
+    vi.advanceTimersByTime(seconds * 1000);
+    const stored = JSON.parse(localStorage.getItem(storageKey)!) as Attempt[];
+    const record = stored.find(row => row.id === full.id)!;
+    record.activeStartedAt = null;
+    record.timingVersion = null;
+    record.updatedAt = new Date(Date.now() - 1_000).toISOString();
+    localStorage.setItem(storageKey, JSON.stringify(stored));
+
+    const locked = seconds === 180 ? await demoApi.attempt(full.id) : await demoApi.endSection(full.id);
+    expect(locked).toMatchObject({
+      status: 'transition', elapsedSeconds: 30 + seconds, lockedSections: ['VR', 'DM'], timingVersion: null,
+    });
+    vi.advanceTimersByTime(600_000);
+    expect((await demoApi.attempt(full.id)).elapsedSeconds).toBe(30 + seconds);
+  });
+
   it('counts only active section time for a full mock', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-27T02:00:00.000Z'));

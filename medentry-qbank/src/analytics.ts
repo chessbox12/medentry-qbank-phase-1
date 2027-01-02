@@ -58,7 +58,10 @@ export function analyticsRows(attempt: Attempt, visits: Record<string,number> = 
   // must refer to exactly the same questions in exactly the same order.
   const review = submittedQuestions(attempt);
   if (!review.length || !readableReview(review) || !hasValidScore(attempt.score, attempt)) return [];
-  const durationSeconds = Number.isSafeInteger(attempt.elapsedSeconds) && attempt.elapsedSeconds >= 0
+  // Older Full Mocks cannot distinguish active section time from breaks.
+  // Keep independently recorded visits even when the total is unavailable.
+  const knownTiming = attempt.activityType !== 'full' || attempt.timingVersion === 1;
+  const durationSeconds = knownTiming && Number.isSafeInteger(attempt.elapsedSeconds) && attempt.elapsedSeconds >= 0
     ? attempt.elapsedSeconds : null;
   const rows: AnalyticsRow[] = [];
   for (const [index, question] of review.entries()) {

@@ -1,3 +1,5 @@
+import { stripVTControlCharacters } from 'node:util';
+
 export function parseImportJson(raw: string): unknown {
   let value: unknown;
   try {
@@ -36,15 +38,32 @@ export type SourceRecord = Record<string, unknown> & { __sourceKey?: string };
 
 export type ImportedAssetRole = 'question' | 'explanation' | 'source-capture';
 
+// Only these fixed metadata keywords allow a hidden mark between letters.
+// Each run becomes one optional marker, even when another run separates words.
+const viewWord = (word: string) => word.split('').join('\\ufeff?');
+const captureView = new RegExp('\\b(?:' + viewWord('capture') + '|' + viewWord('screenshot') + ')\\b');
+const diagramView = (role: string) => new RegExp('^' + viewWord(role) + '(?:[ \\ufeff]+' + viewWord('diagram') + ')?$');
+const questionView = diagramView('question');
+const explanationView = diagramView('explanation');
+
 // A manually edited approval must respect the same separation as the review
 // screen. A view can rule out a role, but can never grant display permission.
 export function conflictsWithView(view: string | undefined, role: ImportedAssetRole) {
   if (role === 'source-capture' || !view) return false;
-  const label = view.toLowerCase().replace(/[-_\s]+/g, ' ').trim();
-  if (/\b(?:capture|screenshot)\b/.test(label)) return true;
-  if (label === 'explanation' || label === 'explanation diagram') return role !== 'explanation';
-  if (label === 'question' || label === 'question diagram') return role !== 'question';
-  return false;
+  // A bare escape can consume the next letter when parsed as a terminal
+  // command. Retain the original reading alongside the unstyled one.
+  const plain = stripVTControlCharacters(view);
+  return labelConflicts(view, role) || (plain !== view && labelConflicts(plain, role));
+}
+
+function labelConflicts(view: string, role: ImportedAssetRole) {
+  const label = view.toLowerCase()
+    .replace(/[-_\p{White_Space}]+/gu, ' ')
+    .replace(/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]+/gu, '\ufeff')
+    .trim();
+  return captureView.test(label)
+    || (role !== 'explanation' && explanationView.test(label))
+    || (role !== 'question' && questionView.test(label));
 }
 
 export type AssetReview = {

@@ -696,6 +696,11 @@ describe('local imported question provider', () => {
   it.each([
     ['stem-capture', 'question'], ['review screenshot', 'explanation'],
     ['explanation diagram', 'question'], ['question diagram', 'explanation'],
+    ['stem-ca\u200bpture', 'question'], ['review scre\u00adenshot', 'explanation'],
+    ['explanat\u200dion diagram', 'question'], ['qu\u2066estion diagram', 'explanation'],
+    ['scree\ufe0fnshot', 'question'], ['que\u0007stion', 'explanation'],
+    ['review\u200bscree\u00adnshot', 'question'], ['ques\u200btion\u200bdiagram', 'explanation'],
+    ['scree\u001b[31mnshot', 'question'], ['quest\u009b0mion diagram', 'explanation'],
   ] as const)('blocks a historic %s image marked as %s on both saved and current attempts', (view, role) => {
     const file = `image-${hash('synthetic image')}.png`;
     const row = { section: 'QR', assets: [{ view, role, path: '/api/imported-assets/qr/' + file }] };
@@ -843,7 +848,8 @@ describe('local imported question provider', () => {
     expect(imported.assets?.map((asset) => asset.role)).toEqual(['question', 'explanation', 'source-capture']);
     expect(publicQuestion(imported).assets?.map((asset) => asset.role)).toEqual(['question']);
 
-    for (const view of ['explanation diagram', 'stem-capture', 'Review Screenshot', ['question diagram']]) {
+    for (const view of ['explanation diagram', 'stem-capture', 'Review Screenshot', ['question diagram'],
+      'explan\u200bation diagram', 'stem-capt\u200fure', 'review scre\u200censhot']) {
       Object.assign(document.questions[0], { assets: [{ ...questionAsset.entry, view }] });
       writeFileSync(dm, JSON.stringify(seal(document)));
       expect(() => createQuestionSource([dm], directory, [trustedBundleDigest(document)])).toThrow(/asset view is invalid/);

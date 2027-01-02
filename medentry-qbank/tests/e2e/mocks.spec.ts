@@ -621,6 +621,48 @@ test('VUE results keep measured card geometry and reachable actions through rota
   await expect(first.getByRole('status')).toHaveCount(0);
 });
 
+test('VUE blank rows fit both actions on wide phones and stack safely on narrower phones', async ({ page }) => {
+  await page.goto('/ucat/qbank/full-exam-mocks');
+  const row = page.getByRole('article', { name: 'Practice Test A' });
+  const title = row.getByRole('heading', { name: 'Practice Test A' });
+  const link = row.getByRole('link', { name: 'Attempt', exact: true });
+  const enter = row.getByRole('button', { name: /enter results/i });
+  await expect(enter).toBeVisible();
+  await expect(row.getByRole('status')).toHaveCount(0);
+  for (const width of [480, 430, 390, 320, 520]) {
+    await page.setViewportSize({ width, height: 810 });
+    await expectNoHorizontalOverflow(page);
+    for (const control of [row, link, enter]) await expectInsideViewport(page, control);
+    const [card, heading, attempt, trigger] = await Promise.all([row, title, link, enter].map(item => item.boundingBox()));
+    if (!card || !heading || !attempt || !trigger) throw new Error('Missing VUE row controls');
+    if (width >= 480) {
+      const [linkX, buttonX, buttonWidth] = width === 480 ? [200, 312, 103] : [215, 328, 127];
+      await expectBox(row, { x: 40, width: width - 80, height: 116 });
+      await expectBox(row.locator('.vue-mark'), { x: 65, y: Math.round(card.y + 38), width: 40, height: 40 });
+      await expectBox(title, { x: 117, y: Math.round(card.y + 34), height: 48 });
+      for (const [box, x, w] of [[attempt, linkX, 96], [trigger, buttonX, buttonWidth]] as const) {
+        expect(Math.abs(box.x - x)).toBeLessThanOrEqual(1);
+        expect(Math.abs(box.width - w)).toBeLessThanOrEqual(1);
+        expect(Math.round(box.y - card.y)).toBe(25);
+        expect(box.height).toBe(66);
+      }
+      expect(heading.x + heading.width).toBeLessThanOrEqual(attempt.x);
+    } else {
+      expect(attempt.y).toBeGreaterThanOrEqual(heading.y + heading.height);
+    }
+    expect(trigger.x >= attempt.x + attempt.width || trigger.y >= attempt.y + attempt.height).toBe(true);
+    await link.focus();
+    await page.keyboard.press('Tab');
+    await expect(enter).toBeFocused();
+  }
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Enter Results for Practice Test A' });
+  await dialog.getByRole('button', { name: 'Cancel' }).press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(enter).toBeFocused();
+  await expect(row.getByRole('status')).toHaveCount(0);
+});
+
 test('VUE phone edits only persist for the selected paper and restore focus', async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 900 });
   await page.goto('/ucat/qbank/full-exam-mocks');
