@@ -45,12 +45,20 @@ test('Home opens the study guide and fits the reference composer at both widths'
   await expect(guide.locator('a[target="_blank"], a[href^="http"]')).toHaveCount(0);
   const input = guide.getByRole('textbox', { name: 'Message' });
   const send = guide.getByRole('button', { name: 'Send' });
+  const checkComposerType = async () => {
+    await expect(input).toHaveCSS('font-family', /^["']?museo-sans["']?(?:,|$)/);
+    await expect(input).toHaveCSS('font-size', '16px');
+    await expect(input).toHaveCSS('line-height', '24px');
+    await expect(input).toHaveCSS('color', 'rgb(0, 0, 0)');
+  };
   await expect.poll(() => guide.boundingBox()).toEqual({ x: 288, y: 88, width: 960, height: 600 });
   await expect.poll(() => input.boundingBox()).toEqual({ x: 496, y: 600, width: 480, height: 54 });
+  await checkComposerType();
   await expect.poll(() => send.boundingBox()).toEqual({ x: 992, y: 603, width: 48, height: 48 });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => guide.boundingBox()).toEqual({ x: 16, y: 72, width: 358, height: 724 });
   await expect.poll(() => input.boundingBox()).toEqual({ x: 24, y: 717, width: 286, height: 42 });
+  await checkComposerType();
   await expect.poll(() => send.boundingBox()).toEqual({ x: 318, y: 714, width: 48, height: 48 });
   await guide.getByRole('button', { name: 'Calculate 15% of 240' }).click();
   await expect(guide.getByRole('log')).toContainText('36');
@@ -60,10 +68,31 @@ test('Home opens the study guide and fits the reference composer at both widths'
   await expect(input).toHaveValue('x'.repeat(500));
   await send.click();
   await expect(guide.locator('.study-question')).toHaveCount(2);
+  await expect(input).toHaveValue('');
   await expect.poll(() => guide.getByRole('log').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
   await learn.click();
   await expect(page).toHaveURL('/ucat/learn');
+});
+
+test('Study guide suggestions preserve unsent drafts and return focus to the composer', async ({ page }) => {
+  await page.goto('/ucat/chatbot');
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
+  await page.getByRole('menu', { name: 'Account menu' }).getByRole('button', { name: 'Dark', exact: true }).click();
+  const input = page.getByRole('textbox', { name: 'Message' });
+  await expect(input).toHaveCSS('color', 'rgb(255, 255, 255)');
+  const draft = 'Help me practise inference';
+  const suggestion = 'Calculate 15% of 240';
+  await input.fill(draft);
+  await page.getByRole('button', { name: suggestion }).click();
+  const questions = page.locator('.study-question');
+  await expect(questions).toHaveText([suggestion]);
+  await expect(input).toHaveValue(draft);
+  await expect(input).toBeFocused();
+  await input.press('Enter');
+  await expect(questions).toHaveText([suggestion, draft]);
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
 });
 
 test('Study guide handles composition, feedback and history without sending or persisting messages', async ({ page }) => {
@@ -400,6 +429,7 @@ test('Community reflows without refresh and keeps discussion controls usable', a
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/community');
   const navigationCount = await page.evaluate(() => performance.getEntriesByType('navigation').length);
+  const heading = page.getByRole('heading', { name: 'Community', exact: true });
 
   for (const viewport of [
     { width: 1280, height: 720, columns: 2 },
@@ -407,10 +437,16 @@ test('Community reflows without refresh and keeps discussion controls usable', a
     { width: 768, height: 700, columns: 2 },
     { width: 600, height: 760, columns: 1 },
     { width: 390, height: 844, columns: 1 },
+    { width: 1280, height: 720, columns: 2 },
   ]) {
     await page.setViewportSize(viewport);
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(viewport.width);
-    await expect(page.getByRole('heading', { name: 'Community', exact: true })).toBeVisible();
+    await expect(heading).toBeVisible();
+    if (viewport.width === 390) {
+      await expect.poll(() => heading.boundingBox()).toEqual({ x: 40, y: 96, width: 310, height: 28 });
+    } else if (viewport.width === 1280) {
+      await expect.poll(() => heading.boundingBox()).toEqual({ x: 312, y: 112, width: 912, height: 28 });
+    }
     await expect.poll(() => page.locator('.community-layout').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(viewport.columns);
     await expect(page.locator('.community-create-boundary')).toBeVisible();
     await expect(page.locator('.community-discussion').first()).toBeVisible();

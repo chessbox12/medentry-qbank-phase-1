@@ -60,13 +60,13 @@ test('a stale local image cannot certify either the current layout or a new capt
   expect(captureDiagnosis([], true)).toContain('Refresh the local image');
 });
 
-test('all comparisons reject stale shared shell or theme renders', () => {
+test('all comparisons reject stale shell, theme or question data renders', () => {
   const manifest = JSON.parse(readFileSync('evaluation/visual-manifest.json', 'utf8'));
   expect(manifest.sharedSources).toEqual(expect.arrayContaining([
     'src/components/Shell.tsx', 'src/components/HeaderMenus.tsx', 'src/styles/header-menus.css',
     'src/theme.ts', 'src/theme-palette.ts', 'src/profile.ts', 'src/calendarResources.ts', 'src/studyTime.ts', 'vite.config.ts',
     'package-lock.json', 'src/admissions.ts', 'src/trainers/model.ts', 'server/index.ts', 'server/db.ts',
-    'server/response-validation.ts',
+    'server/response-validation.ts', 'server/question-source.ts', 'server/scoring.ts', 'src/historyDate.ts',
   ]));
 });
 

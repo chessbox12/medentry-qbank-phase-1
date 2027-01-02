@@ -229,8 +229,12 @@ function StudyChat() {
     const question = value.trim();
     if (!question) return;
     setTurns(previous => [...previous, { question, reply: studyReply(question, previous.at(-1)?.question) }]);
-    setDraft('');
     input.current?.focus({ preventScroll: true });
+  };
+  const submitDraft = () => {
+    if (!draft.trim()) return;
+    send(draft);
+    setDraft('');
   };
   const rate = (index: number, helpful: boolean) => {
     setTurns(previous => previous.map((turn, i) => i === index
@@ -282,7 +286,7 @@ function StudyChat() {
           </div>
         </div>)}
       </div>
-      <form autoComplete="off" onSubmit={event => { event.preventDefault(); send(draft); }}>
+      <form autoComplete="off" onSubmit={event => { event.preventDefault(); submitDraft(); }}>
         <div>
           <textarea ref={input} rows={1} maxLength={500} autoComplete="off" spellCheck={false}
             value={draft} aria-label="Message" placeholder="How can I help?" aria-describedby="study-disclaimer"
@@ -290,7 +294,7 @@ function StudyChat() {
             onKeyDown={event => {
               if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
               event.preventDefault();
-              if (!event.repeat) send(draft);
+              if (!event.repeat) submitDraft();
             }} />
           <button type="submit" aria-label="Send" disabled={!draft.trim()}><Send size={14} /></button>
         </div>
