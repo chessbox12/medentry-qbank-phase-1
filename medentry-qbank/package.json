@@ -9,6 +9,7 @@
     "dev:validate": "VITE_STATIC_DEMO=true VITE_SAVED_REVIEW=true MEDENTRY_HUMAN_REVIEW=1 vite --host 127.0.0.1 --port 5197 --strictPort",
     "start": "NODE_ENV=production tsx server/index.ts",
     "build": "tsc -b && vite build",
+    "postbuild": "node --import tsx scripts/practice-counts.mjs",
     "build:offline": "tsc -b && node scripts/build-offline.mjs",
     "typecheck": "tsc -b --pretty false",
     "lint": "eslint .",
