@@ -10,7 +10,6 @@ import { ExamArrowLeftIcon, ExamArrowRightIcon, ExamCalculatorIcon, ExamFlagIcon
 import { Content } from './Content.jsx'
 import { sections, sizes, startAt, limits, storeFor, totals, start, update, complete } from './engine.mjs'
 import { rows, media, version, oneHit, policy, usePack } from './pack'
-import './mock.css'
 
 const home='/ucat/qbank/full-exam-mocks', route='/private/full-1'
 const clocks=practiceClocks()
@@ -238,7 +237,9 @@ function Results({a}) {
   const show=index=>setParams({...filter==='all'?{}:{filter},...index===null?{}:{review:String(index+1)}},{replace:true})
   const times=readDurations(a.id)
   const q=rows[i]
-  useLayoutEffect(()=>window.scrollTo(0,0),[i])
+  // Some browsers return a promise from scrollTo. React effect cleanup
+  // must be a function or undefined when a result opens or changes.
+  useLayoutEffect(()=>{ window.scrollTo(0,0) },[i])
   return <Shell><main className="page-card p1-overview">
     <Link to={home}>‹ Full Mocks</Link><h1>Full Mock 1 · {q?'Review':'Results'}</h1>
     {q?<><div className="p1-buttons">

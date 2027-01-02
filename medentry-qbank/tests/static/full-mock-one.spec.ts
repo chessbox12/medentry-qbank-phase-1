@@ -34,6 +34,8 @@ test('Full Mock 1 rejects unverified files, runs four sections and restores resu
   const body = Buffer.from(JSON.stringify(sample()));
   const digest = createHash('sha256').update(body).digest('hex');
   const uploads: string[] = [];
+  const errors: string[] = [];
+  page.on('pageerror', err => { errors.push(err.message); console.log('Mock browser error', err.message); });
   page.on('request', req => {
     if (req.method() !== 'GET' || req.url().includes('.ucat')) uploads.push(req.method());
   });
@@ -95,6 +97,8 @@ test('Full Mock 1 rejects unverified files, runs four sections and restores resu
   await expect(page.getByText('4.5 / 196 raw marks')).toBeVisible();
   await expect(page.locator('.p1-grid button')).toHaveCount(184);
   await btn('DM 1, partial').click();
+  await expect(page).toHaveURL(/review=45$/);
+  expect(errors).toEqual([]);
   await expect(page.locator('.p1-explain')).toContainText('Practice explanation 1');
   await page.reload();
   await expect(page.locator('.p1-statement')).toHaveCount(5);
@@ -117,4 +121,5 @@ test('Full Mock 1 rejects unverified files, runs four sections and restores resu
   await link('Continue saved attempt').click();
   await expect(page.getByRole('timer')).toContainText('Time remaining');
   expect(uploads).toEqual([]);
+  expect(errors).toEqual([]);
 });

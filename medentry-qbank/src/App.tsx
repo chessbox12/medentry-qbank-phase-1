@@ -19,7 +19,7 @@ const LocalAdmissions = lazy(() => import('./pages/LocalAdmissions'));
 const Library = lazy(() => import('./pages/Library'));
 const Analytics = lazy(() => import('./pages/Analytics'));
 const AnalyticsErrors = lazy(() => import('./pages/AnalyticsErrors'));
-const LocalExam = lazy(() => import('./fullMock/LocalExam'));
+import LocalExam from './fullMock/LocalExam';
 const Mocks = lazy(() => import('./pages/Mocks').then(page => ({ default: page.Mocks })));
 const History = lazy(() => import('./pages/History').then(page => ({ default: page.History })));
 

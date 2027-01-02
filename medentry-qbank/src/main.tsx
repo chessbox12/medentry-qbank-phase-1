@@ -7,6 +7,7 @@ import './styles/practice.css';
 import './styles/questions.css';
 import './styles/review.css';
 import './styles/mocks.css';
+import './fullMock/mock.css';
 import './styles/sidebar-pages.css';
 import './styles/header-menus.css';
 import { restoreTheme } from './theme';
