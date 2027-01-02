@@ -3,6 +3,7 @@
 .p1-device{margin:24px 0}
 .p1-device .button{height:auto;min-height:46px;white-space:normal}
 .mocks-page.full .mock-row.p1-row{padding:24px;border:1px solid #e5e7eb;min-height:102px}
+.mocks-page.full .p1-row .mock-actions>.button.outline{min-width:112px;height:50px;padding:16px 24px;border:1px solid #f2473a;border-radius:6px;background:#fff;color:#000;font-size:12px;line-height:16px;letter-spacing:1.2px;font-weight:600}
 .mocks-page .p1-row .mock-reference{flex-wrap:wrap}
 .p1-row .mock-reference a.mock-info{display:inline-grid}
 .mock-actions a.p1-setup{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;height:50px}
@@ -52,24 +53,64 @@
 .p1-bar.correct span,.p1-legend span:first-child:before{background:#8ac34a}
 .p1-bar.partial span,.p1-legend span:nth-child(2):before{background:#ff9102}
 .p1-bar.incorrect span,.p1-legend span:nth-child(3):before{background:#f2473a}
-.p1-controls{display:flex;gap:8px;flex-wrap:wrap}
-.p1-controls>*{border:1px solid #aaa;background:white;font:inherit;color:#202020;font-size:14px;border-radius:6px;cursor:pointer;height:42px;padding:0 12px}
-.p1-controls button{width:135px}
-.p1-controls select{width:208px}
-.p1-controls select:last-child{width:176px}
+.p1-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;line-height:20px}
+.p1-controls button{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;font:inherit;color:#202020;background:#fff;border:1px solid #a0a0a0;border-radius:6px}
+.p1-controls button:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.p1-controls .p1-visibility{height:41px;padding:0;font-weight:500;justify-content:center;border:0}
+.p1-controls .toggle-control:focus-within{outline:2px solid var(--blue);outline-offset:-2px}
+.p1-review.review-expanded>.review-main{height:100dvh;grid-template-rows:auto minmax(0,1fr) auto}
+.p1-review .review-questionbar.review-ucat button:not(.report-button){color:inherit}
+.p1-review .review-questionbar>div:last-child>button:not(.report-button){padding-inline:10px}
+.p1-review .review-questionbar>div:last-child>button:last-child{padding-inline:4px;margin-left:4px}
+.p1-review .review-questionbar>div:first-child strong{white-space:normal}
+.p1-review .review-heading .breadcrumb{white-space:normal}
+.p1-review .review-questionbar button{background:transparent}
+.p1-review .review-questionbar{border-top:0}
+.p1-review:has(.review-ucat) .review-pagination{border-color:#2b6ca5}
+.p1-review .p1-reading .p1-stem{font-size:16px;line-height:20px}
+.p1-visibility[aria-pressed=true]{color:#dc2626;background:#fef2f2}
+.p1-picker{position:relative;width:208px}
+.p1-picker.p1-filters{width:176px}
+.p1-picker>button{width:100%;height:42px;padding:0 16px}
+.p1-picker>button span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.p1-picker>button b{position:absolute;top:-6px;right:-6px;border-radius:50%;height:16px;width:16px;color:white;background:#f2473a;font-size:12px;font-weight:600;line-height:16px}
+.p1-picker [role=listbox]{position:absolute;top:calc(100% + 4px);right:0;z-index:20;min-width:100%;max-height:min(160px,42dvh);overflow:auto;background:white;border:1px solid #f2f2f2;padding:4px 0;box-shadow:0 1px 4px #0001;border-radius:6px}
+.p1-picker button[role=option]{width:100%;padding:8px 16px 8px 24px;border:0;border-radius:0;min-height:36px;white-space:nowrap}
+.p1-picker [role=option]:is(:hover,:focus,[aria-selected=true]){background:#f2f2f2}
+.p1-picker [role=option]:disabled{opacity:.5;cursor:default}
+.p1-picker [role=option] svg{color:#f2473a;flex:none}
+@media(min-width:1101px){
+ .p1-picker [role=listbox]{width:100%}
+ .p1-picker button[role=option]{white-space:normal;text-align:left}
+}
+.p1-review .review-heading{z-index:4}
+.p1-review .review-heading:has([aria-expanded=true]){z-index:12}
 .p1-reading{overflow:auto;min-height:0;padding:16px 24px;overflow-wrap:anywhere}
 .p1-reading .p1-stem.review-content{display:block;height:auto;padding:0;overflow:visible;min-height:0}
 .p1-notes{margin:20px 0}
 .p1-notes textarea{width:100%;display:block;min-height:100px;margin:12px 0;resize:vertical;font:inherit}
 .p1-review .review-pagination button[aria-current]{color:white;background:#f2473a}
 .p1-review .review-questionbar button{cursor:pointer}
-@media(max-width:960px){
+@media(max-width:1100px){
  .review-screen.p1-review .review-main{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto}
  .p1-review .review-heading{display:block;padding:12px}
  .p1-review .review-heading h1{font-size:18px;margin:0 0 8px}
  .p1-review .review-questionbar{display:flex;height:auto;flex-wrap:wrap;gap:8px;padding:8px 12px}
  .p1-review .review-questionbar>div{display:flex;gap:8px;flex-wrap:wrap}
- .p1-controls>*{flex:1 1 110px;min-width:0;font-size:13px;padding:0 4px}
+ .p1-controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);font-size:13px}
+ .p1-controls .review-display-group{grid-column:1/-1;justify-self:start;max-width:100%}
+ .p1-controls .review-display-group .toggle-control{width:auto;padding-right:10px;gap:8px}
+ .p1-controls .review-display-group .p1-visibility{width:auto;padding:0 10px}
+ .p1-review .review-questionbar>div:last-child>button:not(.report-button){padding-inline:2px}
+ .p1-review .review-questionbar .report-button{position:static;padding:0;width:auto;border:0}
+ .p1-review .review-questionbar>div:last-child{row-gap:8px}
+ .p1-controls .p1-picker{width:100%;min-width:0}
+ .p1-picker>button{padding:0 8px}
+ .p1-picker:not(.p1-filters) [role=listbox]{left:0;right:auto}
+ .p1-picker button[role=option]{padding-inline:10px}
+ .p1-picker [role=listbox]{max-width:calc(100vw - 64px)}
+ .p1-review .review-pagination.scrollable{display:grid;grid-template-columns:63px minmax(0,1fr) 71px;gap:6px;padding:8px 12px}
+ .p1-review .review-pagination.scrollable>div{display:flex;overflow:auto;grid-column:2;grid-row:1;padding:0;clip-path:none}
  .p1-reading{padding:12px}
 }
 @media(max-width:760px){
@@ -83,6 +124,13 @@
 .p1-line,.p1-buttons,.p1-row.mock-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .p1-line,.p1-row.mock-row{justify-content:space-between;padding:18px 10px;border-bottom:1px solid #d4dce5}
 .p1-row.mock-row{height:auto;min-height:80px}
+.p1-row.mock-row.p1-history{min-height:102px;padding:24px;border:1px solid #e0e0e0;border-radius:4px;margin-bottom:16px}
+.p1-history>div:first-child{display:flex;flex-direction:row;align-items:center;gap:8px;flex-wrap:wrap}
+.p1-review-choice .p1-close{position:absolute;right:16px;top:16px;display:grid;place-items:center;width:24px;height:24px;background:transparent;border:0;color:#202020;cursor:pointer}
+.p1-review-choice .mock-review-actions button{border-radius:6px}
+.p1-review-choice .mock-review-advice{color:#494949}
+.p1-history p{flex:0 0 100%;font-size:14px;line-height:20px;margin:0}
+.p1-row .mock-actions .text-button.green{font-size:12px;font-weight:600;line-height:16px;letter-spacing:1.2px;color:#8ac34a;padding:4px 8px}
 .p1-row.mock-row .mock-actions{flex-wrap:wrap}
 .p1-buttons{margin:12px 0}
 .p1-buttons a,.p1-row a,.p1-overview a.button{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}

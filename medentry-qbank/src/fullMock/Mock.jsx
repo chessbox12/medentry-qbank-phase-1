@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Info, Calculator, ArrowLeft, ArrowRight } from 'lucide-react'
+import { Info, Calculator, ArrowLeft, ArrowRight, Eye, EyeOff, Maximize2, Minimize2, X } from 'lucide-react'
+import { ReviewPicker } from './ReviewPicker.jsx'
 import { sectionNames, Shell, ReviewHeader } from '../components/Shell'
 import { ReviewReport } from '../components/ReviewReport'
 import {
@@ -60,6 +61,17 @@ function StartMock({children,timed=true,className='button outline',replace=false
     {error&&<span role="alert">{progressError}</span>}</>
 }
 
+function attemptDate(timestamp) {
+  const time=new Date(timestamp)
+  const day=time.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}).replace(/ (\d{4})$/,', $1')
+  return day+', '+time.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})
+}
+
+function ordinal(n) {
+  const suffix=n%100>=11&&n%100<=13?'th':({1:'st',2:'nd',3:'rd'}[n%10]??'th')
+  return n+suffix
+}
+
 export function PrivateRow({filter='all',history=false,empty=null}) {
   const list=useAttempts()
   if (!list) return <p role="alert">{progressError}</p>
@@ -71,12 +83,14 @@ export function PrivateRow({filter='all',history=false,empty=null}) {
   return visible.map(a=>{
     const result=a?.end&&totals(rows,a.answers,oneHit)
     const grade=result&&cognitive(result)
-    return <div key={a?.id??'fresh'} className="mock-row p1-row official">
+    return <div key={a?.id??'fresh'} className={'mock-row p1-row official'+(history?' p1-history':'')}>
       <div><strong>Full Mock 1</strong><span className="mock-reference">Mock Ref. #E15
         {!history&&<Link className="mock-info" to={route+'/new'} aria-label="Full Mock 1 instructions and untimed practice"><Info size={14} aria-hidden="true"/></Link>}
-        {a?' · '+new Date(a.created).toLocaleString():''}</span></div>
+        {!history&&' · Adapted practice'}</span>
+        {history&&<p>{ordinal(list.length-list.indexOf(a))} attempt / {attemptDate(a.created)}</p>}</div>
       <div className="mock-actions">
-        {result&&<><span>Overall {grade.points}/{grade.max} · SJ {result.by.SJT.points}/{result.by.SJT.max}</span><Link className="text-button green" to={route+'/'+a.id}>REVIEW</Link></>}
+        {result&&<><span>Overall {grade.points}/{grade.max} · SJ {result.by.SJT.points}/{result.by.SJT.max}</span>
+          {history?<Link className="text-button green" to={route+'/'+a.id}>REVIEW</Link>:<CatalogueReview id={a.id}/>}</>}
         {a&&!a.end?<Link className="button outline" to={route+'/'+a.id}>CONTINUE</Link>:
         !history&&!current&&<StartMock>{a?'RETAKE':'ATTEMPT'}</StartMock>}
         {!history&&past.length>0&&<Link className="text-button" to="/ucat/qbank/history/full-exam">History</Link>}
@@ -156,14 +170,31 @@ function Session({saved}) {
   return <Player a={a} send={send}/>
 }
 
-function Dialog({close,children,title}) {
+function CatalogueReview({id}) {
+  const [open,setOpen]=useState(false)
+  const navigate=useNavigate()
+  return <>
+    <button type="button" className="text-button green" aria-label="Review exam" aria-haspopup="dialog" onClick={()=>setOpen(true)}>REVIEW</button>
+    {open&&<Dialog title="Review Attempt" className="mock-review-choice p1-review-choice" close={()=>setOpen(false)}>
+      <button type="button" className="p1-close" aria-label="Close review options" onClick={()=>setOpen(false)}><X size={16}/></button>
+      <p className="mock-review-advice">Review this attempt to see your results, answers and explanations. The <Link to="/ucat/learn/how-to-gain-the-most-from-your-practice-attempts/1" target="_blank" rel="noopener">guide</Link> explains how to use your results. You can retake the full paper from Full Mocks. Retrying only missed questions is unavailable for this private set.</p>
+      <p>What would you like to do?</p>
+      <div className="mock-review-actions">
+        <button type="button" disabled title="Missed-question retry is unavailable for this private set">RETRY</button>
+        <button type="button" onClick={()=>navigate(route+'/'+id)}>REVIEW</button>
+      </div>
+    </Dialog>}
+  </>
+}
+
+function Dialog({close,children,title,className='p1-dialog'}) {
   const ref=useRef(null)
   useLayoutEffect(()=>{
     const el=ref.current
     el.showModal()
     return ()=>el.close()
   },[])
-  return <dialog className="p1-dialog" ref={ref} aria-label={title} onCancel={e=>{e.preventDefault();close()}}>
+  return <dialog className={className} ref={ref} aria-label={title} onCancel={e=>{e.preventDefault();close()}}>
     <h2>{title}</h2>{children}
   </dialog>
 }
@@ -362,42 +393,83 @@ function ReviewNotes({storageKey}) {
 }
 
 function QuestionReview({a,i,result,visible,show,filter,times}) {
-  const [hidden,hide]=useState(false)
+  const key='ucat.full-1.review.'+a.id+'.'
+  const [hidden,hide]=useState(()=>{
+    try{return sessionStorage.getItem(key+'hidden')==='1'}catch{return false}
+  })
+  function toggleAnswers() {
+    try{sessionStorage.setItem(key+'hidden',hidden?'0':'1')}catch{/* Still works in memory. */}
+    hide(!hidden)
+  }
   const [report,openReport]=useState(false)
   const [notes,openNotes]=useState(false)
   const [calc,toggle]=useState(false)
-  const [mode,setMode]=useState('')
+  const [modes,setModes]=useState([])
+  const [ucat,setUcat]=useState(false)
+  const [expanded,expand]=useState(false)
+  const screen=useRef(null)
+  useEffect(()=>{
+    const sync=()=>expand(document.fullscreenElement===screen.current)
+    document.addEventListener('fullscreenchange',sync)
+    return ()=>document.removeEventListener('fullscreenchange',sync)
+  },[])
+  async function toggleExpanded() {
+    const element=screen.current
+    if (!element)return
+    if (document.fullscreenElement===element) {
+      try { await document.exitFullscreen() } catch { /* Escape also exits native fullscreen. */ }
+    } else if (expanded)expand(false)
+    else if(document.fullscreenEnabled&&element.requestFullscreen) {
+      try { await element.requestFullscreen() } catch { expand(true) }
+    } else expand(true)
+  }
   const [unseen,setUnseen]=useState([])
   const pane=useRef(null), current=useRef(null)
-  const key='ucat.full-1.review.'+a.id+'.'
+  const positions=useRef({})
   const q=rows[i]
-  function matches(k,next) {
+  function matches(k,next,pending) {
     if(next==='flagged')return a.flags.includes(k)
-    if(next==='incorrect')return result.items[k].state==='incorrect'
-    if(next==='not-reviewed')return unseen.includes(k)
+    if(next==='incorrect')return ['incorrect','unanswered'].includes(result.items[k].state)
+    if(next==='not-reviewed')return pending.includes(k)
     if(next==='over-time'){
       const s=sections.indexOf(rows[k].section)
       return times[rows[k].id]>1000*limits[s]/sizes[s]
     }
     return true
   }
-  const pool=visible.filter(k=>matches(k,mode))
+  const filtered=(conditions,pending)=>visible.filter(k=>conditions.every(m=>matches(k,m,pending)))
+  const pool=filtered(modes,unseen)
   const rail=pool.filter(k=>rows[k].section===q.section)
   const at=pool.indexOf(i)
-  const move=delta=>{if(at!==-1&&pool[at+delta]!==undefined)show(pool[at+delta])}
-  function apply(next) {
-    // Freeze this queue so reading an item does not remove it mid-review.
-    let fresh=[]
-    if(next==='not-reviewed'){
-      fresh=visible.filter(k=>{
+  // A filter may temporarily move the reader. Only explicit navigation
+  // replaces the position to return to when that filter is removed.
+  useLayoutEffect(()=>{
+    positions.current[q.section]??=i
+  },[i,q.section])
+  function visit(k) {
+    positions.current[rows[k].section]=k
+    show(k)
+  }
+  const move=delta=>{if(at!==-1&&pool[at+delta]!==undefined)visit(pool[at+delta])}
+  function switchSection(section,candidates=pool) {
+    const inSection=k=>rows[k].section===section
+    const saved=positions.current[section]
+    const target=candidates.includes(saved)?saved:candidates.find(inSection)??saved??visible.find(inSection)
+    if(target!==undefined&&target!==i)show(target)
+  }
+  function apply(name) {
+    const next=!name?[]:modes.includes(name)?modes.filter(m=>m!==name):[...modes,name]
+    // Freeze the unread queue until deselected so opening a question
+    // doesn't immediately remove it or advance the reader.
+    let pending=unseen
+    if(next.includes('not-reviewed')&&!modes.includes('not-reviewed')){
+      pending=visible.filter(k=>{
         try {return !localStorage.getItem(key+k)}catch{return k!==i}
       })
-      setUnseen(fresh)
+      setUnseen(pending)
     }
-    setMode(next)
-    const candidates=next==='not-reviewed'?fresh:visible.filter(k=>matches(k,next))
-    const first=candidates.find(k=>rows[k].section===q.section)
-    if(first!==undefined&&!candidates.includes(i))show(first)
+    setModes(next)
+    switchSection(q.section,filtered(next,pending))
   }
   const empty=at===-1
   useLayoutEffect(()=>{
@@ -408,42 +480,51 @@ function QuestionReview({a,i,result,visible,show,filter,times}) {
   },[i,empty,key])
   useEffect(()=>{
     function shortcut(e){
-      if(report||e.defaultPrevented||!e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||e.target.closest?.('textarea,input,[contenteditable=true]'))return
-      const letter=e.key.toLowerCase()
+      if(e.key==='Escape'&&expanded&&!report&&!calc&&!document.fullscreenElement)expand(false)
+      if(report||e.defaultPrevented||!e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||e.isComposing||e.repeat||
+        e.target.closest?.('textarea,input,[contenteditable=true],[role=listbox]'))return
+      const letter=(e.code?.replace(/^Key/,'')||e.key).toLowerCase()
       if(!['n','p','c'].includes(letter))return
       e.preventDefault()
-      if(letter==='c')toggle(v=>!v)
-      else move(letter==='n'?1:-1)
+      if(letter==='c'&&!empty)toggle(true)
+      else if(letter!=='c')move(letter==='n'?1:-1)
     }
     window.addEventListener('keydown',shortcut)
     return ()=>window.removeEventListener('keydown',shortcut)
   })
-  return <div className="review-screen p1-review">
+  return <div ref={screen} className={'review-screen p1-review'+(expanded?' review-expanded':'')}>
     <ReviewHeader/>
     <aside className="review-icon-rail" aria-label="Compact navigation"><Link aria-label="Home" to="/"><ShellHomeIcon /></Link><Link aria-label="Calendar" to="/ucat/calendar"><ShellCalendarIcon /></Link><Link aria-label="Chat with Mai" to="/ucat/chatbot"><ShellChatIcon /></Link><Link aria-label="Live Teaching" to="/teaching/classes/bookings"><ShellLiveTeachingIcon /></Link><Link aria-label="Learn" to="/ucat/learn"><ShellLearnIcon /></Link><Link aria-label="QBank" to="/ucat/qbank/practice/subtest"><ShellQBankIcon className="active" /></Link><Link aria-label="Analytics" to="/ucat/analytics/performance"><ShellAnalyticsIcon /></Link><Link aria-label="Skill Trainers" to="/ucat/skill-trainers"><ShellSkillTrainersIcon /></Link><Link aria-label="Interviews" to="/interviews"><ShellInterviewsIcon /></Link><Link aria-label="University Admissions" to="/university-admission/new-guide"><ShellUniversityIcon /></Link><Link aria-label="Community" to="/community"><ShellCommunityIcon /></Link></aside>
     <main className="review-main">
-      <div className="review-heading">
-        <div><div className="breadcrumb"><Link to={historyPath}>History</Link> / Exam Review</div>
+      {!expanded&&<div className="review-heading">
+        <div><div className="breadcrumb"><Link to={historyPath}>History</Link> / <Link to={route+'/'+a.id+(filter==='all'?'':'?filter='+filter)}>Exam Review</Link> / Full Mock 1</div>
           <h1>Full Mock 1</h1></div>
         <div className="p1-controls">
-          <button onClick={()=>hide(!hidden)}>{hidden?'Show Answers':'Hide Answers'}</button>
-          <select aria-label="Subtest" value={q.section} onChange={e=>{
-            const s=e.target.value
-            const first=pool.find(k=>rows[k].section===s)??visible.find(k=>rows[k].section===s)
-            if(first!==undefined)show(first)
-          }}>{sections.map(s=><option key={s} value={s} disabled={!visible.some(k=>rows[k].section===s)}>{sectionNames[s]}</option>)}</select>
-          <select aria-label="Review filters" value={mode} onChange={e=>apply(e.target.value)}>
-            <option value="">Filters (0)</option>
-            {Object.entries(reviewFilters).map(([k,label])=><option key={k} value={k}>{label} (1)</option>)}
-          </select>
+          <div className="review-display-group">
+            <label className="toggle-control">
+              <input type="checkbox" role="switch" aria-label="UCAT View" checked={ucat} onChange={e=>setUcat(e.target.checked)}/>
+              <i aria-hidden="true"/>UCAT View
+            </label>
+            <span aria-hidden="true"/>
+            <button className="p1-visibility" onClick={toggleAnswers} aria-pressed={hidden} aria-label={hidden?'Show Answers':'Hide Answers'}>
+              {hidden?<EyeOff size={16}/>:<Eye size={16}/>}<span>{hidden?'Show Answers':'Hide Answers'}</span>
+            </button>
+          </div>
+          <ReviewPicker label={sectionNames[q.section]} selected={[q.section]} choose={switchSection}
+            options={sections.map(s=>({key:s,label:sectionNames[s],disabled:!visible.some(k=>rows[k].section===s)}))}/>
+          <ReviewPicker multiple label={(modes.length===1?'Filter':'Filters')+' ('+modes.length+')'}
+            selected={modes} choose={apply} options={Object.entries(reviewFilters).map(([key,label])=>({key,label}))}/>
         </div>
-      </div>
-      <div className="review-questionbar">
+      </div>}
+      <div className={'review-questionbar'+(ucat?' review-ucat':'')}>
         <div>{!empty&&<><strong>Question {q.sectionNumber}{!hidden&&' · Time '+displayDuration(times[q.id])}{a.flags.includes(i)?' · Flagged':''}</strong>
           <button aria-label="Open calculator" aria-keyshortcuts="Alt+C" onClick={()=>toggle(!calc)}><Calculator size={17}/></button></>}</div>
         <div>{!empty&&<><button onClick={()=>openNotes(!notes)} aria-expanded={notes}>My Notes</button>
-          <button onClick={()=>openReport(true)}>Report</button></>}
-          <button onClick={()=>show(null)}>ALL RESULTS</button></div>
+          <button className="report-button" onClick={()=>openReport(true)}>Report</button></>}
+          {!expanded&&<button onClick={()=>show(null)}>ALL RESULTS</button>}
+          <button type="button" aria-label={expanded?'Exit full screen':'Full screen'} onClick={toggleExpanded}>
+            {expanded?<Minimize2 size={16}/>:<Maximize2 size={16}/>}
+          </button></div>
       </div>
       <div className="p1-reading" ref={pane}>
         {filter!=='all'&&<p>Results filter · {filter}</p>}
@@ -452,12 +533,12 @@ function QuestionReview({a,i,result,visible,show,filter,times}) {
           <><Content key={i} q={q} media={media} value={a.answers[i]} review oneHit={oneHit} hideAnswers={hidden}/>
             {notes&&<ReviewNotes key={'note'+i} storageKey={key+i+'.note'}/>}</>}
       </div>
-      <nav className="review-pagination scrollable" aria-label="Question navigation">
+      {!empty&&<nav className="review-pagination scrollable" aria-label="Question navigation">
         <button disabled={at<=0} aria-keyshortcuts="Alt+P" onClick={()=>move(-1)}><ArrowLeft size={16}/>PREV</button>
-        <div>{rail.map(k=><button key={k} onClick={()=>show(k)} ref={i===k?current:null}
+        <div>{rail.map(k=><button key={k} onClick={()=>visit(k)} ref={i===k?current:null}
           aria-current={i===k?'step':undefined} className={(hidden?'':result.items[k].state)+(i===k?' selected':'')}>{rows[k].sectionNumber}</button>)}</div>
         <button disabled={empty||at===pool.length-1} aria-keyshortcuts="Alt+N" onClick={()=>move(1)}>NEXT<ArrowRight size={16}/></button>
-      </nav>
+      </nav>}
     </main>
     {report&&<ReviewReport onClose={()=>openReport(false)}/>}
     {calc&&<CalculatorPanel onClose={()=>toggle(false)}/>}
@@ -479,10 +560,12 @@ function ReportTabs({label,items,value,select}) {
 }
 
 function Performance({result,times}) {
-  const [scope,select]=useState('Overall')
+  const [scopes,setScopes]=useState({})
   const [timing,choose]=useState('VR')
   const [group,groupByUnit]=useState(false)
   const [metric,change]=useState('YOUR SCORE')
+  const scope=scopes[metric]??'Overall'
+  const select=section=>setScopes(prev=>({...prev,[metric]:section}))
   const grade=scope==='Overall'?cognitive(result):result.by[scope]
   const grouped=group&&timing!=='DM'
   const data=rows.flatMap((row,i)=>row.section===timing?[{row,i,ms:times[row.id]}]:[])
@@ -555,7 +638,7 @@ function Results({a}) {
     <div className="p1-summary">
       <aside>
         <h2>Attempt Details</h2>
-        <p>{new Date(a.created).toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}</p>
+        <p>Date<br/>{attemptDate(a.end)}</p>
         <p>Time Taken<br/><strong>{displayDuration(Number.isSafeInteger(duration)?duration:undefined)}</strong></p>
         <button className="button primary" onClick={()=>{setParams({review:'1'},{replace:true})}}>REVIEW QUESTIONS</button>
         <StartMock>RETAKE</StartMock>
