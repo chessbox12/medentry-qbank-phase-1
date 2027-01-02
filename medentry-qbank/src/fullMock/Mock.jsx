@@ -482,7 +482,7 @@ function QuestionReview({a,i,result,visible,show,filter,times}) {
     function shortcut(e){
       if(e.key==='Escape'&&expanded&&!report&&!calc&&!document.fullscreenElement)expand(false)
       if(report||e.defaultPrevented||!e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||e.isComposing||e.repeat||
-        e.target.closest?.('textarea,input,[contenteditable=true],[role=listbox]'))return
+        e.target.closest?.('textarea,input:not([type=checkbox]),[contenteditable=true],[role=listbox]'))return
       const letter=(e.code?.replace(/^Key/,'')||e.key).toLowerCase()
       if(!['n','p','c'].includes(letter))return
       e.preventDefault()
