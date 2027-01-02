@@ -464,8 +464,8 @@ function RehearsalGuide({ close,detail }: { close: () => void; detail?:Definitio
     <span className="rehearsal-badge">{detail ? 'Mock Ref. '+detail.reference : 'PHASE 1 REHEARSAL GUIDE'}</span>
     <h2 id={heading}>{detail?.label ?? 'How to use mocks'}</h2>
     {enabled && detail?.id === 'catalog-full-1' ? <>
-      <p>Open the reviewed set from your device to practise all four sections. Your file stays in this tab.</p>
-      <div className="modal-actions"><Link to={localPath}>Open Full Mock 1</Link></div>
+      <p>Connect the reviewed set on this device. ATTEMPT then opens the first question and starts the timer.</p>
+      <div className="modal-actions"><Link to={localPath}>Set up Full Mock 1</Link></div>
     </> : detail && !detail.available ? <>
       <p>There is no verified question set for this entry in the local catalogue. Opening these details does not use an attempt.</p>
       <p>For independent practice, choose a local rehearsal or use QBank Practice. Completed sets are available in History.</p>

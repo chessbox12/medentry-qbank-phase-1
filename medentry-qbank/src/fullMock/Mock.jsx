@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Info } from 'lucide-react'
 import { sectionNames, Shell } from '../components/Shell'
 import { Brand } from '../components/Brand'
 import { CalculatorPanel } from '../components/CalculatorPanel'
@@ -36,6 +37,23 @@ function useAttempts() {
   },[pack])
   return list
 }
+// Start only on a deliberate activation. Reopening a URL or remounting the
+// catalogue must never create another attempt or reset a running deadline.
+function StartMock({children,timed=true,className='button outline',replace=false}) {
+  const navigate=useNavigate()
+  const [error,fail]=useState(false)
+  function enter() {
+    try {
+      const db=store()
+      const saved=db.load().find(a=>!a.end)
+      const attempt=saved??db.save(start(crypto.randomUUID(),timed,Date.now()))
+      navigate(route+'/'+attempt.id,{replace})
+    } catch {fail(true)}
+  }
+  return <><button type="button" className={className} onClick={enter}>{children}</button>
+    {error&&<span role="alert">{progressError}</span>}</>
+}
+
 export function PrivateRow({filter='all',history=false,empty=null}) {
   const list=useAttempts()
   if (!list) return <p role="alert">{progressError}</p>
@@ -46,12 +64,14 @@ export function PrivateRow({filter='all',history=false,empty=null}) {
     return empty?<div className="mock-filter-empty" role="status">No exam mocks found</div>:null
   return visible.map(a=>{
     const result=a?.end&&totals(rows,a.answers,oneHit).all
-    return <div key={a?.id??'fresh'} className="mock-row p1-row">
-      <div><strong>Full Mock 1</strong><span className="mock-reference">Private · 184 questions{a?' · '+new Date(a.created).toLocaleString():''}</span></div>
+    return <div key={a?.id??'fresh'} className="mock-row p1-row official">
+      <div><strong>Full Mock 1</strong><span className="mock-reference">Mock Ref. #E15
+        {!history&&<Link className="mock-info" to={route+'/new'} aria-label="Full Mock 1 instructions and untimed practice"><Info size={14} aria-hidden="true"/></Link>}
+        {a?' · '+new Date(a.created).toLocaleString():''}</span></div>
       <div className="mock-actions">
         {result&&<><span>Raw marks {result.points}/{result.max}</span><Link className="text-button green" to={route+'/'+a.id}>REVIEW</Link></>}
         {a&&!a.end?<Link className="button outline" to={route+'/'+a.id}>CONTINUE</Link>:
-        !history&&!current&&<Link className="button outline" to={route+'/new'}>{a?'RETAKE':'ATTEMPT'}</Link>}
+        !history&&!current&&<StartMock>{a?'RETAKE':'ATTEMPT'}</StartMock>}
         {!history&&past.length>0&&<Link className="text-button" to="/ucat/qbank/history/full-exam">History</Link>}
       </div></div>
   })
@@ -61,9 +81,8 @@ export function PrivateLaunch() {
   const list=useAttempts()
   if (!list) return <p role="alert">{progressError}</p>
   const current=list.find(a=>!a.end)
-  return <><Link className="button primary p1-launch" to={route+'/'+(current?.id??'new')}>
-    {current?'CONTINUE':list.length?'RETAKE':'START'} FULL MOCK 1</Link>
-    <span className="rehearsal-kicker">PRIVATE PRACTICE</span></>
+  return current?<Link className="button primary p1-launch" to={route+'/'+current.id}>CONTINUE FULL MOCK 1</Link>:
+    <StartMock className="button primary p1-launch">{list.length?'RETAKE':'START'} FULL MOCK 1</StartMock>
 }
 
 export function usePrivatePoints(enabled,scope) {
@@ -76,14 +95,6 @@ export function usePrivatePoints(enabled,scope) {
 }
 
 function Setup({active}) {
-  const navigate=useNavigate()
-  const [err,set]=useState(false)
-  function launch(timed) {
-    try {
-      const a=store().save(start(crypto.randomUUID(),timed,Date.now()))
-      navigate(route+'/'+a.id,{replace:true})
-    } catch {set(true)}
-  }
   return <Shell><main className="page-card p1-overview">
     <Link to={home}>‹ Full Mocks</Link><h1>Full Mock 1</h1>
     <p>184 questions · 111 minutes of test time · Private practice</p>
@@ -93,10 +104,9 @@ function Setup({active}) {
     <p>Each section locks when you finish it. In timed mode the clock keeps running after you exit. Your answers are saved in this browser. Start each next section when ready.</p>
     <p>Five correct Yes/No statements earn 2 marks and four earn 1. SJT ratings can earn half credit. {policy}</p>
     <p>This adapted mock reports raw practice marks only.</p>
-    {err&&<p role="alert">{progressError}</p>}
     {active?<Link className="button primary" to={route+'/'+active.id}>Continue saved attempt</Link>:<div className="p1-buttons">
-      <button className="button primary" onClick={()=>launch(true)}>START TIMED</button>
-      <button className="button outline" onClick={()=>launch(false)}>START UNTIMED</button></div>}
+      <StartMock className="button primary" replace>START TIMED</StartMock>
+      <StartMock timed={false} replace>START UNTIMED</StartMock></div>}
   </main></Shell>
 }
 
@@ -347,7 +357,7 @@ function Results({a}) {
           className={result.items[k].state} aria-label={s+' '+rows[k].sectionNumber+', '+result.items[k].state}
           title={result.items[k].state} onClick={()=>show(k)}>{k-startAt[n]+1}{a.flags.includes(k)?' ⚑':''}</button>)}</div>
       </section>)}
-      <Link className="button outline" to={route+'/new'}>RETAKE</Link>
+      <StartMock>RETAKE</StartMock>
     </>}
   </main></Shell>
 }

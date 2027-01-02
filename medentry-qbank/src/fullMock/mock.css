@@ -1,5 +1,10 @@
 .p1-file{display:grid;gap:12px;padding:20px;background:#edf5fb;border-radius:8px;font-weight:600}
 .p1-file input{min-width:0;width:100%;font:inherit}
+.p1-device{margin:24px 0}
+.p1-device .button{height:auto;min-height:46px;white-space:normal}
+.mocks-page.full .mock-row.p1-row{padding:24px;border:1px solid #e5e7eb;min-height:102px}
+.mocks-page .p1-row .mock-reference{flex-wrap:wrap}
+.p1-row .mock-reference a.mock-info{display:inline-grid}
 .p1-file input::file-selector-button{padding:10px 16px;border:0;background:var(--blue);color:white;border-radius:5px;cursor:pointer}
 .p1-connect{pointer-events:auto;display:flex;align-items:center;flex-direction:column;gap:4px;width:100%;margin-top:8px}
 .p1-connect a.button{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;width:min(240px,100%)}

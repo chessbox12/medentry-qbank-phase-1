@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test, type BrowserContext } from '@playwright/test';
 
 const sections = ['VR','DM','QR','SJT'], sizes = [44,35,36,69]
 export function sample(){
@@ -29,37 +29,49 @@ export function sample(){
 }
 
 const base = '/medentry-qbank-phase-1';
-test('Full Mock 1 rejects unverified files, runs four sections and restores results privately', async ({ page }) => {
-  test.setTimeout(60000);
+async function pinSample(context: BrowserContext) {
   const body = Buffer.from(JSON.stringify(sample()));
   const digest = createHash('sha256').update(body).digest('hex');
+  // Pin a synthetic file in this isolated browser only. Keep the deployed
+  // build unchanged and exercise the same byte verification on every reload.
+  const source = (await import('node:fs')).readFileSync('src/fullMock/pack.ts','utf8');
+  const pin = source.match(/fingerprint = '([a-f0-9]{64})'/)![1];
+  await context.route('**/assets/*.js', async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, body:(await response.text()).replaceAll(pin,digest)});
+  });
+  return body;
+}
+
+test('Full Mock 1 rejects unverified files, runs four sections and restores results privately', async ({ page }) => {
+  test.setTimeout(60000);
+  const body = await pinSample(page.context());
   const uploads: string[] = [];
   const errors: string[] = [];
   page.on('pageerror', err => { errors.push(err.message); console.log('Mock browser error', err.message); });
   page.on('request', req => {
     if (req.method() !== 'GET' || req.url().includes('.ucat')) uploads.push(req.method());
   });
-  // Pin a synthetic file in this isolated browser only. Keep the deployed
-  // build unchanged and exercise the same byte verification on every reload.
-  const source = (await import('node:fs')).readFileSync('src/fullMock/pack.ts','utf8');
-  const pin = source.match(/fingerprint = '([a-f0-9]{64})'/)![1];
-  await page.route('**/assets/*.js', async route => {
-    const response = await route.fetch();
-    await route.fulfill({response, body:(await response.text()).replaceAll(pin,digest)});
-  });
   const btn = (name: string) => page.getByRole('button',{name,exact:true});
   const link = (name: string) => page.getByRole('link',{name,exact:true});
   await page.goto(base+'/ucat/qbank/full-exam-mocks');
   await page.setViewportSize({width:390,height:844});
-  await expect(link('Open Full Mock 1')).toBeVisible();
-  await link('Open Full Mock 1').click();
+  await expect(link('Set up Full Mock 1')).toBeVisible();
+  await link('Set up Full Mock 1').click();
   const input = page.locator('input[type=file]');
   const file = (buffer: Buffer) => input.setInputFiles({name:'Mock-1.ucat',mimeType:'application/octet-stream',buffer});
   await file(Buffer.concat([body,Buffer.from(' ')]));
   await expect(page.getByRole('alert')).toContainText('does not match');
   await file(body);
+  const row = page.locator('.mock-row.p1-row');
+  await row.getByRole('button',{name:'ATTEMPT',exact:true}).click();
+  await expect(page.locator('.exam-status')).toContainText('1 of 44');
+  await expect(page.locator('.exam-title')).toContainText('Verbal Reasoning');
+  await expect(page.getByRole('timer')).toContainText('Time remaining');
+  await expect(page.locator('.answer-pane h2')).toHaveText('Synthetic question 1');
+  await expect(page).toHaveURL(/private\/full-1\/[a-f0-9-]{36}$/);
+  const originalAttempt = page.url();
   await page.setViewportSize({width:1440,height:900});
-  await btn('START UNTIMED').click();
   const mark = async (selector:string) => {
     await page.locator(selector).evaluate(pane=>{
       const range=document.createRange();
@@ -103,7 +115,10 @@ test('Full Mock 1 rejects unverified files, runs four sections and restores resu
   await expect(btn('Flag for review')).toHaveAttribute('aria-pressed','true');
   await btn('Save and exit').click();
   await link('SAVE AND EXIT').click();
+  await expect(row.getByRole('button',{name:'ATTEMPT'})).toHaveCount(0);
   await link('CONTINUE FULL MOCK 1').click();
+  await expect(page).toHaveURL(originalAttempt);
+  await expect(page.getByRole('radio').first()).toBeChecked();
   for (const s of sections) {
     if (s === 'DM') {
       for (const [i, key] of ['y','n','y','n','n'].entries()) {
@@ -164,18 +179,20 @@ test('Full Mock 1 rejects unverified files, runs four sections and restores resu
   await page.goto(base+'/ucat/qbank/history/full-exam');
   await page.locator('.p1-row').getByRole('link',{name:'REVIEW'}).click();
   await expect(page.getByText('5 / 196 raw marks')).toBeVisible();
-  await link('RETAKE').click();
-  await btn('START TIMED').click();
+  await btn('RETAKE').click();
   await expect(page.getByRole('timer')).toContainText('Time remaining');
+  await expect(page).not.toHaveURL(originalAttempt);
+  const retake = page.url();
   await expect.poll(highlights).toEqual([]);
   await expect(page.getByRole('radio').first()).not.toBeChecked();
   await page.goto(base+'/ucat/qbank/full-exam-mocks');
   await btn('Close private set').click();
   await page.reload();
-  await link('Open Full Mock 1').click();
+  await link('Set up Full Mock 1').click();
   await expect(input).toBeVisible();
   await file(body);
-  await link('Continue saved attempt').click();
+  await row.getByRole('link',{name:'CONTINUE',exact:true}).click();
+  await expect(page).toHaveURL(retake);
   await expect(page.getByRole('timer')).toContainText('Time remaining');
   await page.clock.setFixedTime(new Date(await page.evaluate(()=>Date.now())+22*60*1000+1000));
   await expect(btn('START NEXT SECTION')).toBeVisible();
@@ -184,4 +201,47 @@ test('Full Mock 1 rejects unverified files, runs four sections and restores resu
   await expect(page.getByRole('radio')).toHaveCount(0);
   expect(uploads).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test('Remembered Full Mock 1 opens directly across tabs and forgets the device link on close',async ({page,context})=>{
+  const body=(await pinSample(context)).toString();
+  const catalogue=base+'/ucat/qbank/full-exam-mocks';
+  await page.goto(catalogue);
+  await page.getByRole('link',{name:'Set up Full Mock 1'}).click();
+  // Chromium's sandboxed, synthetic file is a real serialisable handle.
+  await page.evaluate(async data=>{
+    const root=await navigator.storage.getDirectory();
+    const file=await root.getFileHandle('example.ucat',{create:true});
+    const writer=await file.createWritable();
+    await writer.write(data);
+    await writer.close();
+    Object.defineProperty(window,'showOpenFilePicker',{value:async()=>[file]});
+  },body);
+  await page.getByRole('button',{name:'Choose file and remember on this device'}).click();
+  await expect(page.locator('.p1-row')).toBeVisible();
+  await expect(page.locator('.p1-row').getByRole('button',{name:'ATTEMPT'})).toBeVisible();
+  const fresh=await context.newPage();
+  await fresh.goto(catalogue);
+  await fresh.getByRole('button',{name:'START FULL MOCK 1'}).click();
+  await expect(fresh.locator('.exam-status')).toContainText('1 of 44');
+  await expect(fresh.getByRole('timer')).toContainText('Time remaining');
+  await fresh.getByRole('button',{name:'Next',exact:true}).click();
+  await fresh.reload();
+  await expect(fresh.locator('.exam-status')).toContainText('2 of 44');
+  await fresh.goto(catalogue);
+  await fresh.getByRole('button',{name:'Close private set'}).click();
+  await fresh.reload();
+  await expect(fresh.getByRole('link',{name:'Set up Full Mock 1'})).toBeVisible();
+  await expect(fresh.locator('.p1-row')).toHaveCount(0);
+});
+
+test('Full Mock 1 instructions keep untimed practice available separately', async ({page})=>{
+  const buffer=await pinSample(page.context());
+  await page.goto(base+'/ucat/qbank/full-exam-mocks');
+  await page.getByRole('link',{name:'Set up Full Mock 1'}).click();
+  await page.locator('input[type=file]').setInputFiles({name:'Mock-1.ucat',mimeType:'application/octet-stream',buffer});
+  await page.getByRole('link',{name:'Full Mock 1 instructions and untimed practice'}).click();
+  await page.getByRole('button',{name:'START UNTIMED'}).click();
+  await expect(page.getByRole('timer')).toContainText('Time elapsed');
+  await expect(page.locator('.exam-status')).toContainText('1 of 44');
 });
