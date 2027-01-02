@@ -486,6 +486,7 @@ function Performance({result,times}) {
   const grade=scope==='Overall'?cognitive(result):result.by[scope]
   const grouped=group&&timing!=='DM'
   const data=rows.flatMap((row,i)=>row.section===timing?[{row,i,ms:times[row.id]}]:[])
+  const hasTiming=data.some(d=>d.ms!==undefined)
   const peak=Math.max(0,...data.map(d=>d.ms??0))
   const units=[]
   for(const d of data){
@@ -511,7 +512,7 @@ function Performance({result,times}) {
         </div>}
       </div>
       <ReportTabs label="Timing by subtest" items={sections} value={timing} select={choose}/>
-      {peak?<div className="p1-times">
+      {hasTiming?<div className="p1-times">
         <span className="p1-axis">{displayDuration(peak)}</span>
         <div className="p1-bars" aria-label={sectionNames[timing]+' time by question'} role="list" style={{minWidth:data.length*12}}>
           {units.map(({members},u)=><div className={grouped?'p1-unit':''} key={u} style={{flex:members.length}}
@@ -520,14 +521,14 @@ function Performance({result,times}) {
               const state=result.items[i].state
               const title='Question '+row.sectionNumber+' · '+state+' · '+displayDuration(ms)
               return <div role="listitem" key={i} className={'p1-bar '+state} aria-label={title} title={title}>
-                <span style={{height:(100*(ms??0)/peak)+'%'}}/>
+                <span style={{height:(peak ? 100*(ms??0)/peak : 0)+'%'}}/>
                 {row.sectionNumber%2===1&&<small>{row.sectionNumber}</small>}
               </div>
             })}
           </div>)}
         </div>
       </div>:<p role="status">Per-question timing is unavailable for this subtest.</p>}
-      {peak>0&&<div className="p1-legend"><span>Correct</span><span>Partially Correct</span><span>Incorrect</span><span>Unanswered</span></div>}
+      {hasTiming&&<div className="p1-legend"><span>Correct</span><span>Partially Correct</span><span>Incorrect</span><span>Unanswered</span></div>}
     </section>
   </>
 }
@@ -547,7 +548,7 @@ function Results({a}) {
   if(q)return <QuestionReview a={a} i={i} result={result} visible={visible} show={show} filter={filter} times={times}/>
   const overall=cognitive(result)
   const grades=[overall,...sections.map(s=>result.by[s])]
-  const duration=rows.reduce((sum,row)=>sum+(times[row.id]??0),0)
+  const duration=rows.reduce((sum,row)=>times[row.id]===undefined ? sum : (sum??0)+times[row.id],undefined)
   return <Shell><section className="page-card p1-overview p1-results">
     <div className="breadcrumb"><Link to={historyPath}>History</Link> / Exam Review</div>
     <h1>Full Mock 1</h1><div className="mock-reference">Mock Ref. #E15</div>
@@ -555,7 +556,7 @@ function Results({a}) {
       <aside>
         <h2>Attempt Details</h2>
         <p>{new Date(a.created).toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}</p>
-        <p>Time Taken<br/><strong>{displayDuration(duration)}</strong></p>
+        <p>Time Taken<br/><strong>{displayDuration(Number.isSafeInteger(duration)?duration:undefined)}</strong></p>
         <button className="button primary" onClick={()=>{setParams({review:'1'},{replace:true})}}>REVIEW QUESTIONS</button>
         <StartMock>RETAKE</StartMock>
         <Link to={home}>Full Mocks</Link>
