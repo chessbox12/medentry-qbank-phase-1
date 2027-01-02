@@ -933,13 +933,26 @@ function ConclusionBank({ statements, values, onChange }: {
   // Keep the source inside this mounted question. Neither a text drop from
   // another tab nor a stale drag after navigation can change a response.
   const drag = useRef<Conclusion | null>(null);
+  const touch = useRef<number | null>(null);
   const touchMoved = useRef(false);
-  const clear = () => {
+  const clear = useCallback(() => {
     drag.current = null;
+    // Escape can arrive while a finger is still down. Ignore the remainder
+    // of that gesture, including a compatibility click on the source.
+    if (touch.current !== null) touchMoved.current = true;
+    touch.current = null;
     setHovered(undefined);
     setTarget(undefined);
     setChoice(undefined);
-  };
+  }, []);
+  useEffect(() => {
+    // A touch can start without moving keyboard focus into the bank.
+    const cancelTouch = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && touch.current !== null) clear();
+    };
+    window.addEventListener('keydown', cancelTouch, true);
+    return () => window.removeEventListener('keydown', cancelTouch, true);
+  }, [clear]);
   const assign = (value: Conclusion, id: string) => {
     clear();
     onChange(value, id);
@@ -989,20 +1002,29 @@ function ConclusionBank({ statements, values, onChange }: {
           if (target) assign(value, target);
           else setChoice(choice === value ? undefined : value);
         }}
-        onPointerDown={() => { touchMoved.current = false; }}
+        onPointerDown={event => {
+          if (!event.isPrimary) return;
+          touch.current = event.pointerType === 'touch' ? event.pointerId : null;
+          touchMoved.current = false;
+        }}
         onDragStart={event => {
+          // Native dragging can cancel pointer capture. Let dragend own it.
+          touch.current = null;
+          touchMoved.current = true;
           drag.current = value;
           event.dataTransfer.effectAllowed = 'copy';
           event.dataTransfer.setData('text/plain', value);
         }}
         onDragEnd={clear}
         onPointerMove={event => {
-          if (event.pointerType !== 'touch' || !event.isPrimary || !event.buttons) return;
+          if (event.pointerId !== touch.current || !event.buttons) return;
           setHovered(touchTarget(event));
         }}
-        onPointerCancel={() => setHovered(undefined)}
+        onPointerCancel={event => { if (event.pointerId === touch.current) clear(); }}
+        onLostPointerCapture={event => { if (event.pointerId === touch.current) clear(); }}
         onPointerUp={event => {
-          if (event.pointerType !== 'touch' || !event.isPrimary) return;
+          if (event.pointerId !== touch.current) return;
+          touch.current = null;
           const id = touchTarget(event);
           setHovered(undefined);
           const underFinger = document.elementFromPoint(event.clientX, event.clientY);

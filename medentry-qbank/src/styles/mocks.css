@@ -689,8 +689,11 @@ dialog.mock-review-choice::backdrop { background: rgba(73, 73, 73, .8); }
 .history-filter {
   border-top: 0;
   border-left: 1px solid #eee;
+  color: #202020;
   overflow-wrap: anywhere;
 }
+.history-filter > label,
+.history-filter .history-date-range > label { color: #494949; }
 .history-filter > label { gap: 0; }
 .history-filter fieldset { margin: 0; min-inline-size: 0; }
 .history-filter legend { padding: 0; }
@@ -708,9 +711,10 @@ dialog.mock-review-choice::backdrop { background: rgba(73, 73, 73, .8); }
 
 .history-filter .text-button {
   margin: 24px 0 0 -8px;
-  padding: 0 8px;
+  padding: 4px 8px;
   height: 24px;
   font-size: 12px;
+  line-height: 16px;
   font-weight: 600;
   letter-spacing: 1.2px;
 }
@@ -743,16 +747,29 @@ html:has(.history-filter-sheet[open]) { overflow: hidden; }
   border: 0;
 }
 
+.history-filter select,
+.history-filter input[type="date"] {
+  border-color: #a0a0a0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 400;
+}
+
 .history-filter select {
+  color: #202020;
+  padding: 10px 16px;
   min-width: 0;
   max-width: 100%;
   text-overflow: ellipsis;
 }
 
+.history-filter input[type="date"] {
+  color: #000;
+  padding: 8px 12px;
+}
+
 .history-filter input[type="date"]:disabled {
-  border-color: #d2d2d2;
-  background: #f4f4f4;
-  color: #9a9a9a;
+  background: #f2f2f2;
   cursor: not-allowed;
 }
 
@@ -865,7 +882,7 @@ html:has(.history-filter-sheet[open]) { overflow: hidden; }
 @media (640px <= width < 690px), (769px <= width < 960px) {
   .history-layout { grid-template-columns: minmax(0, 1fr) max(132px, 25%); }
 }
-@media (640px <= width <= 768px), (769px <= width < 1090px) {
+@media (640px <= width < 1220px) {
   .history-filter { padding-inline: 12px; }
   .history-filter select, .history-filter input[type="date"] {
     padding-inline: 4px;

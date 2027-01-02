@@ -256,6 +256,53 @@ test('DM response correction remains functional and narrow resizing contains con
   }
 });
 
+test('DM cancels a touch correction without overwriting the answer on release', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const started = await request.post(root, {
+    data: { activityType: 'practice', section: 'DM', questionCount: 5, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const { id } = await started.json() as Attempt;
+  try {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/attempt/${id}`);
+    const box = page.locator('.yesno-target').first();
+    const yes = page.locator('.yesno-bank').getByText('Yes', { exact: true });
+    await box.press('n');
+    await expect(box).toHaveText('No');
+    const r = (await box.boundingBox())!;
+    const touch = { pointerId: 7, pointerType: 'touch', isPrimary: true, buttons: 1 };
+    const over = { ...touch, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 };
+    const timing = page.getByRole('button', { name: 'Question timing', exact: true });
+    for (const cancel of ['Escape', 'Escape outside', 'pointercancel', 'lostpointercapture']) {
+      await box.click();
+      await expect(box).toHaveAttribute('aria-pressed', 'true');
+      if (cancel === 'Escape outside') await timing.focus();
+      await yes.dispatchEvent('pointerdown', touch);
+      await yes.dispatchEvent('pointermove', over);
+      await expect(box).toHaveAttribute('data-over', 'true');
+      if (cancel.startsWith('Escape')) await page.keyboard.press('Escape');
+      else await yes.evaluate((el, type) => el.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, pointerType: 'touch', pointerId: 7, isPrimary: true,
+      })), cancel);
+      if (cancel === 'Escape outside') await expect(timing).toBeFocused();
+      await expect(box).toHaveAttribute('aria-pressed', 'false');
+      await expect(box).not.toHaveAttribute('data-over', 'true');
+      await yes.dispatchEvent('pointerup', { ...over, buttons: 0 });
+      await yes.dispatchEvent('click', { detail: 1 });
+      await expect(box).toHaveText('No');
+      await expect(yes).toHaveAttribute('aria-pressed', 'false');
+    }
+    await yes.dispatchEvent('pointerdown', touch);
+    await yes.dispatchEvent('pointerup', { ...over, buttons: 0 });
+    await expect(box).toHaveText('Yes');
+    await box.press('n');
+    await expect(box).toHaveText('No');
+  } finally {
+    expect((await request.delete(`${root}/${id}`)).ok()).toBeTruthy();
+  }
+});
+
 for (const section of ['VR', 'DM'] as const) {
   test(`active ${section} rejects damaged response maps and supports a clean answer correction`, async ({ page, request }) => {
     const root = 'http://127.0.0.1:4173/api/attempts';

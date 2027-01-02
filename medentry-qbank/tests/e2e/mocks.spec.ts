@@ -1718,6 +1718,38 @@ test('completed rehearsals stay immutable and reopen through filtered History', 
 test.describe('History across midnight', () => {
   test.use({ timezoneId: 'Australia/Melbourne' });
 
+  test('invalid leap days stay reviewable after Clear but never match a rolled-over date', async ({ page, request }) => {
+    const practice = await submitAttempt(request, { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' });
+    let submittedAt = '2025-02-29T00:00:00Z';
+    for (const url of ['**/api/bootstrap', `**/api/attempts/${practice.id}`]) {
+      await page.route(url, async route => {
+        const response = await route.fetch();
+        const body = await response.json();
+        (body.attempts?.[0] ?? body).submittedAt = submittedAt;
+        await route.fulfill({ response, json: body });
+      });
+    }
+    await page.goto('/ucat/qbank/history');
+    await expect(page.locator('.history-row')).toContainText('Submission date unavailable');
+    await page.getByLabel('From date').fill('2025-03-01');
+    await page.getByLabel('To date').fill('2025-03-01');
+    await expect(page.getByRole('heading', { name: 'No matching attempts' })).toBeVisible();
+    await page.getByRole('button', { name: 'QUESTIONS', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'No question history' })).toBeVisible();
+    await page.getByRole('button', { name: 'CLEAR', exact: true }).click();
+    const question = page.locator('.question-history-row').nth(2);
+    await expect(question).toContainText('Submission date unavailable');
+    await question.click();
+    await expect(page).toHaveURL(new RegExp(`/review/${practice.id}/3$`));
+
+    // A real leap day can still be 1 March on the user's clock.
+    submittedAt = '2024-02-29T13:05:00Z';
+    await page.goto('/ucat/qbank/history');
+    await page.getByLabel('From date').fill('2024-03-01');
+    await page.getByLabel('To date').fill('2024-03-01');
+    await expect(page.locator('.history-row')).toContainText('1 Mar, 2024, 00:05');
+  });
+
   test('Attempts and Questions apply the inclusive range to the local day displayed on each row', async ({ page, request }) => {
     const practice = await submitAttempt(request, { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' });
     // Midnight in Melbourne is already the next day in the summer.
@@ -2267,6 +2299,33 @@ test('Practice History filters, clears and routes attempts and questions across 
   await expectBox(page.getByRole('button', { name: 'QUESTIONS', exact: true }), { x: 847, width: 130, height: 50 });
   await expectBox(page.locator('.history-filter'), { x: 1001 });
   await expectBox(page.locator('.history-filter h3'), { x: 1026, y: 225 });
+  const filter = page.locator('.history-filter');
+  for (const selector of ['h3', 'legend', '.radio-row', '.history-date-range > span']) {
+    await expect(filter.locator(selector).first()).toHaveCSS('color', 'rgb(32, 32, 32)');
+  }
+  await expect(filter.locator(':scope > label')).toHaveCSS('color', 'rgb(73, 73, 73)');
+  await expect(filter.locator('.history-date-range > label').first()).toHaveCSS('color', 'rgb(73, 73, 73)');
+  await expect(filter.locator('.history-date-range > label').last()).toHaveCSS('color', 'rgb(73, 73, 73)');
+  const select = filter.getByLabel('Subtest');
+  const from = filter.getByLabel('From date');
+  const to = filter.getByLabel('To date');
+  for (const control of [select, from, to]) {
+    await expect(control).toHaveCSS('font-size', '16px');
+    await expect(control).toHaveCSS('font-weight', '400');
+    await expect(control).toHaveCSS('border-top', '1px solid rgb(160, 160, 160)');
+    await expect(control).toHaveCSS('border-radius', '6px');
+    await expect(control).toHaveCSS('height', control === select ? '46px' : '48px');
+    await expect(control).toHaveCSS('padding', control === select ? '10px 16px' : '8px 12px');
+  }
+  await expect(select).toHaveCSS('color', 'rgb(32, 32, 32)');
+  await expect(from).toHaveCSS('color', 'rgb(0, 0, 0)');
+  await expect(to).toHaveCSS('background-color', 'rgb(242, 242, 242)');
+  const clear = filter.getByRole('button', { name: 'CLEAR', exact: true });
+  await expect(clear).toHaveCSS('font-size', '12px');
+  await expect(clear).toHaveCSS('line-height', '16px');
+  await expect(clear).toHaveCSS('font-weight', '600');
+  await expect(clear).toHaveCSS('padding', '4px 8px');
+  await expect(clear).toHaveCSS('height', '24px');
   await expectBox(page.locator('.history-row').first(), { x: 312, width: 665, height: 114 });
   await expectBox(page.locator('.history-row').first().locator('.section-bubble'), { width: 64, height: 64 });
   await expect.poll(() => page.getByRole('button', { name: 'ATTEMPTS', exact: true }).evaluate((element) => {
