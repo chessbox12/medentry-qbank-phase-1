@@ -1,0 +1,109 @@
+import { createHash } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+
+const sections = ['VR','DM','QR','SJT'], sizes = [44,35,36,69]
+export function sample(){
+  const rows=[]
+  sections.forEach((section,s)=>{
+    for(let i=1;i<=sizes[s];i++) {
+      const renderer=(s===0&&i<=12)?'tfct':(s===1&&i<=12)?'yesno':(s===2&&i<=15)?'table':s===3?i<=65?'sjt':'sjt-statements':'single'
+      const id='example-'+section+'-'+i
+      const q: Record<string, any>={section,sectionNumber:i,id,groupId:s===0?'g'+Math.ceil(i/4):id,globalNumber:rows.length+1,renderer,assets:[],prompt:'Synthetic question '+i,explanation:'Practice explanation '+i}
+      if(s===0)q.stimulus='Sample text '+q.groupId
+      if (renderer==='table')q.table={columns:['Month','Total'],rows:[['April','4']],caption:'Table of counts'}
+      if (['yesno','sjt-statements'].includes(renderer)) {
+        const yes=renderer==='yesno'
+        const labels=yes?['One','Two','Three','Four','Five']:['Most appropriate','Least appropriate']
+        q.statements=labels.map((text,k)=>({id:'s'+(k+1),text,choices:yes?['Yes','No']:['First response','Second response','Third response']}))
+        q.correct=Object.fromEntries(q.statements.map((x: any,j: number)=>[x.id,x.choices[j%2]]))
+        q.statementExplanations=Object.fromEntries(q.statements.map((x: any)=>[x.id,'Reason for '+x.text]))
+      }else{
+        q.options=Array.from('ABCDE'.slice(0,s===2?5:renderer==='tfct'?3:4)).map(id=>({id,text:'Sample '+id}))
+        q.correct='A'
+        if(renderer==='sjt')q.optionCredit={A:1,B:0.5,C:0,D:0}
+      }
+      rows.push(q)
+    }
+  })
+  return {rows,version:'synthetic-v1',media:{},oneHit:0.5,policy:'Synthetic test only. Partial credit applies.'}
+}
+
+const base = '/medentry-qbank-phase-1';
+test('Full Mock 1 rejects unverified files, runs four sections and restores results privately', async ({ page }) => {
+  test.setTimeout(60000);
+  const body = Buffer.from(JSON.stringify(sample()));
+  const digest = createHash('sha256').update(body).digest('hex');
+  const uploads: string[] = [];
+  page.on('request', req => {
+    if (req.method() !== 'GET' || req.url().includes('.ucat')) uploads.push(req.method());
+  });
+  // Pin a synthetic file in this isolated browser only. Keep the deployed
+  // build unchanged and exercise the same byte verification on every reload.
+  const source = (await import('node:fs')).readFileSync('src/fullMock/pack.ts','utf8');
+  const pin = source.match(/fingerprint = '([a-f0-9]{64})'/)![1];
+  await page.route('**/assets/*.js', async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, body:(await response.text()).replaceAll(pin,digest)});
+  });
+  const btn = (name: string) => page.getByRole('button',{name,exact:true});
+  const link = (name: string) => page.getByRole('link',{name,exact:true});
+  await page.goto(base+'/ucat/qbank/full-exam-mocks');
+  await link('Open Full Mock 1').click();
+  const input = page.locator('input[type=file]');
+  const file = (buffer: Buffer) => input.setInputFiles({name:'Mock-1.ucat',mimeType:'application/octet-stream',buffer});
+  await file(Buffer.concat([body,Buffer.from(' ')]));
+  await expect(page.getByRole('alert')).toContainText('does not match');
+  await file(body);
+  await btn('START UNTIMED').click();
+  await page.locator('.option-row').first().click();
+  await btn('Flag for review').click();
+  await btn('Next').click();
+  await page.reload();
+  await expect(page.locator('.exam-status')).toContainText('2 of 44');
+  await btn('Previous').click();
+  await expect(page.getByRole('radio').first()).toBeChecked();
+  await expect(btn('Flag for review')).toHaveAttribute('aria-pressed','true');
+  await btn('Save and exit').click();
+  await link('SAVE AND EXIT').click();
+  await link('CONTINUE FULL MOCK 1').click();
+  for (const s of sections) {
+    if (s === 'DM') {
+      for (const [i, key] of ['y','n','y','n','n'].entries()) {
+        await page.locator('.yesno-target').nth(i).press(key);
+      }
+    }
+    if (s === 'QR') {
+      await expect(page.locator('.question-table')).toBeVisible();
+      await page.locator('.option-row').first().click();
+    }
+    if (s === 'SJT') {
+      await page.locator('.option-row').nth(1).click();
+      await btn('Navigator').click();
+      await btn('Question 66, incomplete').click();
+      await page.locator('.p1-action').first().getByRole('button').first().click();
+      await page.locator('.p1-action').nth(1).getByRole('button').last().click();
+    }
+    await btn('Navigator').click();
+    const action = s==='SJT' ? 'SUBMIT MOCK' : 'END SECTION';
+    await btn(action).click();
+    await btn(action).click();
+    if (s !== 'SJT') await btn('START NEXT SECTION').click();
+  }
+  await expect(page.getByText('4.5 / 196 raw marks')).toBeVisible();
+  await expect(page.locator('.p1-grid button')).toHaveCount(184);
+  await btn('DM 1, partial').click();
+  await expect(page.locator('.p1-explain')).toContainText('Practice explanation 1');
+  await page.reload();
+  await expect(page.locator('.p1-statement')).toHaveCount(5);
+  await btn('ALL RESULTS').click();
+  await page.getByRole('combobox').selectOption('partial');
+  await expect(page.locator('.p1-grid button')).toHaveCount(2);
+  await page.goto(base+'/ucat/qbank/history/full-exam');
+  await page.locator('.p1-row').getByRole('link',{name:'REVIEW'}).click();
+  await expect(page.getByText('4.5 / 196 raw marks')).toBeVisible();
+  await link('RETAKE').click();
+  await btn('START TIMED').click();
+  await expect(page.getByRole('timer')).toContainText('Time remaining');
+  await expect(page.getByRole('radio').first()).not.toBeChecked();
+  expect(uploads).toEqual([]);
+});

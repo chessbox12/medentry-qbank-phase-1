@@ -1,0 +1,59 @@
+.p1-file{display:grid;gap:12px;padding:20px;background:#edf5fb;border-radius:8px;font-weight:600}
+.p1-file input{min-width:0;width:100%;font:inherit}
+.p1-file input::file-selector-button{padding:10px 16px;border:0;background:var(--blue);color:white;border-radius:5px;cursor:pointer}
+.p1-connect{display:flex;align-items:center;flex-direction:column;gap:4px;width:100%;margin-top:8px}
+.p1-connect a.button{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;width:min(240px,100%)}
+.full .mock-performance-grid .launch-panel:has(.p1-connect){height:auto;min-height:270px;padding:12px}
+.full .mock-performance-grid .p1-connect button.text-button{width:auto;height:auto;padding:6px;margin:0}
+.launch-panel .p1-launch{display:inline-flex;align-items:center;justify-content:center;margin:12px 0;text-decoration:none;max-width:100%;width:240px}
+.p1-overview{max-width:1080px;margin:20px auto;background:white;padding:clamp(15px,3vw,44px);line-height:1.55;overflow-wrap:anywhere}
+.p1-overview h1{margin:15px 0;font-size:28px}
+.p1-overview h2{font-size:21px;font-weight:600}
+.p1-line,.p1-buttons,.p1-row.mock-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.p1-line,.p1-row.mock-row{justify-content:space-between;padding:18px 10px;border-bottom:1px solid #d4dce5}
+.p1-row.mock-row{height:auto;min-height:80px}
+.p1-row.mock-row .mock-actions{flex-wrap:wrap}
+.p1-buttons{margin:12px 0}
+.p1-buttons a,.p1-row a,.p1-overview a.button{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.p1-dialog{border:0;border-radius:8px;max-width:min(660px,94vw);max-height:90dvh;padding:24px;color:#182a3a}
+.p1-dialog::backdrop{background:#1927378c}
+.p1-dialog h2{margin-top:0}
+.p1-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:6px;margin:16px 0}
+.p1-grid button,.p1-rank button,.p1-overview select{color:#24364d;border:1px solid #a9bac9;border-radius:5px;background:#fff;padding:8px;cursor:pointer;min-height:40px}
+.p1-grid button.correct,.p1-right{background:#e2f4dc;color:#26541e;border-color:#77ad56}
+.p1-grid button.partial{background:#fff0c8;color:#794309;border-color:#d1a44f}
+.p1-grid button.incorrect{color:#8f2923;background:#ffe1dd;border-color:#df877e}
+.p1-grid button[aria-current],.p1-grid button:focus-visible,.p1-grid button:hover{outline:2px solid var(--blue);outline-offset:1px}
+.p1-img{display:block;max-width:100%;height:auto;object-fit:contain;margin:8px 0 16px}
+.p1-tag{display:block;font-size:14px;color:#193d69}
+.p1-stem.review-content{display:block;overflow:visible;font-size:17px;line-height:1.55}
+.p1-stem .option-row{cursor:default;padding:10px 12px;align-items:flex-start}
+.p1-stem .option-row.p1-right{background:#e4f6df}
+.p1-stem .option-row.selected{box-shadow:inset 3px 0 var(--blue)}
+.p1-stem .question-table-wrap{overflow-x:auto}
+.p1-explain,.p1-statement,.p1-positions>div{margin:18px 0;background:#f3f7fb;padding:14px 18px;border-radius:6px}
+.p1-explain{border-left:4px solid var(--blue)}
+.p1-explain h3{margin-top:0}
+.p1-positions{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+.p1-positions>div{line-height:1.45;border:1px dashed #a9bac9}
+.p1-action{display:flex;align-items:center;gap:15px;border-bottom:1px solid #d3dbe2;padding:14px 0;line-height:1.4}
+.p1-action span{flex:1}
+.p1-action button{max-width:130px;flex:0 0 120px}
+.p1-action button[aria-pressed=true]{background:var(--blue);color:white}
+.p1-inline .answer-pane{padding-bottom:95px}
+.exam-toolbar .p1-clear:disabled{opacity:.65;cursor:default}
+@media(max-width:420px){
+ .exam-toolbar:has(.p1-clear){padding-inline:6px;gap:5px}
+ .exam-toolbar:has(.p1-clear)>button{font-size:11px;line-height:13px;min-width:0;white-space:normal}
+}
+@media(max-width:760px){
+ .p1-action{flex-wrap:wrap;gap:8px}
+ .p1-action span{flex:1 1 100%}
+ .p1-action button{font-size:14px;flex:1}
+ .p1-positions{gap:6px;font-size:15px}
+ .p1-positions>div{padding:10px}
+ .p1-overview{margin:0}
+ .p1-row.mock-row .mock-actions{display:flex;gap:8px;width:100%}
+ .p1-row.mock-row{align-items:flex-start;flex-direction:column}
+ .p1-dialog{padding:15px}
+}

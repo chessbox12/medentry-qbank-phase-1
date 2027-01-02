@@ -81,6 +81,7 @@ async function loadExamAttempt(id: string, isCurrent: () => boolean, beginAfterS
   throw new Error(`Could not confirm the remaining ${activity} time. Please try again.`);
 }
 
+export { QuestionView as MockQuestionView, examShortcut as mockExamShortcut };
 function examShortcut(event: KeyboardEvent, resetPendingScroll: () => void) {
   if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey
     || event.shiftKey || event.getModifierState('AltGraph')) return;

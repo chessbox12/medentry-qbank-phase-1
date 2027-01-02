@@ -13,6 +13,8 @@ import { AttemptCompleted, AttemptMissing, historyCategoryId, historySearch, sec
 import type { ActivityType, Bootstrap, HistoryItem, Section } from '../types';
 import { historyQuestions, type HistoryQuestion } from '../historyQuestions';
 import { historySelection, rememberHistory } from '../historyReturn';
+import { connected, usePack } from '../fullMock/pack';
+import { PrivateRow as LocalRow } from '../fullMock/Mock.jsx';
 
 function moveHistorySelection(event: KeyboardEvent<HTMLDivElement>) {
   if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey
@@ -137,6 +139,7 @@ function ordinal(value: number) {
 }
 
 export function History() {
+  const local = connected(usePack());
   const { data, loading, error, refresh } = useAppState();
   const navigate = useNavigate();
   const location = useLocation();
@@ -562,7 +565,8 @@ export function History() {
       }} />}
       <section className="history-mock-list">
         <h3>{tab === 'subtest' ? sectionNames[selectedSection] : 'Full Mocks'}</h3>
-        {rows ?? <MockHistoryEmpty section={tab === 'subtest' ? selectedSection : undefined} />}
+        {tab === 'full' && local ? <><LocalRow history empty={rows ? null : <MockHistoryEmpty/>}/>{rows}</>
+          : rows ?? <MockHistoryEmpty section={tab === 'subtest' ? selectedSection : undefined} />}
       </section>
     </div> : <div className="history-layout"><section className="history-main">
       <div className="history-title"><h2>QBank History</h2>

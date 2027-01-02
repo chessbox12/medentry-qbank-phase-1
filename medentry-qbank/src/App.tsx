@@ -19,6 +19,7 @@ const LocalAdmissions = lazy(() => import('./pages/LocalAdmissions'));
 const Library = lazy(() => import('./pages/Library'));
 const Analytics = lazy(() => import('./pages/Analytics'));
 const AnalyticsErrors = lazy(() => import('./pages/AnalyticsErrors'));
+const LocalExam = lazy(() => import('./fullMock/LocalExam'));
 const Mocks = lazy(() => import('./pages/Mocks').then(page => ({ default: page.Mocks })));
 const History = lazy(() => import('./pages/History').then(page => ({ default: page.History })));
 
@@ -99,6 +100,7 @@ export default function App() {
         <Route path="/ucat/qbank/practice/*" element={<Practice />} />
         {SavedReview && <Route path="/ucat/qbank/saved" element={<DeferredPage key="saved" name="saved questions"><SavedReview /></DeferredPage>} />}
         <Route path="/ucat/qbank/subtest-mocks/:sectionId?" element={<DeferredPage key="subtest" name="Subtest Mocks"><Mocks kind="subtest" /></DeferredPage>} />
+        <Route path="/private/full-1/:attempt" element={<DeferredPage key="local" name="Full Mock 1"><LocalExam /></DeferredPage>} />
         <Route path="/ucat/qbank/full-exam-mocks" element={<DeferredPage key="full" name="Full Mocks"><Mocks kind="full" /></DeferredPage>} />
         <Route path="/ucat/qbank/history/*" element={<DeferredPage key="history" name="History"><History /></DeferredPage>} />
         <Route path="/attempt/:id" element={<Exam />} />

@@ -2,6 +2,9 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Keyb
 import { ArrowRight, ChartNoAxesColumnIncreasing, ChevronDown, Info, Search } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useProfile } from '../profile';
+import { LocalLaunch, localPath } from '../fullMock/LocalExam';
+import { connected, enabled, usePack } from '../fullMock/pack';
+import { PrivateRow as LocalRow, usePrivatePoints as useLocalPoints } from '../fullMock/Mock.jsx';
 import { api } from '../api';
 import { ClearAttemptDialog } from '../components/ClearAttemptDialog';
 import { Shell, SectionIcon, sectionNames } from '../components/Shell';
@@ -247,7 +250,9 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
     const completed = completedFor(definition);
     return filter === 'all' || (filter === 'continue' && active && !isStale(active)) || (filter === 'attempted' && completed) || (filter === 'unattempted' && !active && !completed);
   };
-  const visibleDefinitions = definitions.filter(show);
+  const localState = usePack();
+  const hasLocal = kind === 'full' && connected(localState);
+  const visibleDefinitions = definitions.filter(show).filter(d => !hasLocal || d.id !== 'catalog-full-1');
   const officialDefinitionIds = new Set(data?.definitions.filter((definition) => !definition.rehearsal).map((definition) => definition.id) ?? []);
   const completedSubtestCount = (value: Section) => Math.min(subtestReferences[value].length, new Set(data?.attempts
     .filter((attempt) => attempt.activityType === 'subtest' && attempt.section === value && attempt.status === 'submitted' && attempt.definitionId && officialDefinitionIds.has(attempt.definitionId))
@@ -318,6 +323,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
         </button>)}
       </div>
       <div role="tabpanel" id={filterPanelId} aria-labelledby={`${filterPanelId}-${filter}`} tabIndex={0}>
+        {hasLocal && <LocalRow filter={filter} empty={!visibleDefinitions.length}/>}
         {visibleDefinitions.map((definition) => {
           const active = activeFor(definition);
           const submissions = submissionsFor(definition);
@@ -355,7 +361,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
               }}><Info size={14} aria-hidden="true"/>DETAILS</button>}
           </div></div>;
         })}
-        {!visibleDefinitions.length && <div className="mock-filter-empty" role="status">
+        {!hasLocal && !visibleDefinitions.length && <div className="mock-filter-empty" role="status">
           <span className="mock-search-icon" aria-hidden="true"><Search size={24} strokeWidth={1.5} /></span>
           <strong>No {kind === 'subtest' ? 'subtest' : 'exam'} mocks found</strong>
           <span className="mock-filter-hint">There are no items here yet. Try another tab or come back later.</span>
@@ -457,7 +463,10 @@ function RehearsalGuide({ close,detail }: { close: () => void; detail?:Definitio
     }}>
     <span className="rehearsal-badge">{detail ? 'Mock Ref. '+detail.reference : 'PHASE 1 REHEARSAL GUIDE'}</span>
     <h2 id={heading}>{detail?.label ?? 'How to use mocks'}</h2>
-    {detail && !detail.available ? <>
+    {enabled && detail?.id === 'catalog-full-1' ? <>
+      <p>Open the reviewed set from your device to practise all four sections. Your file stays in this tab.</p>
+      <div className="modal-actions"><Link to={localPath}>Open Full Mock 1</Link></div>
+    </> : detail && !detail.available ? <>
       <p>There is no verified question set for this entry in the local catalogue. Opening these details does not use an attempt.</p>
       <p>For independent practice, choose a local rehearsal or use QBank Practice. Completed sets are available in History.</p>
       <div className="modal-actions"><Link to="/ucat/learn/using-the-practice-section/1">Study guide</Link>
@@ -487,7 +496,8 @@ function PerformancePanel({ section, attempts, nextMock, firstMock, busy, launch
   launch: () => void;
 }) {
   const {hideRanks} = useProfile();
-  const [selection, setMetric] = useState<(typeof metrics)[number]>('Scaled Score');
+  const local = connected(usePack());
+  const [selection, setMetric] = useState<(typeof metrics)[number]>(!section && local ? 'Raw Score' : 'Scaled Score');
   const metric = hideRanks ? 'Raw Score' : selection;
   const [scope, setScope] = useState<(typeof scopes)[number]>('Overall');
   const metricRail = useSelectionRail<HTMLDivElement>(metric);
@@ -495,12 +505,13 @@ function PerformancePanel({ section, attempts, nextMock, firstMock, busy, launch
   const activeScope = section ?? scope;
   const label = activeScope === 'Overall' ? activeScope : sectionNames[activeScope];
   const chartLabel = `${label} ${metric} performance chart`;
+  const privatePoints = useLocalPoints(!section && local && metric === 'Raw Score', activeScope);
   const points = metric !== 'Raw Score' ? [] : attempts.flatMap(attempt => {
     const submitted = submissionTime(attempt);
     if (!Number.isFinite(submitted) || !hasValidScore(attempt.score, attempt)) return [];
     const score = activeScope === 'Overall' ? attempt.score : attempt.score.bySection[activeScope];
     return score ? [{ id: attempt.id, submitted, earned: score.earned, possible: score.possible }] : [];
-  }).sort((a, b) => a.submitted - b.submitted);
+  }).concat(privatePoints).sort((a, b) => a.submitted - b.submitted);
 
   return <div className={`performance-panel ${section ? 'subtest' : 'full'}`}>
     <div className="performance-heading">
@@ -536,10 +547,11 @@ function PerformancePanel({ section, attempts, nextMock, firstMock, busy, launch
       <div className="launch-panel">
         <span className="launch-icon"><ArrowRight /></span>
         <strong>Ready for more?</strong>
-        {nextMock ? <>
+        {!section && <LocalLaunch/>}
+        {nextMock && (section || !local) ? <>
           <button className="button primary" disabled={busy} onClick={launch}>LAUNCH NEXT MOCK ({nextMock.reference.replace(/^#/, '')})</button>
           <span className="rehearsal-kicker">ISOLATED PHASE 1 REHEARSAL</span>
-        </> : <span>No rehearsal is available for this selection.</span>}
+        </> : local && !section ? null : <span>No rehearsal is available for this selection.</span>}
       </div>
     </div>}
   </div>;
