@@ -1,3 +1,4 @@
+import { parseHistoryDate } from './historyDate';
 import { submittedQuestions } from './reviewSnapshot';
 import type { Attempt, Section } from './types';
 
@@ -23,11 +24,12 @@ function text(value: unknown) {
 }
 
 function savedDate(value: unknown) {
-  const stamp = text(value);
-  const day = stamp.match(/^\d{4}-\d\d-\d\d(?=$|[T ])/i)?.[0];
-  if (!day || !Number.isFinite(Date.parse(stamp))) return '';
-  // Date.parse silently rolls some impossible calendar dates into next month.
-  return new Date(day).toISOString().startsWith(day) ? stamp : '';
+  if (typeof value !== 'string') return '';
+  const date = parseHistoryDate(value);
+  if (!date) return '';
+  // Preserve recorded ISO offsets. Give bare dates and legacy clocks the
+  // same local meaning in the Library's sort and display as in History.
+  return value[10] === 'T' ? value : date.toISOString();
 }
 
 export function libraryEntries(attempt: Attempt): LibraryEntry[] {

@@ -593,11 +593,13 @@ export function Exam() {
     setAttempt(optimistic);
     void enqueueSave(current.id, { mutationInitiatedAt, response: { questionId, value } });
   };
-  const move = (index: number) => {
+  const focusFirstQuestion = useRef(false);
+  const move = (index: number, source?: 'previous') => {
     const mutation = beginMutation();
     if (!mutation) return;
     const { current, mutationInitiatedAt } = mutation;
     const next = Math.max(0, Math.min(ids.length - 1, index));
+    focusFirstQuestion.current = source === 'previous' && next === 0;
     if (next !== current.currentIndex) setCalculatorOpen(false);
     const optimistic = { ...current, currentIndex: next };
     attemptRef.current = optimistic;
@@ -675,6 +677,14 @@ export function Exam() {
     const target = prescoreOpen ? '.prescore-main > h1' : '.exam-status > [aria-label]';
     document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
   }, [prescoreOpen, dialogOpen, attemptId, id, attemptStatus]);
+  // Previous disables itself on question one. Wait for the new position
+  // and any closing calculator's focus cleanup, but leave other jumps alone.
+  useEffect(() => {
+    if (!focusFirstQuestion.current) return;
+    focusFirstQuestion.current = false;
+    if (dialogOpen || prescoreOpen || attemptId !== id || attemptStatus !== 'active' || attempt?.currentIndex !== 0) return;
+    document.querySelector<HTMLElement>('.exam-status > [aria-label]')?.focus({ preventScroll: true });
+  }, [attempt?.currentIndex, dialogOpen, prescoreOpen, attemptId, id, attemptStatus]);
   useDialogFocus(confirmOpen, '.modal-backdrop[aria-labelledby="finish-attempt-title"]');
   // During submission both controls are disabled, so the browser can drop
   // focus onto the document. Only restore a lost focus after a failed save.
@@ -861,7 +871,7 @@ export function Exam() {
     <footer className="exam-footer">
       <button className="exit-button" onClick={() => setQuitOpen(true)}><ExamQuitIcon className="exam-glyph exam-quit-icon" />Quit Question Bank</button>
       <div>
-        <button disabled={attempt.currentIndex === 0} aria-label="Previous" aria-keyshortcuts="Alt+P" onClick={() => move(attempt.currentIndex - 1)}><ExamArrowLeftIcon className="exam-glyph exam-arrow-icon" /><span><u className="exam-hotkey">P</u>revious</span></button>
+        <button disabled={attempt.currentIndex === 0} aria-label="Previous" aria-keyshortcuts="Alt+P" onClick={() => move(attempt.currentIndex - 1, 'previous')}><ExamArrowLeftIcon className="exam-glyph exam-arrow-icon" /><span><u className="exam-hotkey">P</u>revious</span></button>
         <button className="navigator-button" aria-label="Navigator" aria-keyshortcuts="Alt+V" onClick={openNavigator}><ExamNavigatorIcon className="exam-glyph exam-navigator-icon" /><span>Na<u className="exam-hotkey">v</u>igator</span></button>
         <button className={isFinalQuestion ? 'next-button terminal-next' : 'next-button'} aria-label="Next" aria-keyshortcuts="Alt+N"
           data-evidence-state={isFinalQuestion ? isPractice ? 'observed-prescore' : 'isolated-rehearsal' : undefined}

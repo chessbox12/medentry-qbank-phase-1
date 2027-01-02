@@ -1437,6 +1437,66 @@ test('QR retained canvas keeps the observed single-pane table and control geomet
   }
 });
 
+test('Previous hands focus to the first position without taking focus from Navigator jumps', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const created = await request.post(root, {
+    data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' },
+  });
+  expect(created.ok()).toBeTruthy();
+  const { id } = await created.json() as Attempt;
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const previous = button('Previous');
+  const navigator = button('Navigator');
+  const calculator = button('Open calculator');
+  const position = (n: number) => page.locator(`.exam-status > [aria-label="Question ${n} of 4"]`);
+  const choice = page.getByRole('radio').first();
+  const flag = button('Flag for review');
+  try {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/attempt/' + id);
+    await choice.check();
+    await flag.click();
+    await navigator.press('Enter');
+    await button('Question 3').press('Enter');
+    await expect(navigator).toBeFocused();
+    await previous.press('Enter');
+    await expect(position(2)).toBeVisible();
+    await expect(previous).toBeFocused();
+
+    for (const action of ['enter', 'pointer', 'shortcut']) {
+      if (action === 'enter') await previous.press('Enter');
+      else if (action === 'pointer') await previous.click();
+      else {
+        await calculator.click();
+        await expect(button('Close calculator')).toBeFocused();
+        await page.keyboard.press('Alt+p');
+        await expect(page.getByRole('dialog', { name: 'Calculator' })).toHaveCount(0);
+      }
+      await expect(page.locator('.exam-footer button[aria-label="Previous"]')).toBeDisabled();
+      await expect(position(1)).toBeFocused();
+      await expect(choice).toBeChecked();
+      await expect(flag).toHaveAttribute('aria-pressed', 'true');
+      await page.keyboard.press('Tab');
+      await expect(calculator).toBeFocused();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await button('Next').press('Enter');
+      await expect(position(2)).toBeVisible();
+      await expect(button('Next')).toBeFocused();
+    }
+    await navigator.press('Enter');
+    await button('Question 1').press('Enter');
+    await expect(position(1)).toBeVisible();
+    await expect(navigator).toBeFocused();
+    await expect.poll(async () => (await (await request.get(root + '/' + id)).json()).currentIndex).toBe(0);
+    await page.reload();
+    await expect(position(1)).toBeVisible();
+    await expect(choice).toBeChecked();
+    await expect(flag).toHaveAttribute('aria-pressed', 'true');
+  } finally {
+    await request.delete(root + '/' + id);
+  }
+});
+
 test('Exam shortcuts select, correct, flag and navigate without leaking into dialogs or the calculator', async ({ page, request }) => {
   const root = 'http://127.0.0.1:4173/api/attempts';
   const created = await request.post(root, {

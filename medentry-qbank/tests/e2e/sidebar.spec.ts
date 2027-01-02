@@ -548,6 +548,105 @@ test('Account and Notifications match desktop and phone bounds and return keyboa
   }
 });
 
+test('My Library keeps the active tab in view across reload, rotation, keyboard navigation and Back', async ({ page }) => {
+  const rail = page.getByRole('tablist', { name: 'My Library' });
+  const selected = async (name: string) => {
+    const tab = rail.getByRole('tab', { name, exact: true, selected: true });
+    await expect(tab).toBeVisible();
+    await expect(rail.getByRole('tab', { selected: true })).toHaveCount(1);
+    // Off-screen tabs are still in the DOM. Check before any focus or click can scroll them into view.
+    await expect.poll(() => tab.evaluate(element => {
+      const strip = element.closest('[role="tablist"]')!.getBoundingClientRect();
+      const bounds = element.getBoundingClientRect();
+      return bounds.left >= strip.left - 1 && bounds.right <= strip.right + 1
+        && strip.left >= 0 && strip.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth;
+    })).toBe(true);
+    return tab;
+  };
+  await page.setViewportSize({ width: 320, height: 650 });
+  await page.goto('/library/discussions');
+  await selected('Discussions');
+  await page.reload();
+  await selected('Discussions');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await selected('Discussions');
+  await page.setViewportSize({ width: 320, height: 650 });
+  const last = await selected('Discussions');
+  await last.press('Home');
+  const first = await selected('Bookmarks');
+  await expect(first).toBeFocused();
+  for (const flag of ['shiftKey', 'metaKey', 'ctrlKey', 'altKey', 'isComposing', 'keyCode']) {
+    const ignored = await first.evaluate((element, modifier) => element.dispatchEvent(new KeyboardEvent('keydown', {
+      bubbles: true, cancelable: true, key: 'ArrowRight', [modifier]: modifier === 'keyCode' ? 229 : true,
+    })), flag);
+    expect(ignored, flag).toBe(true);
+    await expect(first).toBeFocused();
+    await expect(page).toHaveURL('/library/bookmarks');
+  }
+  for (const [key, name] of [
+    ['ArrowLeft', 'Discussions'], ['ArrowRight', 'Bookmarks'], ['End', 'Discussions'],
+  ] as const) {
+    await page.keyboard.press(key);
+    await expect(await selected(name)).toBeFocused();
+  }
+  await page.goBack();
+  await expect(await selected('Bookmarks')).toBeFocused();
+  await page.goForward();
+  await expect(await selected('Discussions')).toBeFocused();
+});
+
+test('My Library opens Bookmarks and keeps empty Notes search and filters usable on desktop and mobile', async ({ page }) => {
+  await page.route('**/api/bootstrap', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), attempts: [] } });
+  });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/library');
+  await expect(page).toHaveURL('/library/bookmarks');
+  await expect(page.getByText('0 Bookmarks', { exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Notes', exact: true }).click();
+  await expect(page).toHaveURL('/library/notes');
+  await expect(page.getByRole('tab', { name: 'Bookmarks' })).toHaveCSS('color', 'rgb(73, 73, 73)');
+  await expect(page.getByRole('heading', { name: 'Filter', exact: true })).toHaveCSS('font-weight', '600');
+  const input = page.getByRole('searchbox', { name: 'Search notes' });
+  const type = page.getByRole('combobox', { name: 'Type', exact: true });
+  await expect.poll(() => input.boundingBox()).toEqual({ x: 352, y: 225, width: 620, height: 56 });
+  await expect(input).toHaveCSS('font-size', '16px');
+  await expect(input).toHaveCSS('line-height', '24px');
+  await expect(input).toHaveCSS('padding', '16px');
+  await expect.poll(() => type.boundingBox()).toEqual({ x: 1021, y: 293, width: 203, height: 46 });
+  await expect(type).toHaveValue('all');
+  await expect(type).toHaveCSS('font-size', '16px');
+  await expect(type).toHaveCSS('padding', '10px 16px');
+  await expect(type).toHaveCSS('border-top-color', 'rgb(160, 160, 160)');
+  await input.fill('synthetic search');
+  await expect(page.getByText('0 Notes', { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => input.boundingBox()).toEqual({ x: 80, y: 225, width: 270, height: 56 });
+  const filter = page.getByRole('button', { name: /^filter$/i });
+  await expect.poll(() => filter.boundingBox()).toEqual({ x: 40, y: 297, width: 310, height: 50 });
+  await expect(filter).toHaveCSS('line-height', '16px');
+  await filter.click();
+  const sheet = page.getByRole('dialog', { name: 'Filter' });
+  const apply = sheet.getByRole('button', { name: /^apply$/i });
+  await expect.poll(() => type.boundingBox()).toEqual({ x: 40, y: 189, width: 310, height: 46 });
+  await expect.poll(() => apply.boundingBox()).toEqual({ x: 40, y: 259, width: 310, height: 48 });
+  await type.selectOption('question');
+  await sheet.getByRole('combobox', { name: 'Subtest', exact: true }).selectOption('DM');
+  await apply.click();
+  await expect(sheet).toBeHidden();
+  await expect(page).toHaveURL('/library/notes?type=question&section=DM');
+  await expect(input).toHaveValue('synthetic search');
+  await expect(page.getByText('0 Notes', { exact: true })).toBeVisible();
+  await page.reload();
+  await filter.click();
+  await expect(type).toHaveValue('question');
+  await expect(sheet.getByRole('combobox', { name: 'Subtest', exact: true })).toHaveValue('DM');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+});
+
 test('Settings follows the measured layouts and leaves modified or composing navigation keys alone', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/profile/settings');

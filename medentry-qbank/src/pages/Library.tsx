@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Bookmark, ChevronRight, Search, X } from 'lucide-react';
 import { Shell, sectionNames } from '../components/Shell';
@@ -52,7 +52,8 @@ function useLibrary() {
           }
         }
         if (cancelled) return;
-        entries.sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
+        entries.sort((a, b) => a.date && b.date ? Date.parse(b.date) - Date.parse(a.date)
+          : Number(Boolean(b.date)) - Number(Boolean(a.date)));
         setItems(entries);
         if (failed) setFailure('Some saved questions could not be opened.');
       } catch {
@@ -184,6 +185,26 @@ export default function Library() {
   const [search, setSearch] = useState('');
   const navigate = useNavigate();
   const index = tabs.findIndex(([key]) => key === tab);
+  const tabList = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const list = tabList.current;
+    const selected = list?.querySelector<HTMLAnchorElement>('[aria-selected="true"]');
+    if (!list || !selected) return;
+    // Back and Forward can change the active link while focus is on an old
+    // tab. Keep keyboard navigation in sync without stealing focus on load.
+    if (list.contains(document.activeElement)) selected.focus({ preventScroll: true });
+    const reveal = () => {
+      const bounds = list.getBoundingClientRect();
+      const item = selected.getBoundingClientRect();
+      if (item.left < bounds.left) list.scrollLeft -= Math.ceil(bounds.left - item.left);
+      else if (item.right > bounds.right) list.scrollLeft += Math.ceil(item.right - bounds.right);
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    for (const link of list.children) observer.observe(link);
+    return () => observer.disconnect();
+  }, [tab]);
   if (index === -1) return <Navigate to="/library/bookmarks" replace />;
   const queries = tab === 'online-queries';
   const social = queries || tab === 'discussions';
@@ -206,22 +227,24 @@ export default function Library() {
     notes ? value.note && [title, value.note].some(text => text.toLowerCase().includes(search.trim().toLowerCase())) : value.bookmarked);
   const path = (key: string) => ({ pathname: '/library/' + key, search: params.toString() });
   const onTabKey = (event: KeyboardEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
+      || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     const next = event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length :
       event.key === 'ArrowRight' ? (index + 1) % tabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
-    if (next < 0 || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (next < 0) return;
     event.preventDefault();
-    document.getElementById('library-' + tabs[next][0])?.focus();
+    if (next === index) return;
     navigate(path(tabs[next][0]));
   };
   return <Shell><section className="page-card library-page">
     <h1>My Library</h1>
-    <div role="tablist" aria-label="My Library" className="library-tabs">
+    <div ref={tabList} role="tablist" aria-label="My Library" className="library-tabs">
       {tabs.map(([key, title]) => <Link key={key} id={'library-' + key} to={path(key)} onKeyDown={onTabKey}
         role="tab" aria-controls="library-panel" aria-selected={tab === key} tabIndex={key === tab ? 0 : -1}>{title}</Link>)}
     </div>
     <div role="tabpanel" id="library-panel" aria-labelledby={'library-' + tab} className={'library-panel' + (social ? ' single' : '')}>
       <div>
-        {notes && <label className="library-search"><Search size={22} />
+        {notes && <label className="library-search"><Search size={24} aria-hidden="true" />
           <input type="search" aria-label="Search notes" placeholder="Search" value={search} onChange={e => setSearch(e.target.value)} />
         </label>}
         {!social && <FilterDialog filters={filters} change={change} />}

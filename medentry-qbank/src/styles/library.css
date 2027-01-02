@@ -1,16 +1,16 @@
 .page-card.library-page { padding-top: 24px; color: #202020; }
 .library-page h1 { margin: 0 0 24px; }
-.library-tabs { display: flex; gap: 16px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid #eee; }
-.library-tabs a { color: inherit; text-decoration: none; white-space: nowrap; padding: 3px 0 8px; line-height: 20px; font-size: 14px; outline-offset: -2px; }
-.library-tabs a[aria-selected=true] { border-bottom: 1px solid var(--red); }
+.library-tabs { display: flex; gap: 16px; overflow-x: auto; scrollbar-width: none; padding-top: 3px; border-bottom: 1px solid #eee; }
+.library-tabs a { flex: none; color: #494949; text-decoration: none; white-space: nowrap; padding: 0 0 8px; line-height: 20px; font-size: 14px; outline-offset: -2px; }
+.library-tabs a[aria-selected=true] { color: #202020; border-bottom: 1px solid var(--red); }
 .library-panel { display: grid; grid-template-columns: minmax(0, 3fr) minmax(200px, 1fr); align-items: start; margin-top: 24px; }
 .library-panel > div { min-width: 0; padding-right: 24px; }
 .library-panel.single { display: block; }
 .library-panel.single > div { padding: 0; }
 .library-filter { padding-left: 24px; border-left: 1px solid #eee; font-size: 14px; }
-.library-filter h3 { margin: 0 0 24px; font-size: 16px; line-height: 24px; }
+.library-filter h3 { margin: 0 0 24px; font-size: 16px; line-height: 24px; font-weight: 600; }
 .library-filter label, .library-dialog label { display: block; line-height: 20px; margin-bottom: 24px; }
-.library-page select { display: block; width: 100%; height: 46px; border: 1px solid #999; border-radius: 6px; background: white; color: inherit; padding-inline: 12px; }
+.library-page select { display: block; width: 100%; height: 46px; border: 1px solid #a0a0a0; border-radius: 6px; background: white; color: inherit; padding: 10px 16px; font-size: 16px; line-height: 24px; }
 .library-filter > button, .library-dialog header button { padding: 0; background: none; border: none; cursor: pointer; }
 .library-filter > button { color: var(--red); font-weight: 600; text-transform: uppercase; }
 .library-filter > button:disabled { opacity: .5; cursor: default; }
@@ -18,8 +18,9 @@
 .library-empty span { background: #e5e7eb; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; }
 .library-empty strong { line-height: 28px; font-size: 20px; font-weight: 600; }
 .library-empty a { display: inline-flex; align-items: center; gap: 8px; color: #1969ae; }
-.library-search { background: #f2f2f2; display: flex; align-items: center; padding-left: 16px; gap: 16px; border-radius: 6px; margin-bottom: 16px; }
-.library-search input { background: transparent; border: none; flex: 1; font-size: 16px; min-width: 0; height: 56px; padding: 0 16px 0 0; }
+.library-search { background: #f2f2f2; display: flex; align-items: center; padding-left: 16px; border-radius: 6px; margin-bottom: 16px; }
+.library-search svg { flex: none; }
+.library-search input { background: transparent; border: none; flex: 1; font-size: 16px; line-height: 24px; min-width: 0; height: 56px; padding: 16px; }
 .library-entry { display: flex; align-items: center; gap: 12px; border: 1px solid #dedede; border-radius: 6px; color: inherit; text-decoration: none; padding: 16px; margin-bottom: 12px; }
 .library-entry:hover, .library-entry:focus-visible { border-color: var(--red); }
 .library-entry > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -28,15 +29,15 @@
 .library-entry small { color: #646464; font-size: 13px; }
 .library-entry .lucide-bookmark { color: var(--red); }
 .library-page .library-filter-trigger { display: none; }
-.library-dialog { width: calc(100% - 32px); max-width: none; border: 0; padding: 24px; position: fixed; inset: 72px 16px 0; height: calc(100dvh - 72px); max-height: none; margin: 0; color: inherit; font-size: 14px; }
+.library-dialog { width: calc(100% - 32px); max-width: none; border: 0; padding: 24px; position: fixed; inset: 89px 16px 0; height: calc(100dvh - 89px); max-height: none; margin: 0; color: inherit; font-size: 14px; overflow-y: auto; }
 .library-dialog::backdrop { background: #e5e5e5; top: 56px; }
 .library-dialog header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
-.library-dialog h3 { font-size: 24px; line-height: 32px; margin: 0; }
+.library-dialog h3 { font-size: 24px; line-height: 32px; font-weight: 600; margin: 0; }
 .library-dialog header button { min-width: 28px; min-height: 32px; }
-.library-dialog .primary { width: 100%; justify-content: center; text-transform: uppercase; letter-spacing: 0; }
+.library-dialog .primary { width: 100%; justify-content: center; text-transform: uppercase; letter-spacing: 0; line-height: 16px; }
 @media (max-width: 768px) {
-  .library-panel { display: block; }
+  .library-panel { display: block; margin-top: 40px; }
   .library-panel > div { padding: 0; }
   .library-filter { display: none; }
-  .library-page .library-filter-trigger { display: flex; width: 100%; justify-content: center; margin-bottom: 24px; color: inherit; border-color: currentColor; min-height: 50px; text-transform: uppercase; letter-spacing: 0; }
+  .library-page .library-filter-trigger { display: flex; width: 100%; justify-content: center; margin-bottom: 24px; color: inherit; border-color: currentColor; min-height: 50px; line-height: 16px; text-transform: uppercase; letter-spacing: 0; }
 }
