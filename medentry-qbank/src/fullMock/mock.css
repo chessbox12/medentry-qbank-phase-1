@@ -1,7 +1,7 @@
 .p1-file{display:grid;gap:12px;padding:20px;background:#edf5fb;border-radius:8px;font-weight:600}
 .p1-file input{min-width:0;width:100%;font:inherit}
 .p1-file input::file-selector-button{padding:10px 16px;border:0;background:var(--blue);color:white;border-radius:5px;cursor:pointer}
-.p1-connect{display:flex;align-items:center;flex-direction:column;gap:4px;width:100%;margin-top:8px}
+.p1-connect{pointer-events:auto;display:flex;align-items:center;flex-direction:column;gap:4px;width:100%;margin-top:8px}
 .p1-connect a.button{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;width:min(240px,100%)}
 .full .mock-performance-grid .launch-panel:has(.p1-connect){height:auto;min-height:270px;padding:12px}
 .full .mock-performance-grid .p1-connect button.text-button{width:auto;height:auto;padding:6px;margin:0}

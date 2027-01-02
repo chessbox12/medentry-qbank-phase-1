@@ -12,6 +12,7 @@ export function LocalLaunch() {
   return <div className="p1-connect">
     {connected(state) ? <>
       <PrivateLaunch/>
+      {state === 'temporary' && <span role="status">Reopen the file after refreshing this tab.</span>}
       <button type="button" className="text-button" onClick={disconnect}>Close private set</button>
     </> : <Link to={localPath} className="button outline">Open Full Mock 1</Link>}
   </div>;
@@ -22,7 +23,8 @@ export default function LocalExam() {
   const { attempt } = useParams();
   if (!enabled) return <Navigate replace to={home}/>;
   if (state === 'loading') return <div className="center-message" role="status">Checking Full Mock 1…</div>;
-  if (connected(state)) return <SessionRoute/>;
+  if (connected(state)) return <>{state === 'temporary' && attempt === 'new' &&
+    <p className="center-message" role="status">Tab storage is full. Reopen the file after refreshing to resume.</p>}<SessionRoute/></>;
   return <Shell><main className="page-card p1-overview">
     <Link to={home}>‹ Full Mocks</Link>
     <h1>Full Mock 1</h1>
