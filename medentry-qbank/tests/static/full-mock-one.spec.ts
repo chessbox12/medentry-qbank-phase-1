@@ -166,6 +166,8 @@ test('Full Mock 1 rejects unverified files, runs four sections and restores resu
   await expect(page.locator('.p1-grade strong')).toHaveText('2 / 69');
   await expect(timingTabs.getByRole('tab',{name:'VR'})).toHaveAttribute('aria-selected','true');
   await expect(page.locator('.p1-bar')).toHaveCount(44);
+  const grouping=page.getByRole('group',{name:'Timing grouping'});
+  await expect(grouping).toHaveCSS('position','static');
   await btn('GROUP BY UNIT').click();
   await expect(page.locator('.p1-unit')).toHaveCount(11);
   await timingTabs.getByRole('tab',{name:'VR'}).press('ArrowRight');
@@ -173,8 +175,15 @@ test('Full Mock 1 rejects unverified files, runs four sections and restores resu
   await expect(page.locator('.p1-grade strong')).toHaveText('2 / 69');
   await timingTabs.getByRole('tab',{name:'QR'}).click();
   await expect(btn('GROUP BY UNIT')).toHaveAttribute('aria-pressed','true');
+  await page.setViewportSize({width:320,height:640});
+  await expect.poll(()=>grouping.evaluate(el=>{
+    const group=el.getBoundingClientRect(), header=el.parentElement!.getBoundingClientRect();
+    return group.left>=header.left-1 && group.right<=header.right+1 &&
+      group.top>=header.top-1 && group.bottom<=header.bottom+1;
+  })).toBe(true);
   await btn('QUESTION').click();
   await expect(page.locator('.p1-unit')).toHaveCount(0);
+  await page.setViewportSize({width:1440,height:900});
   await btn('REVIEW QUESTIONS').click();
   await expect(page).toHaveURL(/review=1$/);
   const subtest=page.getByLabel('Subtest',{exact:true});
