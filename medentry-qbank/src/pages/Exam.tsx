@@ -959,12 +959,13 @@ function ConclusionBank({ statements, values, onChange }: {
     setChoice(undefined);
   }, []);
   useEffect(() => {
-    // A touch can start without moving keyboard focus into the bank.
-    const cancelTouch = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && touch.current !== null) clear();
+    // Navigator can return focus to the toolbar while a box or choice is
+    // still armed. Cancel it without consuming the dialog's own Escape.
+    const cancelPending = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') clear();
     };
-    window.addEventListener('keydown', cancelTouch, true);
-    return () => window.removeEventListener('keydown', cancelTouch, true);
+    window.addEventListener('keydown', cancelPending, true);
+    return () => window.removeEventListener('keydown', cancelPending, true);
   }, [clear]);
   const assign = (value: Conclusion, id: string) => {
     clear();
@@ -975,8 +976,7 @@ function ConclusionBank({ statements, values, onChange }: {
     if (!element || !event.currentTarget.closest('.dm-statement-workspace')?.contains(element)) return;
     return element.dataset.statement;
   };
-  return <div className="dm-statement-workspace" role="group" aria-label="Conclusions"
-    aria-describedby={prefix} onKeyDown={event => { if (event.key === 'Escape') clear(); }}>
+  return <div className="dm-statement-workspace" role="group" aria-label="Conclusions" aria-describedby={prefix}>
     <span className="visually-hidden" id={prefix}>Drag Yes or No to a box, select a box and an answer in either order, or press Y or N while a box is focused. Repeat to replace an answer.</span>
     <div className="statement-list">{statements.map(({ id, text }, index) =>
       <div className="statement-row" key={id}>

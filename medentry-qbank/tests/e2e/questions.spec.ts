@@ -256,6 +256,69 @@ test('DM response correction remains functional and narrow resizing contains con
   }
 });
 
+test('DM Escape outside Conclusions cancels either pending selection without overwriting a saved row', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const started = await request.post(root, {
+    data: { activityType: 'practice', section: 'DM', questionCount: 5, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const { id, questionIds, questions } = await started.json() as Attempt;
+  const url = root + '/' + id;
+  const first = questionIds.DM[0];
+  const statements = questions.find(q => q.id === first)!.statements!;
+  const saved = async () => {
+    const attempt = await (await request.get(url)).json() as Attempt;
+    const values = attempt.responses[first] as Record<string, string> | undefined;
+    return statements.map(s => values?.[s.id] ?? '');
+  };
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/attempt/' + id);
+    const targets = page.locator('.yesno-target');
+    const no = page.getByRole('group', { name: 'Answer bank' }).getByRole('button', { name: 'No', exact: true });
+    const trigger = page.getByRole('button', { name: 'Navigator', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Navigator' });
+    const status = dialog.locator('tbody tr').first().getByRole('cell').nth(1);
+    const partial = ['No', 'Yes', 'No', 'Yes', ''];
+    for (const [i, key] of ['n', 'y', 'ArrowDown', 'ArrowUp'].entries()) await targets.nth(i).press(key);
+    await expect.poll(saved).toEqual(partial);
+
+    await page.setViewportSize({ width: 568, height: 320 });
+    await no.press('Space');
+    await expect(no).toHaveAttribute('aria-pressed', 'true');
+    await trigger.click();
+    await expect(status).toHaveText('Incomplete');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(trigger).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(no).toHaveAttribute('aria-pressed', 'false');
+    await targets.nth(1).click();
+    await expect(targets.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    await expect(targets).toHaveText(partial);
+
+    // The opposite order must also cancel when Escape closes Navigator.
+    await trigger.click();
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expect(targets.nth(1)).toHaveAttribute('aria-pressed', 'false');
+    await no.press('Space');
+    await expect(no).toHaveAttribute('aria-pressed', 'true');
+    await expect(targets).toHaveText(partial);
+    await targets.last().click();
+    const complete = ['No', 'Yes', 'No', 'Yes', 'No'];
+    await expect.poll(saved).toEqual(complete);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await expect(targets).toHaveText(complete);
+    await trigger.click();
+    await expect(status).toHaveText('Complete');
+  } finally {
+    await request.delete(url);
+  }
+});
+
 test('DM cancels a touch correction without overwriting the answer on release', async ({ page, request }) => {
   const root = 'http://127.0.0.1:4173/api/attempts';
   const started = await request.post(root, {

@@ -1795,6 +1795,61 @@ test('completed rehearsals stay immutable and reopen through filtered History', 
 test.describe('History across midnight', () => {
   test.use({ timezoneId: 'Australia/Melbourne' });
 
+  test('History ranges exclude damaged timestamps and recheck the date shown on question links', async ({ page }) => {
+    const day = '2026-12-26';
+    const local = '2026-12-25T13:20:00Z';
+    const entries = [
+      ['valid', local, '2026-12-26T00:20:00+11:00'],
+      ['broken', day + ' (broken)', day + ' (broken)'],
+      ['detail', local, day + ' 01:20:00 (invalid)'],
+      ['shifted', local, '2026-12-26T13:20:00Z'],
+      ['older', '0999-12-26', '0999-12-26'],
+    ];
+    const attempts = entries.map(([id, submittedAt]) => ({
+      id, label: 'Practice ' + id, section: 'VR', activityType: 'practice', status: 'submitted',
+      createdAt: local, updatedAt: local, submittedAt, questionIds: { VR: [id] },
+    }));
+    await page.route('**/api/bootstrap', async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), attempts } });
+    });
+    for (const [index, [id, , submittedAt]] of entries.entries()) {
+      await page.route('**/api/attempts/' + id, route => route.fulfill({ json: {
+        ...attempts[index], submittedAt, review: [{ id, section: 'VR', category: 'Comprehension' }],
+      } }));
+    }
+
+    await page.goto('/ucat/qbank/history');
+    const rows = page.locator('.history-row');
+    const links = page.locator('.question-history-row');
+    const missing = 'Submission date unavailable';
+    const broken = rows.filter({ hasText: 'Practice broken' });
+    await expect(broken).toContainText(missing);
+    await page.getByLabel('From date').fill(day);
+    await expect(rows).toHaveCount(3);
+    await expect(broken).toHaveCount(0);
+    await page.getByLabel('To date').fill(day);
+    await expect(rows.filter({ hasText: 'Practice valid' })).toContainText('26 Dec, 2026, 00:20');
+    await page.getByRole('button', { name: 'QUESTIONS', exact: true }).click();
+    await expect(links).toHaveCount(1);
+    await expect(links).toHaveAttribute('href', '/review/valid/1');
+    await expect(links).toContainText('26 Dec, 2026');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'FILTER', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Filter' });
+    await sheet.getByRole('button', { name: 'CLEAR', exact: true }).click();
+    await expect(sheet.getByLabel('To date')).toBeDisabled();
+    await sheet.getByRole('button', { name: 'Close filters' }).click();
+    await expect(links).toHaveCount(entries.length);
+    await expect(links.filter({ hasText: missing })).toHaveCount(2);
+    await expect(page.locator('[href="/review/shifted/1"]')).toContainText('27 Dec, 2026');
+    await expect(page.locator('[href="/review/detail/1"]')).toContainText(missing);
+    await page.getByRole('button', { name: 'ATTEMPTS', exact: true }).click();
+    await expect(rows).toHaveCount(entries.length);
+    await expect(broken).toContainText(missing);
+  });
+
   test('invalid leap days stay reviewable after Clear but never match a rolled-over date', async ({ page, request }) => {
     const practice = await submitAttempt(request, { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'untimed' });
     let submittedAt = '2025-02-29T00:00:00Z';
@@ -1975,6 +2030,7 @@ test('Mock review opens the latest actual submission across offsets and malforme
     const attempt = body.attempts[0];
     body.attempts = [
       { ...attempt, id: 'missing-time', submittedAt: 'unknown' },
+      { ...attempt, id: 'damaged-time', submittedAt: '2026-12-30 01:20:00 (invalid)' },
       // Date.parse alone turns this into a newer submission on 1 March.
       { ...attempt, id: 'invalid-leap-day', submittedAt: '2027-02-29T00:00:00-05:00' },
       { ...attempt, id: 'earlier', submittedAt: '2026-12-29T00:05:00+11:00' },
@@ -1986,11 +2042,11 @@ test('Mock review opens the latest actual submission across offsets and malforme
   await page.getByRole('button', { name: 'Raw Score', exact: true }).click();
   await expect(page.locator('.mock-bar')).toHaveCount(2);
   const row = page.locator('.mock-row.rehearsal');
-  const past = row.getByRole('button', { name: 'Past attempts (3)' });
+  const past = row.getByRole('button', { name: 'Past attempts (4)' });
   await past.click();
   const previous = row.getByRole('group', { name: 'Previous submissions' });
-  await expect(previous.getByRole('button')).toHaveCount(3);
-  await expect(previous.getByRole('button', { name: /Submission date unavailable/ })).toHaveCount(2);
+  await expect(previous.getByRole('button')).toHaveCount(4);
+  await expect(previous.getByRole('button', { name: /Submission date unavailable/ })).toHaveCount(3);
   await past.press('Escape');
   await expect(previous).toBeHidden();
   await row.getByRole('button', { name: 'REVIEW' }).click();
@@ -2420,7 +2476,16 @@ test('Practice History filters, clears and routes attempts and questions across 
     return { background: style.backgroundColor, border: style.borderColor, color: style.color, radius: style.borderRadius };
   })).toEqual({ background: 'rgb(255, 255, 255)', border: 'rgb(242, 71, 58)', color: 'rgb(51, 51, 51)', radius: '7px' });
   await expect.poll(() => page.getByRole('button', { name: 'QUESTIONS', exact: true }).evaluate((element) => getComputedStyle(element).backgroundColor)).toBe('rgb(244, 244, 245)');
-  await expect(page.locator('.history-row', { hasText: submittedVr.label }).locator('.history-copy > span').first()).toHaveText(/4 Questions \/ \d{1,2} \w{3}, \d{4}, \d{2}:\d{2}/);
+  // Australian short month names can be four letters, including June and Sept.
+  const { day, clock } = await page.evaluate((timestamp: string) => {
+    const saved = new Date(timestamp);
+    const month = new Intl.DateTimeFormat('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })
+      .formatToParts(saved).find(part => part.type === 'month')!.value;
+    const clock = saved.toLocaleTimeString('en-AU', { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
+    return { day: `${saved.getDate()} ${month}, ${saved.getFullYear()}`, clock };
+  }, submittedVr.submittedAt);
+  await expect(page.locator('.history-row', { hasText: submittedVr.label }).locator('.history-copy > span').first())
+    .toHaveText(`4 Questions / ${day}, ${clock}`);
   await expect(page.getByLabel('To date')).toBeDisabled();
 
   for (const viewport of [
@@ -2569,7 +2634,8 @@ test('Practice History filters, clears and routes attempts and questions across 
   await expect(page.locator('.question-history-row')).toHaveCount(4);
   await expect(page.getByRole('link', { name: /Review Verbal Reasoning question/ })).toHaveCount(4);
   await expect(page.locator('.question-history-row').first()).toContainText('Verbal Reasoning');
-  await expect(page.locator('.question-history-row').first()).toContainText(/Verbal Reasoning \/ .+ \/ \d{1,2} \w{3}, \d{4}/);
+  await expect(page.locator('.question-history-row').first().locator('.question-history-meta'))
+    .toHaveText(`Verbal Reasoning / ${submittedVr.review[0].category} / ${day}`);
   await expect(page.locator('.question-history-row').first().locator('.attempt-pill')).toHaveText('Attempt: 1');
   await expect.poll(() => page.locator('.question-history-row').first().locator('.question-history-heading strong').evaluate((element) => {
     const style = getComputedStyle(element);

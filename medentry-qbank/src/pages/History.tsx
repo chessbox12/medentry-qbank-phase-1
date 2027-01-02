@@ -271,12 +271,12 @@ export function History() {
   };
   const attempts = useMemo(() => (data?.attempts ?? []).filter((attempt) => {
     if (attempt.status !== 'submitted' && removedAttemptIds.has(attempt.id)) return false;
-    const attemptDate = historyDateKey(attempt.status === 'submitted' ? attempt.submittedAt : attempt.updatedAt);
+    const attemptDate = attempt.status === 'submitted' ? attempt.submittedAt : attempt.updatedAt;
     const containsSection = !section || attempt.activityType === 'full' || attempt.section === section;
     const statusMatches = view === 'questions'
       ? attempt.status === 'submitted'
       : status === 'all' || (status === 'active' ? attempt.status !== 'submitted' : attempt.status === 'submitted');
-    const dateMatches = (!from && !to) || Boolean(attemptDate && (!from || attemptDate >= from) && (!to || attemptDate <= to));
+    const dateMatches = matchesHistoryRange(attemptDate, from, to);
     const categoryMatches = !categoryId || (section && attempt.section === section
       && attempt.historyCategories?.some(label => historyCategoryId(section, label) === categoryId));
     return attempt.activityType === tab && containsSection && categoryMatches && statusMatches && dateMatches;
@@ -316,11 +316,14 @@ export function History() {
     return numbers;
   }, [data, tab]);
   const questionHistory = useMemo(() => {
-    return questionRows.filter(({ question, reviewed }) => (!section || question.section === section)
+    // Saved details can differ from the summary used to load the list.
+    // Check the timestamp actually displayed beside the review link too.
+    return questionRows.filter(({ attempt, question, reviewed }) => (!section || question.section === section)
+      && matchesHistoryRange(attempt.submittedAt, from, to)
       && (!categoryId || historyCategoryId(question.section, question.category) === categoryId)
       && (reviewStatus === 'all' || (reviewStatus === 'reviewed' ? reviewed : !reviewed)))
       .map(row => ({ ...row, attemptNumber: attemptNumbers.get(row.attempt.id) ?? 1 }));
-  }, [attemptNumbers, questionRows, reviewStatus, section, categoryId]);
+  }, [attemptNumbers, questionRows, reviewStatus, section, categoryId, from, to]);
   const remember = (element: HTMLElement, attemptId: string, index?: number) => {
     rememberHistory(location, { tab, tools, view, reviewStatus, from, to, attemptId, index,
       top: element.getBoundingClientRect().top });
@@ -652,14 +655,17 @@ function formatHistoryTimestamp(value: string) {
   return `${parts.day} ${parts.month}, ${parts.year}, ${parts.hour}:${parts.minute}`;
 }
 
-function historyDateKey(value: string | null | undefined) {
+function matchesHistoryRange(value: string | null | undefined, from: string, to: string) {
+  if (!from && !to) return true;
   const date = parseHistoryDate(value);
-  if (!date) return '';
+  if (!date) return false;
   // The two date inputs refer to the local day shown on the row. The ISO
   // prefix is the storage day and can differ around midnight and DST.
+  const year = String(date.getFullYear()).padStart(4, '0');
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
-  return `${date.getFullYear()}-${month}-${day}`;
+  const key = `${year}-${month}-${day}`;
+  return (!from || key >= from) && (!to || key <= to);
 }
 
 function historyDateParts(value: string | null, includeTime = false) {
