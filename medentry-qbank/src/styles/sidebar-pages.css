@@ -968,7 +968,7 @@
 }
 
 .page-card.skill-trainers-page { padding-top: 24px; }
-.skill-trainers-page > h1 { margin: 0 0 24px; font-size: 24px; line-height: 32px; font-weight: 700; }
+.skill-trainers-page > h1 { margin: 0 0 24px; font-size: 24px; line-height: 32px; font-weight: 600; }
 .skill-trainer-card {
   grid-template-columns: 64px minmax(0, 1fr);
   gap: 24px;

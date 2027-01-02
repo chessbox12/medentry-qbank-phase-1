@@ -1181,6 +1181,22 @@ test.describe('University Admissions', () => {
   }
 });
 
+test('Skill Trainers catalogue heading preserves reference typography and bounds on resize', async ({ page }) => {
+  await page.goto('/ucat/skill-trainers');
+  const heading = page.getByRole('heading', { name: 'Skill Trainers', level: 1, exact: true });
+  for (const [width, height, x, y, titleWidth] of [
+    [1280, 720, 312, 112, 912],
+    [390, 844, 40, 96, 310],
+    [320, 640, 40, 96, 240],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(heading).toHaveCSS('font-weight', '600');
+    await expect(heading).toHaveCSS('font-size', '24px');
+    await expect(heading).toHaveCSS('line-height', '32px');
+    await expect.poll(() => heading.boundingBox()).toEqual({ x, y, width: titleWidth, height: 32 });
+  }
+});
+
 test('Skill Trainers catalogue links to all eight trainers without starting a round', async ({ page }) => {
   await page.goto('/ucat/skill-trainers');
   await expect(page.getByRole('heading', { name: 'Skill Trainers', exact: true })).toBeVisible();

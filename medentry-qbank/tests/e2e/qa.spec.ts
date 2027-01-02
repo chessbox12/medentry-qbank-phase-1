@@ -252,6 +252,34 @@ test('Results remains contained through the desktop-to-mobile width band', async
   }
 });
 
+test('DM Results keeps summary, details and actions separate through a phone round trip', async ({ page, request }) => {
+  const attemptId = await submittedPractice(request, 'DM');
+  await page.goto(`/results/${attemptId}`);
+  const layout = page.locator('.results-layout');
+  await expect(page.getByRole('heading', { name: 'Decision Making #1' })).toBeVisible();
+  const loadedAt = await page.evaluate(() => performance.timeOrigin);
+  for (const width of [1440, 1024, 960, 900, 769, 768, 600, 390, 320, 1440]) {
+    await page.setViewportSize({ width, height: width < 768 ? 844 : 900 });
+    await expectNoHorizontalOverflow(page);
+    const boxes = await layout.evaluate(container =>
+      ['.attempt-summary', '.result-detail', '.result-actions'].map(selector => {
+        const { left, right, top, bottom } = container.querySelector(selector)!.getBoundingClientRect();
+        return { selector, left, right, top, bottom };
+      }),
+    );
+    for (const [i, a] of boxes.entries()) {
+      expect(a.right, `${a.selector} width at ${width}px`).toBeGreaterThan(a.left);
+      expect(a.bottom, `${a.selector} height at ${width}px`).toBeGreaterThan(a.top);
+      for (const b of boxes.slice(i + 1)) {
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        expect(Math.min(overlapX, overlapY), `${a.selector} and ${b.selector} at ${width}px`).toBeLessThanOrEqual(0.5);
+      }
+    }
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(loadedAt);
+  }
+});
+
 test.describe('Mobile result question selection', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
@@ -494,10 +522,10 @@ async function expectNoHorizontalOverflow(page: Page) {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 }
 
-async function submittedPractice(request: APIRequestContext) {
+async function submittedPractice(request: APIRequestContext, section: 'VR' | 'DM' = 'VR') {
   expect((await request.post('http://127.0.0.1:4173/api/test/reset')).ok()).toBeTruthy();
   const created = await request.post('http://127.0.0.1:4173/api/attempts', {
-    data: { activityType: 'practice', section: 'VR', questionCount: 4, mode: 'timed' },
+    data: { activityType: 'practice', section, questionCount: section === 'DM' ? 5 : 4, mode: 'timed' },
   });
   expect(created.ok()).toBeTruthy();
   const attempt = await created.json() as { id: string };
