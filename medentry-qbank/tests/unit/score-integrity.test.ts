@@ -83,6 +83,15 @@ describe('shared score integrity', () => {
   });
 
   it('rejects incomplete, duplicate or mismatched review snapshots', () => {
+    // Object insertion order is not submission order. A score must refer to
+    // the exact questions that the chart can open at each recorded position.
+    const ids = { DM: questionIds.DM, VR: questionIds.VR, QR: [], SJT: [] };
+    expect(hasValidScore(validScore, { review, responses, questionIds: ids })).toBe(true);
+    expect(hasValidScore(validScore, { review: [...review].reverse(), responses, questionIds: ids })).toBe(false);
+    for (const section of ['DM', 'unknown', null, ['VR']]) {
+      const changed = [{ ...review[0], section }, review[1]] as ReviewQuestion[];
+      expect(hasValidScore(validScore, { review: changed, responses, questionIds: ids })).toBe(false);
+    }
     expect(hasValidScore(validScore, { review: review.slice(0, 1), responses, questionIds })).toBe(false);
     expect(hasValidScore(validScore, { review: [review[0], review[0]], responses, questionIds })).toBe(false);
     expect(hasValidScore(validScore, { review, responses: { ...responses, 'score-dm-1': { s1: 'Yes', s2: 'No' } }, questionIds })).toBe(false);

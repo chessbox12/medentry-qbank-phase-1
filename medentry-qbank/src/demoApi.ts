@@ -533,8 +533,10 @@ export const demoApi = {
     const snapshot = structuredClone(attempt);
     // Older rehearsals stored illustrative percentages. Do not present
     // these as poll evidence or rewrite the original record on read.
-    if (!readableReview(snapshot.review)) delete snapshot.review;
-    else for (const question of snapshot.review) delete question.polls;
+    if (!readableReview(snapshot.review)) {
+      if (snapshot.review !== undefined) delete snapshot.score;
+      delete snapshot.review;
+    } else for (const question of snapshot.review) delete question.polls;
     return snapshot;
   },
   start: async (input: StartInput) => createAttempt(input),

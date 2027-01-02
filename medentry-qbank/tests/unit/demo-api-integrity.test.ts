@@ -664,6 +664,34 @@ describe('static demo attempt integrity', () => {
     expect(localStorage.getItem(storageKey)).toBe(raw);
   });
 
+  it('withholds scores contradicted by saved evidence before shrinking History and Mock summaries', async () => {
+    const active = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 4 });
+    const first = active.questions[0];
+    const choice = first.options![0].id;
+    await demoApi.save(active.id, { response: { questionId: first.id, value: choice } });
+    const saved = await demoApi.submit(active.id);
+    const rows = saved.review!;
+    const altered = { ...rows[0], correct: rows[0].correct === choice ? first.options![1].id : choice };
+    const raw = JSON.stringify([
+      saved, { ...saved, id: 'reordered', review: [...rows].reverse() },
+      { ...saved, id: 'conflict', activityType: 'subtest', review: [altered, ...rows.slice(1)] },
+      { ...saved, id: 'full', activityType: 'full', section: null, review: [...rows].reverse() },
+      { ...saved, id: 'invalid', review: [{ ...rows[0], correct: 'unknown' }, ...rows.slice(1)] },
+      { ...saved, id: 'legacy', review: undefined },
+    ]);
+    localStorage.setItem(storageKey, raw);
+    const summaries = (await demoApi.bootstrap()).attempts;
+    expect(summaries).toHaveLength(6);
+    for (const summary of summaries) {
+      expect(summary).not.toHaveProperty('review');
+      if (summary.id === saved.id || summary.id === 'legacy') expect(summary.score).toEqual(saved.score);
+      else expect(summary.score).toBeUndefined();
+    }
+    expect((await demoApi.attempt('invalid')).score).toBeUndefined();
+    expect((await demoApi.attempt('legacy')).score).toEqual(saved.score);
+    expect(localStorage.getItem(storageKey)).toBe(raw);
+  });
+
   it('isolates unsafe section and category values and rejects non-map responses on retry', async () => {
     const a = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 1 });
     const saved = await demoApi.submit(a.id);

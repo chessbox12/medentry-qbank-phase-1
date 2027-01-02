@@ -89,7 +89,9 @@ export function hasValidScore(
   if (Object.entries(attemptIdsBySection).some(([section, ids]) =>
     !validSection(section) || !Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !id.trim())
     || (evidence.section && section !== evidence.section && ids.length > 0))) return false;
-  const attemptIds = (Object.keys(attemptIdsBySection) as Section[]).flatMap((section) => attemptIdsBySection[section] ?? []);
+  // Results links use the submitted section sequence, regardless of the
+  // order in which an adapter serialised the questionIds object.
+  const attemptIds = (['VR', 'DM', 'QR', 'SJT'] as const).flatMap(section => attemptIdsBySection[section] ?? []);
   if (attemptIds.length !== score.possible || new Set(attemptIds).size !== attemptIds.length) return false;
   const attemptIdSet = new Set(attemptIds);
   if (Object.keys(evidence.responses).some((questionId) => !attemptIdSet.has(questionId))) return false;
@@ -105,10 +107,9 @@ export function hasValidScore(
   const review = evidence.review;
   const responses = evidence.responses;
   if (review === undefined) return true;
-  if (!Array.isArray(review) || review.length !== score.possible || review.some(question =>
-    !question || !validSection(question.section) || !attemptIdsBySection[question.section]?.includes(question.id))) return false;
-  if (new Set(review.map((question) => question.id)).size !== review.length) return false;
-  if (review.some((question) => !attemptIdSet.has(question.id))) return false;
+  if (!Array.isArray(review) || review.length !== score.possible || review.some((question, index) =>
+    !question || question.id !== attemptIds[index] || !validSection(question.section)
+    || !attemptIdsBySection[question.section]?.includes(question.id))) return false;
 
   const derived = {
     earned: 0,

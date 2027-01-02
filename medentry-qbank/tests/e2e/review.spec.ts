@@ -588,6 +588,44 @@ test('Results and direct Review refuse shifted positions before creating links o
   expect(writes).toBe(0);
 });
 
+test('Results withholds a reordered score and restores the original question targets on clean reload', async ({ page, request }) => {
+  const id = await submittedPractice(request);
+  const endpoint = `**/api/attempts/${id}`;
+  const saved = await (await request.get(`http://127.0.0.1:4173/api/attempts/${id}`)).json() as Attempt;
+  expect(saved.review).toHaveLength(8);
+  // Keep every answer, ID and subtotal intact. Only the review order differs.
+  await page.route(endpoint, route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { ...saved, review: saved.review!.slice().reverse() } }) : route.continue());
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/results/${id}`);
+  const grade = page.locator('.attempt-summary > div').filter({ hasText: 'Grade' }).locator('strong');
+  const retry = page.getByRole('button', { name: 'Retry Incorrect Questions' });
+  const review = page.getByRole('link', { name: 'REVIEW QUESTIONS' });
+  const group = page.getByRole('button', { name: 'GROUP BY UNIT' });
+  const chart = page.getByRole('group', { name: 'Per-question outcomes' });
+  await expect(grade).toHaveText('Unavailable');
+  await expect(page.locator('.performance-fill')).toHaveCount(0);
+  await expect(retry).toHaveCount(0);
+  await expect(review).toHaveCount(0);
+  await expect(chart).toHaveCount(0);
+  await group.click();
+  await expect(page.locator('.unit-breakdown').getByRole('status')).toHaveText('Unit performance is unavailable for this attempt.');
+  await expect(page.locator('[data-review-link]')).toHaveCount(0);
+
+  await page.unroute(endpoint);
+  await page.reload();
+  await expect(grade).toHaveText(`${saved.score!.earned} / 8`);
+  await expect(retry).toBeEnabled();
+  await expect(review).toHaveAttribute('href', `/review/${id}/1`);
+  await expect(chart.getByRole('link')).toHaveCount(8);
+  await expect(chart.getByRole('link').last()).toHaveAttribute('href', `/review/${id}/8`);
+  await group.click();
+  const sixth = page.locator('.unit-questions').getByRole('link', { name: /^Review Question 6:/ });
+  await sixth.press('Enter');
+  await expect(page).toHaveURL(`/review/${id}/6`);
+  await expect(page.locator('.review-answer h2')).toHaveText(saved.review![5].prompt);
+});
+
 test('Review skips unreadable flags and filters only exact saved IDs even after annotation writes', async ({ page, request }) => {
   const attempt = await submittedQrPractice(request);
   const ids = attempt.questionIds.QR;

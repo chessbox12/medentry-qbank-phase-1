@@ -246,6 +246,39 @@ test('API derives retry correctness from the persisted historical review snapsho
   expect(retryAttempt.questionIds.VR).toEqual([questionId]);
 });
 
+test('SQLite History withholds a contradicted score and recovers when its review is readable again', async ({ request }) => {
+  const created = await request.post(`${api}/attempts`, {
+    data: { activityType: 'practice', section: 'VR', questionCount: 1, mode: 'untimed' },
+  });
+  expect(created.status()).toBe(201);
+  const { id, questions } = await created.json();
+  const questionId = questions[0].id;
+  const [first, second] = questions[0].options;
+  const url = `${api}/attempts/${id}`;
+  expect((await request.patch(url, { data: { response: { questionId, value: first.id } } })).ok()).toBe(true);
+  expect((await request.post(url + '/submit')).ok()).toBe(true);
+  const original = await (await request.get(url)).json();
+  const key = original.review[0].correct;
+  const history = async () => {
+    const data = await (await request.get(`${api}/bootstrap`)).json();
+    return data.attempts.find((item: { id: string }) => item.id === id);
+  };
+  const setKey = async (correct: string) => {
+    expect((await request.post(`${api}/test/review-correct/${id}`, { data: { questionId, correct } })).ok()).toBe(true);
+  };
+  expect((await history()).score).toEqual(original.score);
+  await setKey(key === first.id ? second.id : first.id);
+  expect(await history()).not.toHaveProperty('score');
+  await setKey('not-an-option');
+  expect(await history()).not.toHaveProperty('score');
+  const unreadable = await (await request.get(url)).json();
+  expect(unreadable).not.toHaveProperty('review');
+  expect(unreadable).not.toHaveProperty('score');
+  await setKey(key);
+  expect((await history()).score).toEqual(original.score);
+  expect((await (await request.get(url)).json()).responses).toEqual(original.responses);
+});
+
 test('API does not change submitted untimed duration', async ({ request }) => {
   const created = await request.post(`${api}/attempts`, {
     data: { activityType: 'practice', section: 'VR', questionCount: 1, mode: 'untimed' },

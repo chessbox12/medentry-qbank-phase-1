@@ -226,7 +226,9 @@ function attemptFromRow(row: Row): Attempt {
     responses: parse(row.responses, {}),
     flags: parse(row.flags, []),
     lockedSections: parse(row.locked_sections, []),
-    score: parse(row.score_json, undefined),
+    // A legacy row can lack review data. A present but unreadable snapshot
+    // must not become a trusted score just because its rows were dropped.
+    score: row.review_json != null && !clientReview ? undefined : parse(row.score_json, undefined),
     review: clientReview,
     reviewMeta: parse(row.review_meta, {}),
     questions: flat.map(questionById).filter(Boolean).map((question) => scopeImportedAssets(publicQuestion(question!), row.id, ['question'])),

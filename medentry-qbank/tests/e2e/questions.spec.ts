@@ -1449,6 +1449,9 @@ test('Exam shortcuts select, correct, flag and navigate without leaking into dia
     await navigator.getByRole('button', { name: 'Question 8', exact: true }).click();
     await page.keyboard.press('Alt+n');
     await expect(page.getByRole('heading', { name: /Review Prescore/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Review Prescore/ })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.prescore-section-toggle')).toBeFocused();
     await page.keyboard.press('Alt+p');
     // Prescore keeps the elapsed timer but has no active question or counter.
     await expect(position.getByRole('timer')).toBeVisible();
@@ -1475,6 +1478,23 @@ test('Exam shortcuts select, correct, flag and navigate without leaking into dia
     await page.keyboard.press('Alt+n');
     await expect(end).toHaveCount(0);
     await expect(grid.locator('tr')).toHaveCount(8);
+    await expect(page.getByRole('button', { name: 'End Review' })).toBeFocused();
+
+    // The filtered row has index zero, but still jumps to the fifth question.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.keyboard.press('Alt+v');
+    await expect(grid.locator('tr')).toHaveCount(1);
+    await grid.getByRole('button', { name: 'Question 5', exact: true }).press('Enter');
+    await expect(position.locator('[aria-label="Question 5 of 8"]')).toBeFocused();
+    await page.keyboard.press('Tab');
+    const openCalculator = page.getByRole('button', { name: 'Open calculator' });
+    await expect(openCalculator).toBeFocused();
+    await expect.poll(async () => {
+      const saved = await (await request.get(`${root}/${id}`)).json() as Attempt;
+      return saved.questionIds.VR[saved.currentIndex];
+    }).toBe(questionIds.VR[4]);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(openCalculator).toBeFocused();
   } finally {
     expect((await request.delete(`${root}/${id}`)).ok()).toBeTruthy();
   }

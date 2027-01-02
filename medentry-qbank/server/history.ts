@@ -1,4 +1,5 @@
 import type { Attempt, HistoryItem, Section } from '../src/types.js';
+import { hasValidScore } from '../src/scoreIntegrity.js';
 import { hasRetryReview, missedRehearsalSections, readableReview } from './practice-selection.js';
 
 export class AttemptCompleted extends Error {
@@ -38,6 +39,10 @@ export function practiceCoverage(sections: readonly Section[], history: HistoryI
 export function historySummary(attempt: Attempt, bankVersion: string, eligible?: boolean,
   lookup?: Parameters<typeof hasRetryReview>[1]): HistoryItem {
   const { questions, review, ...summary } = attempt;
+  // Once the review is omitted, an inconsistent answer key or shifted
+  // position cannot be detected by consumers of the compact summary.
+  if (attempt.status === 'submitted' && review !== undefined
+    && (!readableReview(review) || !hasValidScore(attempt.score, attempt))) delete summary.score;
   if (attempt.activityType === 'full' && attempt.status === 'submitted') {
     const missed = lookup && attempt.bankVersion === bankVersion && missedRehearsalSections(attempt, lookup);
     return missed

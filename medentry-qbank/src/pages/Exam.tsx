@@ -662,6 +662,17 @@ export function Exam() {
 
   useDialogFocus(navigatorOpen, '.navigator-overlay[role="dialog"]',
     navigatorReturnToEnd ? '.navigator-panel footer button:last-child' : undefined);
+  // The source button unmounts when switching between a question and
+  // Prescore. Move focus once, without stealing it back after a dialog.
+  const wasPrescoreOpen = useRef(false);
+  const dialogOpen = navigatorOpen || confirmOpen || quitOpen || reportOpen || timeExpiredOpen;
+  useLayoutEffect(() => {
+    if (prescoreOpen === wasPrescoreOpen.current) return;
+    wasPrescoreOpen.current = prescoreOpen;
+    if (dialogOpen || attemptId !== id || attemptStatus !== 'active') return;
+    const target = prescoreOpen ? '.prescore-main > h1' : '.exam-status > [aria-label]';
+    document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
+  }, [prescoreOpen, dialogOpen, attemptId, id, attemptStatus]);
   useDialogFocus(confirmOpen, '.modal-backdrop[aria-labelledby="finish-attempt-title"]');
   // During submission both controls are disabled, so the browser can drop
   // focus onto the document. Only restore a lost focus after a failed save.
@@ -820,7 +831,7 @@ export function Exam() {
     <div className="exam-title">MedEntry QBank ({attempt.label}) - {ids.length} {ids.length === 1 ? 'Question' : 'Questions'} - {profile.name || 'Evaluation User'}</div>
     <div className="exam-status">
       <span className="exam-timer" role="timer" aria-live="off"><Clock3 className="exam-clock-icon" size={20} />{attempt.mode === 'timed' ? timeExpiredOpen ? `Overtime ${formatTime(overtime)}` : `Time remaining ${formatTime(remaining)}` : `Time elapsed ${formatTime(elapsed)}`}</span>
-      {!prescoreOpen && <span aria-label={`Question ${attempt.currentIndex + 1} of ${ids.length}`}><ExamPositionIcon className="exam-glyph exam-position-icon" />{attempt.currentIndex + 1} of {ids.length}</span>}
+      {!prescoreOpen && <span tabIndex={-1} aria-label={`Question ${attempt.currentIndex + 1} of ${ids.length}`}><ExamPositionIcon className="exam-glyph exam-position-icon" />{attempt.currentIndex + 1} of {ids.length}</span>}
     </div>
   </header>;
   if (isPractice && prescoreOpen) return <>
@@ -1232,7 +1243,7 @@ function PracticePrescore({ header, attempt, ids, section, seenQuestionIds, feed
     <h2 className="prescore-instructions"><FilePenLine aria-hidden size={18} />Instructions</h2>
     <main className="prescore-main">
       {feedback}
-      <h1>{sectionNames[section]} Review Prescore</h1>
+      <h1 tabIndex={-1}>{sectionNames[section]} Review Prescore</h1>
       <section className="prescore-section" aria-labelledby="prescore-section-title">
         <button className="prescore-section-toggle" aria-expanded={sectionOpen} aria-controls="prescore-question-list"
           aria-label={`${sectionNames[section]} (${incompleteIds.length} Unseen/Incomplete)`} onClick={() => setSectionOpen(open => !open)}>
