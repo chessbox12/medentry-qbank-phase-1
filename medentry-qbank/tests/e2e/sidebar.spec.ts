@@ -508,6 +508,43 @@ test('signed-in shell uses retained-reference sidebar glyphs without changing na
   await expect(page.getByRole('link', { name: 'Community', exact: true })).toHaveAttribute('href', '/community');
 });
 
+test('Full Mocks Help skips the unavailable tour and keeps local links reachable on phones', async ({ page }) => {
+  await page.goto('/ucat/qbank/full-exam-mocks');
+  const help = page.getByRole('button', { name: 'Help', exact: true });
+  const menu = page.locator('#platform-help');
+  const tour = menu.getByRole('button', { name: 'Page Tour', exact: true });
+  const links = [
+    ['Platform Tutorials', '/walkthrough-videos', 100],
+    ['Contact MedEntry', '/contact-us', 136],
+    ['Platform Updates', '/platform-updates', 172],
+  ] as const;
+  for (const [width, height, x] of [[1280, 720, 944], [390, 844, 182], [320, 568, 112]]) {
+    await page.setViewportSize({ width, height });
+    await help.press('Enter');
+    await expect.poll(() => menu.boundingBox()).toEqual({ x, y: 56, width: 208, height: 160 });
+    await expect(tour).toBeDisabled();
+    await expect(tour).toHaveCSS('opacity', '0.25');
+    await expect(tour).toHaveCSS('cursor', 'not-allowed');
+    expect(await tour.boundingBox()).toEqual({ x, y: 64, width: 208, height: 36 });
+    for (const [name, path, y] of links) {
+      const link = menu.getByRole('link', { name, exact: true });
+      await page.keyboard.press('Tab');
+      await expect(link).toBeFocused();
+      await expect(link).toHaveAttribute('href', path);
+      await expect(link).not.toHaveAttribute('target', '_blank');
+      expect(await link.boundingBox()).toEqual({ x, y, width: 208, height: 36 });
+    }
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(help).toBeFocused();
+  }
+  await help.press('Enter');
+  await menu.getByRole('link', { name: 'Platform Updates' }).press('Enter');
+  await expect(page).toHaveURL('/platform-updates');
+  await expect(page.getByRole('heading', { name: 'Platform Updates' })).toBeVisible();
+  await expect(menu).toBeHidden();
+});
+
 test('Account and Notifications match desktop and phone bounds and return keyboard focus', async ({ page }) => {
   await page.route('**/api/bootstrap', async route => {
     const response = await route.fetch();

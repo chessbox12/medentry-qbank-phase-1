@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Locator, type Page, type Route } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page, type Request, type Route } from '@playwright/test';
 import type { Bootstrap } from '../../src/types.js';
 import { checkPearsonPopup, expectPearsonLink } from '../pearson-check.js';
 
@@ -1978,16 +1978,7 @@ test.describe('History across midnight', () => {
   });
 });
 
-test('Completed subtest review offers a responsive choice without creating an attempt until Retry', async ({ page, request }) => {
-  const prior = await startAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
-  const [first, ...missed] = prior.questionIds.VR;
-  expect((await request.patch(`${apiRoot}/attempts/${prior.id}`, { data: { response: { questionId: first, value: 'C' } } })).ok()).toBeTruthy();
-  expect((await request.post(`${apiRoot}/attempts/${prior.id}/submit`)).ok()).toBeTruthy();
-  const writes: string[] = [];
-  page.on('request', req => { if (req.method() === 'POST') writes.push(new URL(req.url()).pathname); });
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto('/ucat/qbank/subtest-mocks');
-  const open = page.locator('.mock-row.rehearsal').getByRole('button', { name: 'REVIEW' });
+async function checkReviewChoice(page: Page, open: Locator, kind: 'full' | 'subtest', writes: string[]) {
   const dialog = page.getByRole('dialog', { name: 'Review Attempt' });
   const retry = dialog.getByRole('button', { name: 'RETRY' });
   const review = dialog.getByRole('button', { name: 'REVIEW' });
@@ -2003,16 +1994,26 @@ test('Completed subtest review offers a responsive choice without creating an at
     await expect(action).toHaveCSS('transition-duration', '0s');
   }
   const checkHover = async () => {
+    const requests: string[] = [];
+    const track = (request: Request) => {
+      if (new URL(request.url()).pathname.startsWith('/api/attempts')) requests.push(request.method());
+    };
+    page.on('request', track);
     await retry.hover();
     await expect(retry).toHaveCSS('background-color', 'rgb(218, 64, 52)');
     await expect(retry).toHaveCSS('border-top', '1px solid rgb(218, 64, 52)');
+    await expect(retry).toHaveCSS('transform', 'none');
+    await expect(review).toBeFocused();
     await expect(review).toHaveCSS('background-color', 'rgb(138, 195, 74)');
     await review.hover();
     await expect(review).toHaveCSS('background-color', 'rgb(83, 119, 46)');
     await expect(review).toHaveCSS('border-top', '1px solid rgb(138, 195, 74)');
+    await expect(review).toHaveCSS('transform', 'none');
     await expect(retry).toHaveCSS('background-color', 'rgb(242, 71, 58)');
     await expect(retry).toHaveCSS('border-top', '1px solid rgb(242, 71, 58)');
     await expect(review).toBeFocused();
+    page.off('request', track);
+    expect(requests).toEqual([]);
     expect(writes).toEqual([]);
   };
   await checkHover();
@@ -2025,10 +2026,25 @@ test('Completed subtest review offers a responsive choice without creating an at
   await open.press('Enter');
   await expect(retry).toBeEnabled();
   await page.setViewportSize({ width: 390, height: 844 });
-  expect(await dialog.boundingBox()).toEqual({ x: 16, y: 64, width: 358, height: 576 });
-  expect(await retry.boundingBox()).toEqual({ x: 40, y: 464, width: 294, height: 50 });
-  expect(await review.boundingBox()).toEqual({ x: 136, y: 526, width: 102, height: 50 });
+  const extraLine = kind === 'full' ? 26 : 0;
+  expect(await dialog.boundingBox()).toEqual({ x: 16, y: 64, width: 358, height: 576 + extraLine });
+  expect(await retry.boundingBox()).toEqual({ x: 40, y: 464 + extraLine, width: 294, height: 50 });
+  expect(await review.boundingBox()).toEqual({ x: 136, y: 526 + extraLine, width: 102, height: 50 });
   await checkHover();
+  return { dialog, retry, review };
+}
+
+test('Completed subtest review offers a responsive choice without creating an attempt until Retry', async ({ page, request }) => {
+  const prior = await startAttempt(request, { activityType: 'subtest', definitionId: 'phase1-vr-mock' });
+  const [first, ...missed] = prior.questionIds.VR;
+  expect((await request.patch(`${apiRoot}/attempts/${prior.id}`, { data: { response: { questionId: first, value: 'C' } } })).ok()).toBeTruthy();
+  expect((await request.post(`${apiRoot}/attempts/${prior.id}/submit`)).ok()).toBeTruthy();
+  const writes: string[] = [];
+  page.on('request', req => { if (req.method() === 'POST') writes.push(new URL(req.url()).pathname); });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/subtest-mocks');
+  const open = page.locator('.mock-row.rehearsal').getByRole('button', { name: 'REVIEW' });
+  const { dialog, retry, review } = await checkReviewChoice(page, open, 'subtest', writes);
   await page.setViewportSize({ width: 320, height: 480 });
   expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
   expect(writes).toEqual([]);
@@ -2058,19 +2074,7 @@ test('Full rehearsal Review preserves the original and retries just the chosen s
   const row = page.locator('.mock-row.rehearsal');
   await expect(row.getByRole('button', { name: 'RETAKE' })).toBeVisible();
   const open = row.getByRole('button', { name: 'REVIEW' });
-  const dialog = page.getByRole('dialog', { name: 'Review Attempt' });
-  const retry = dialog.getByRole('button', { name: 'RETRY' });
-  const review = dialog.getByRole('button', { name: 'REVIEW' });
-  await open.click();
-  await expect(review).toBeFocused();
-  await expectBox(retry, { x: 350, y: 340, width: 93, height: 50 });
-  await expectBox(review, { x: 455, y: 340, width: 102, height: 50 });
-  await page.keyboard.press('Escape');
-  await expect(open).toBeFocused();
-  await open.press('Enter');
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expectBox(retry, { x: 40, y: 490, width: 294, height: 50 });
-  await expectBox(review, { x: 136, y: 552, width: 102, height: 50 });
+  const { retry, review } = await checkReviewChoice(page, open, 'full', writes);
   await retry.click();
   const picker = page.getByRole('dialog', { name: 'Retry missed questions' });
   await expect(picker.getByRole('button', { name: /Verbal Reasoning/ })).toBeFocused();

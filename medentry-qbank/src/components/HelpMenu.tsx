@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowRight, BookOpen, CircleHelp, Info, MessageSquareText, Video } from 'lucide-react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useMatch } from 'react-router-dom';
 import '../styles/help.css';
 
 const guidance = [
@@ -31,6 +31,7 @@ export function HelpMenu({ dismissNavigation }: { dismissNavigation: () => void 
   const { pathname } = useLocation();
   const practice = pathname.startsWith('/ucat/qbank/practice/');
   const review = pathname.startsWith('/review/');
+  const fullMocks = useMatch('/ucat/qbank/full-exam-mocks');
   const restoreFocus = useRef(false);
   useLayoutEffect(() => {
     if (!tour && restoreFocus.current) {
@@ -63,7 +64,7 @@ export function HelpMenu({ dismissNavigation }: { dismissNavigation: () => void 
     <button ref={trigger} type="button" aria-label="Help" aria-controls="platform-help" aria-expanded={open}
       onClick={() => { dismissNavigation(); setOpen(value => !value); }}><CircleHelp size={16} strokeWidth={1.6} /></button>
     {open && <div className="help-links" id="platform-help">
-      {(practice || review) && <button type="button" onClick={() => {
+      {(practice || review || fullMocks) && <button type="button" disabled={Boolean(fullMocks)} onClick={() => {
         setOpen(false);
         setTour(true);
       }}><BookOpen />Page Tour</button>}

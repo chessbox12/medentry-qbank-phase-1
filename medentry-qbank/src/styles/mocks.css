@@ -192,19 +192,19 @@ dialog.mock-review-choice::backdrop { background: rgba(73, 73, 73, .8); }
 }
 .mock-review-actions button:last-child { width: 102px; background: #8ac34a; }
 .mock-review-actions button:disabled { opacity: .55; cursor: default; }
-.mock-review-choice[data-full="false"] .mock-review-actions button {
+.mock-review-choice[data-full] .mock-review-actions button {
   border: 1px solid var(--red);
   border-radius: 6px;
   line-height: 16px;
   text-transform: uppercase;
   transition: none;
 }
-.mock-review-choice[data-full="false"] .mock-review-actions button:last-child { border-color: #8ac34a; }
-.mock-review-choice[data-full="false"] .mock-review-actions button:first-child:enabled:hover {
+.mock-review-choice[data-full] .mock-review-actions button:last-child { border-color: #8ac34a; }
+.mock-review-choice[data-full] .mock-review-actions button:first-child:enabled:hover {
   border-color: #da4034;
   background: #da4034;
 }
-.mock-review-choice[data-full="false"] .mock-review-actions button:last-child:enabled:hover { background: #53772e; }
+.mock-review-choice[data-full] .mock-review-actions button:last-child:enabled:hover { background: #53772e; }
 .mock-retry-sections { margin-top: 24px; display: grid; gap: 12px; }
 .mock-retry-sections button {
   background: white;
