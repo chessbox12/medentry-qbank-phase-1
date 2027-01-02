@@ -7,6 +7,7 @@ import { isUnanswered } from './scoreIntegrity.js';
 import { assertValidQuestionResponse, isValidQuestionResponse, practiceVisits, SavedAnswerError, updatedFlags } from '../server/response-validation.js';
 import { AttemptCompleted, AttemptMissing, historySummary, practiceCoverage } from '../server/history.js';
 import { practiceClocks } from '../server/practice-clock.js';
+import { newestFirst } from './historyDate.js';
 import { practiceFilter } from '../server/practice-selection.js';
 import { activePracticeIds, completePassageGroups, retrySelection, leastSeenFirst, practiceAvailability, readableQuestion, readableReview, retryInventory, validateDmCategories, validatePracticeCount } from '../server/practice-selection.js';
 
@@ -498,13 +499,8 @@ function bootstrap(): Bootstrap {
     store.attempts = [...attempts];
     pendingExpiry = !writeAttempts(store, true);
   }
-  attempts.sort((left, right) => {
-    const leftTime = left.status === 'submitted' ? left.submittedAt ?? left.createdAt : left.updatedAt;
-    const rightTime = right.status === 'submitted' ? right.submittedAt ?? right.createdAt : right.updatedAt;
-    return rightTime.localeCompare(leftTime);
-  });
   const retry = retryInventory(sections, BANK_VERSION, activePracticeQuestion);
-  const history = attempts.map(attempt => historySummary(attempt, BANK_VERSION, retry.include(attempt), activePracticeQuestion));
+  const history = newestFirst(attempts).map(attempt => historySummary(attempt, BANK_VERSION, retry.include(attempt), activePracticeQuestion));
   return {
     ...(store.unreadable.length && { unreadableAttempts: store.unreadable.length }),
     ...(pendingExpiry && { pendingExpiry }),

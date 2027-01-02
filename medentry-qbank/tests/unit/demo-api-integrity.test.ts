@@ -940,6 +940,23 @@ describe('static demo attempt integrity', () => {
     expect(submitted.review?.map((question) => question.id)).toEqual(['fx-vr-02-v2', 'fx-vr-01']);
   });
 
+  it('orders mixed offsets by instant and keeps invalid submissions reviewable at the end', async () => {
+    const start = await demoApi.start({ activityType: 'practice', section: 'VR', questionCount: 1, mode: 'untimed' });
+    const row = await demoApi.submit(start.id);
+    const stored = JSON.stringify([
+      { ...row, id: 'impossible', submittedAt: '2027-02-29T00:00:00Z' },
+      { ...row, id: 'earlier', submittedAt: '2026-12-28T00:10:00+11:00' },
+      { ...row, id: 'unknown', submittedAt: null, createdAt: '2027-01-01T00:00:00Z' },
+      { ...row, id: 'later', submittedAt: '2026-12-27T13:20:00Z' },
+      { ...row, id: 'same-instant', submittedAt: '2026-12-28T00:20:00+11:00' },
+    ]);
+    localStorage.setItem(storageKey, stored);
+    const { attempts } = await demoApi.bootstrap();
+    expect(attempts.map(a => a.id)).toEqual(['later', 'same-instant', 'earlier', 'impossible', 'unknown']);
+    expect(localStorage.getItem(storageKey)).toEqual(stored);
+    expect((await demoApi.attempt('impossible')).review).toEqual(row.review);
+  });
+
   it('orders submitted history by submission time after older review metadata changes', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-27T01:00:00.000Z'));

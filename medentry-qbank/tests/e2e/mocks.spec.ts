@@ -1898,6 +1898,8 @@ test('Mock review opens the latest actual submission across offsets and malforme
     const attempt = body.attempts[0];
     body.attempts = [
       { ...attempt, id: 'missing-time', submittedAt: 'unknown' },
+      // Date.parse alone turns this into a newer submission on 1 March.
+      { ...attempt, id: 'invalid-leap-day', submittedAt: '2027-02-29T00:00:00-05:00' },
       { ...attempt, id: 'earlier', submittedAt: '2026-12-29T00:05:00+11:00' },
       { ...attempt, submittedAt: '2026-12-28T14:00:00Z' },
     ];
@@ -1906,7 +1908,15 @@ test('Mock review opens the latest actual submission across offsets and malforme
   await page.goto('/ucat/qbank/subtest-mocks');
   await page.getByRole('button', { name: 'Raw Score', exact: true }).click();
   await expect(page.locator('.mock-bar')).toHaveCount(2);
-  await page.locator('.mock-row.rehearsal').getByRole('button', { name: 'REVIEW' }).click();
+  const row = page.locator('.mock-row.rehearsal');
+  const past = row.getByRole('button', { name: 'Past attempts (3)' });
+  await past.click();
+  const previous = row.getByRole('group', { name: 'Previous submissions' });
+  await expect(previous.getByRole('button')).toHaveCount(3);
+  await expect(previous.getByRole('button', { name: /Submission date unavailable/ })).toHaveCount(2);
+  await past.press('Escape');
+  await expect(previous).toBeHidden();
+  await row.getByRole('button', { name: 'REVIEW' }).click();
   await page.getByRole('dialog', { name: 'Review Attempt' }).getByRole('button', { name: 'REVIEW' }).click();
   await expect(page).toHaveURL(new RegExp(`/results/${completed.id}$`));
 });

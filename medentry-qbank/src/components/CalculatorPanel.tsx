@@ -116,8 +116,13 @@ export function CalculatorPanel({ onClose, ref }: { onClose: () => void; ref?: R
     };
   }, []);
 
-  return <div ref={panel} className="calculator" role="dialog" aria-label="Calculator"
-    onKeyDown={handleKey} onFocus={() => { typing.current = false; }}>
+  // Clicking the readout or casing must keep keys inside the calculator.
+  // Otherwise C can select the underlying answer. Only keypad focus should
+  // restore native Enter activation after typing an expression.
+  return <div ref={panel} className="calculator" role="dialog" aria-label="Calculator" tabIndex={-1}
+    onKeyDown={handleKey} onFocus={event => {
+      if (event.target !== event.currentTarget) typing.current = false;
+    }}>
     <header onPointerDown={startDrag} onPointerMove={move}
       onPointerUp={stopDrag} onPointerCancel={stopDrag} onLostPointerCapture={stopDrag}>
       <svg aria-hidden="true" width="14" height="18" viewBox="0 0 14 18" fill="none" stroke="currentColor" strokeWidth="1.6">

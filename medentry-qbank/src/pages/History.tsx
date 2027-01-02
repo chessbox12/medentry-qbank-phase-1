@@ -12,6 +12,7 @@ import { hasValidScore } from '../scoreIntegrity';
 import { AttemptCompleted, AttemptMissing, historyCategoryId, historySearch, sectionForHistory } from '../../server/history';
 import type { ActivityType, Bootstrap, HistoryItem, Section } from '../types';
 import { historyQuestions, type HistoryQuestion } from '../historyQuestions';
+import { parseHistoryDate } from '../historyDate';
 import { historySelection, rememberHistory } from '../historyReturn';
 import { connected, usePack } from '../fullMock/pack';
 import { PrivateRow as LocalRow } from '../fullMock/Mock.jsx';
@@ -659,18 +660,6 @@ function historyDateKey(value: string | null | undefined) {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${date.getFullYear()}-${month}-${day}`;
-}
-
-function parseHistoryDate(value: string | null | undefined) {
-  if (typeof value !== 'string') return null;
-  // Validate the recorded day before applying its time zone. JavaScript rolls
-  // 29 February of a non-leap year into March, creating false filter matches.
-  const day = value.match(/^\d{4}-\d{2}-\d{2}(?=$|[T ])/i)?.[0];
-  if (!day) return null;
-  const calendar = new Date(day);
-  if (!Number.isFinite(calendar.getTime()) || !calendar.toISOString().startsWith(day)) return null;
-  const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? date : null;
 }
 
 function historyDateParts(value: string | null, includeTime = false) {

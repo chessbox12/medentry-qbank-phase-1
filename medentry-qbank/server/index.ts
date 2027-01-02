@@ -8,6 +8,7 @@ import type { ActivityType, Attempt, ResponseValue, Section } from '../src/types
 import { assertMockSection, MockSectionConflict } from './mock-section.js';
 import { assertValidQuestionResponse, practiceVisits, updatedFlags } from './response-validation.js';
 import { practiceClocks } from './practice-clock.js';
+import { newestFirst } from '../src/historyDate.js';
 import { practiceFilter, rankCompletePassages } from './practice-selection.js';
 import { AttemptCompleted, AttemptMissing, historySummary, practiceCoverage } from './history.js';
 import { databaseIdentity, db, resetForTests } from './db.js';
@@ -511,14 +512,10 @@ if (process.env.NODE_ENV === 'test') {
 app.get('/api/bootstrap', (_req, res) => {
   const rows = db.prepare('SELECT * FROM attempts').all() as Row[];
   const retry = retryInventory(sections, BANK_VERSION, selectionMetadata);
-  const attempts = rows.map((raw) => {
+  const attempts = newestFirst(rows.map((raw) => {
     const attempt = attemptFromRow(expireIfNeeded(raw));
     return historySummary(attempt, BANK_VERSION, retry.include(attempt), selectionMetadata);
-  }).sort((left, right) => {
-    const leftTime = left.status === 'submitted' ? left.submittedAt ?? left.createdAt ?? '' : left.updatedAt ?? '';
-    const rightTime = right.status === 'submitted' ? right.submittedAt ?? right.createdAt ?? '' : right.updatedAt ?? '';
-    return rightTime.localeCompare(leftTime);
-  });
+  }));
   res.json({
     bankVersion: BANK_VERSION,
     importedSections: sections.filter(section => isImportedSection(section)),

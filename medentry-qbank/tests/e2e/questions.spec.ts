@@ -1776,6 +1776,46 @@ test('QR calculator keeps physical Enter across a drag and recovers input after 
   }
 });
 
+test('QR calculator keeps keyboard input inside its display and casing after resize', async ({ page, request }) => {
+  const api = 'http://127.0.0.1:4173/api';
+  const started = await request.post(`${api}/attempts`, {
+    data: { activityType: 'practice', section: 'QR', questionCount: 4, mode: 'untimed' },
+  });
+  expect(started.ok()).toBeTruthy();
+  const { id } = await started.json() as Attempt;
+  const trigger = page.getByRole('button', { name: 'Open calculator' });
+  const panel = page.getByRole('dialog', { name: 'Calculator' });
+  const display = panel.locator('.calculator-display');
+  try {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    for (const screen of ['Exam', 'Review']) {
+      if (screen === 'Review') expect((await request.post(`${api}/attempts/${id}/submit`)).ok()).toBeTruthy();
+      await page.setViewportSize({ width: 1280, height: 920 });
+      await page.goto(screen === 'Exam' ? `/attempt/${id}` : `/review/${id}/1`);
+      await trigger.click();
+      for (const key of ['7', '-', '2']) await page.keyboard.press(key);
+      await display.click();
+      await expect(panel).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(display).toHaveText('5');
+      await page.setViewportSize({ width: 568, height: 320 });
+      await trigger.focus();
+      await panel.locator('.calculator-model').click();
+      await expect(panel).toBeFocused();
+      await page.keyboard.press('c');
+      await expect(display).toHaveText('0');
+      if (screen === 'Exam') await expect(page.locator('.option-row input:checked')).toHaveCount(0);
+      const five = panel.getByRole('button', { name: '5', exact: true });
+      await five.press('Enter');
+      await expect(display).toHaveText('5');
+      await page.keyboard.press('Escape');
+      await expect(trigger).toBeFocused();
+    }
+  } finally {
+    expect((await request.post(`${api}/test/reset`)).ok()).toBeTruthy();
+  }
+});
+
 test('QR calculator ignores a second pointer and releases ownership on cancel, resize and blur', async ({ page, request }) => {
   const api = 'http://127.0.0.1:4173/api';
   const started = await request.post(`${api}/attempts`, {

@@ -11,6 +11,7 @@ import { Shell, SectionIcon, sectionNames } from '../components/Shell';
 import { VuePracticeTests } from '../components/VuePracticeTests';
 import { useAppState } from '../context';
 import { ReviewAttempt } from '../components/HistoryRetry';
+import { parseHistoryDate } from '../historyDate';
 import { mockSections, subtestReferences } from '../mockCatalog';
 import { hasValidScore } from '../scoreIntegrity';
 import { AttemptCompleted, AttemptMissing } from '../../server/history';
@@ -21,8 +22,7 @@ type MockFilter = typeof mockFilters[number];
 const fullReferences = ['#E15', '#E83', '#E67', '#E36', '#E80', '#E31', '#E72', '#E85', '#E42', '#E45', '#E20', '#E95', '#E63', '#E05', '#E99', '#E47', '#E19', '#E53', '#E01', '#E07', '#E50', '#E86', '#E87', '#E91', '#E90'];
 
 function submissionTime(attempt: HistoryItem) {
-  const time = Date.parse(attempt.submittedAt ?? '');
-  return Number.isFinite(time) ? time : Number.NEGATIVE_INFINITY;
+  return parseHistoryDate(attempt.submittedAt)?.getTime() ?? Number.NEGATIVE_INFINITY;
 }
 
 function matchesRehearsal(attempt: HistoryItem, definition: Definition) {
