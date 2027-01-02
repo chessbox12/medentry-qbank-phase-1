@@ -4,18 +4,25 @@ import { join } from 'node:path';
 import { pearsonUrls } from '../pearson-check.js';
 
 const base = '/medentry-qbank-phase-1';
+const inventory = ['dist/question-counts/index.html', 'dist/question-counts/counts.json'];
 
-test('the Pages build contains only the compiled client and synthetic practice bank', () => {
+test('the Pages build contains only the client, synthetic practice bank and public counts', () => {
   // This runs before Pages adds its 404 copy and revision file. Validate
   // every entry, even files that are never linked in the UI. Never print
   // the contents or paths of unexpected files to public CI logs.
   const root = readdirSync('dist', { withFileTypes: true });
-  expect(root.length).toBe(2);
+  expect(root.length).toBe(3);
   expect(root.some(item => item.name === 'index.html' && item.isFile())).toBe(true);
   expect(root.some(item => item.name === 'assets' && item.isDirectory())).toBe(true);
+  expect(root.some(item => item.name === 'question-counts' && item.isDirectory())).toBe(true);
+  const reports = readdirSync('dist/question-counts', { withFileTypes: true });
+  expect(reports.length).toBe(inventory.length);
+  for (const path of inventory) {
+    expect(reports.some(item => item.isFile() && 'dist/question-counts/' + item.name === path)).toBe(true);
+  }
   const chunks = readdirSync('dist/assets', { withFileTypes: true });
   expect(chunks.every(item => item.isFile() && /^[\w-]+-[\w-]{8}\.(js|css)$/.test(item.name))).toBe(true);
-  const client = ['dist/index.html', ...chunks.map(item => join('dist/assets', item.name))]
+  const client = ['dist/index.html', ...inventory, ...chunks.map(item => join('dist/assets', item.name))]
     .map(path => readFileSync(path, 'utf8')).join('\n');
   const forbidden = [
     /data\/imported|imported-question-assets|evaluation\/(?:local|reference|diffs)/i,
@@ -29,7 +36,7 @@ test('the Pages build contains only the compiled client and synthetic practice b
 test('published chunks allow only the four Pearson launch links and make no external requests on load', async ({ page }) => {
   const assets = readdirSync('dist/assets').filter(name => /\.(?:js|css)$/.test(name));
   expect(assets.length).toBeGreaterThan(1);
-  for (const path of ['dist/index.html', ...assets.map(name => join('dist/assets', name))]) {
+  for (const path of ['dist/index.html', ...inventory, ...assets.map(name => join('dist/assets', name))]) {
     let source = readFileSync(path, 'utf8');
     for (const url of pearsonUrls) {
       for (const quote of ['"', "'", '`']) source = source.replaceAll(quote + url + quote, '""');
