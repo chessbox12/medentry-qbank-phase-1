@@ -188,7 +188,8 @@ test('admissions filters, shortlist, reflections and experience journal stay loc
   await expect(results).toHaveCount(1);
   await results.getByRole('checkbox').check();
   await page.reload();
-  await panel.getByLabel('Show Selected').check();
+  await panel.getByRole('button', { name: 'Show Selected' }).click();
+  await expect(panel.getByRole('button', { name: 'Show All' })).toBeVisible();
   await expect(results).toHaveCount(1);
   await expect(results).toContainText('DDS');
   await panel.getByRole('button', { name: 'Reset filters' }).click();
@@ -224,4 +225,103 @@ test('admissions filters, shortlist, reflections and experience journal stay loc
   await button('Confirm delete').click();
   await expect(panel.getByText('No experiences saved yet.')).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+});
+
+test('shortlists and reflections preserve edits from another tab without overwriting conflicts', async ({ page, context }) => {
+  const second = await context.newPage();
+  const panel = (tab: Page) => tab.locator('.teach-page');
+  const action = (tab: Page, name: string) => panel(tab).getByRole('button', { name, exact: true }).click();
+  const course = (tab: Page, name: RegExp) => panel(tab).getByRole('checkbox', { name });
+  const reflection = (tab: Page) => panel(tab).getByLabel('Your reflection');
+  for (const tab of [page, second]) {
+    await tab.goto(admissions + 'new-guide');
+    await expect(panel(tab).locator('.admission-school')).toHaveCount(7);
+  }
+  await course(page, /Select Monash University/).check();
+  await expect(course(second, /Select Monash University/)).toBeChecked();
+  await course(second, /Select Griffith University Dentistry/).check();
+  await expect(course(page, /Select Griffith University Dentistry/)).toBeChecked();
+  await page.reload();
+  await action(page, 'Show Selected');
+  await expect(panel(page).locator('.admission-school')).toHaveCount(2);
+  for (const tab of [page, second]) {
+    await tab.goto(admissions + 'work-experience');
+    await action(tab, 'Virtual work experience');
+  }
+  await reflection(page).fill('First draft');
+  await action(second, 'Next');
+  await reflection(second).fill('Second draft');
+  await action(second, 'Save reflections');
+  await action(page, 'Save reflections');
+  await action(page, 'Next');
+  await expect(reflection(page)).toHaveValue('Second draft');
+  await reflection(page).fill('New saved version');
+  await action(page, 'Save reflections');
+  await reflection(second).fill('Keep this edit visible');
+  await action(second, 'Save reflections');
+  await expect(panel(second).getByRole('alert')).toContainText('Another tab changed');
+  await expect(panel(second).getByText(/Reflections saved/)).toHaveCount(0);
+  await expect(reflection(second)).toHaveValue('Keep this edit visible');
+  await page.reload();
+  await action(page, 'Virtual work experience');
+  await expect(reflection(page)).toHaveValue('First draft');
+  await action(page, 'Next');
+  await expect(reflection(page)).toHaveValue('New saved version');
+});
+
+test('unreadable Admissions storage preserves existing records and keeps unsaved edits visible', async ({ page }) => {
+  const panel = page.locator('.teach-page');
+  await page.goto(admissions + 'new-guide');
+  await page.evaluate(() => {
+    localStorage.setItem('ucat.admissions.selected.v1', '{bad');
+    localStorage.setItem('ucat.work.notes', JSON.stringify(['older', 3, 'entry']));
+  });
+  await page.reload();
+  await expect(panel.getByRole('alert')).toContainText('shortlist');
+  const first = panel.getByRole('checkbox', { name: /Select Monash University/ });
+  await first.check();
+  await expect(first).toBeChecked();
+  await expect(panel.getByRole('alert')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('ucat.admissions.selected.v1'))).toBe('{bad');
+  await page.goto(admissions + 'work-experience');
+  await panel.getByRole('button', { name: 'Virtual work experience' }).click();
+  await expect(panel.getByRole('alert')).toContainText('Copy your notes');
+  await panel.getByLabel('Your reflection').fill('Keep this draft');
+  await panel.getByRole('button', { name: 'Save reflections' }).click();
+  await expect(panel.getByLabel('Your reflection')).toHaveValue('Keep this draft');
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await expect(panel.getByText(/Reflections saved/)).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('ucat.work.notes'))).toBe(JSON.stringify(['older', 3, 'entry']));
+});
+
+test('failed Admissions writes keep unsaved choices and drafts available for the next save', async ({ page }) => {
+  await page.addInitScript(() => {
+    const write = Storage.prototype.setItem;
+    const failOnce = new Set(['ucat.admissions.selected.v1', 'ucat.work.notes']);
+    Storage.prototype.setItem = function (key, value) {
+      if (failOnce.delete(key)) throw new DOMException('Synthetic full storage', 'QuotaExceededError');
+      write.call(this, key, value);
+    };
+  });
+  const panel = page.locator('.teach-page');
+  await page.goto(admissions + 'new-guide');
+  await panel.getByRole('checkbox', { name: /Select Monash University/ }).check();
+  await expect(panel.getByRole('alert')).toContainText('shortlist');
+  await panel.getByRole('checkbox', { name: /Select Griffith University Dentistry/ }).check();
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  await page.reload();
+  await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  await page.goto(admissions + 'work-experience');
+  await panel.getByRole('button', { name: 'Virtual work experience' }).click();
+  await panel.getByLabel('Your reflection').fill('Retry this reflection');
+  const save = panel.getByRole('button', { name: 'Save reflections' });
+  await save.click();
+  await expect(panel.getByRole('alert')).toContainText('Could not save');
+  await expect(panel.getByLabel('Your reflection')).toHaveValue('Retry this reflection');
+  await save.click();
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  await expect(panel.getByRole('status')).toContainText('Reflections saved');
+  await page.reload();
+  await panel.getByRole('button', { name: 'Virtual work experience' }).click();
+  await expect(panel.getByLabel('Your reflection')).toHaveValue('Retry this reflection');
 });

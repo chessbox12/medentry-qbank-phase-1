@@ -70,7 +70,53 @@
 .admission-steps [aria-current=step] { font-weight: 600; background: #fdf0ef; color: #b1332b; }
 .admission-steps button:disabled { cursor: default; }
 .admission-study summary { cursor: pointer; font-weight: 600; padding: 12px 0; }
-.admission-filter { margin-top: 12px; }
+.teach-page h1.admission-guide-title { padding: 0; margin-bottom: 24px; }
+.admission-study.admission-guide { max-width: none; }
+.admission-guide .admission-search {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 16px;
+  border: 1px solid #a0a0a0;
+  border-radius: 6px;
+  background: #fff;
+}
+.admission-guide .admission-search:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+.admission-guide .admission-search input[type=search] {
+  height: 48px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  line-height: 24px;
+}
+.teach-page .admission-guide p.admission-filter-label { margin: 24px 0 32px; font-size: 16px; font-weight: 600; line-height: 20px; }
+.admission-guide .admission-filter {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 103.44px;
+  gap: 16px;
+  align-items: center;
+}
+.admission-guide .admission-filter select {
+  height: 46px;
+  padding: 10px 16px;
+  border: 1px solid #a0a0a0;
+  border-radius: 6px;
+  line-height: 24px;
+}
+.admission-filter .admission-toggle {
+  padding: 0;
+  margin-left: 12px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-align: left;
+}
+@container teaching (max-width: 720px) {
+  .teach-page h1.admission-guide-title { font-size: 20px; line-height: 28px; }
+  .admission-guide .admission-filter { grid-template-columns: minmax(0, 1fr); gap: 48px; }
+  .admission-filter .admission-toggle { margin: 0; justify-self: start; }
+}
 .admission-school-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 0 18px; }
 .admission-log .admission-school { display: flex; align-items: center; gap: 12px; font-size: 16px; cursor: pointer; }
 .admission-school input { width: 20px; height: 20px; flex: none; accent-color: var(--red-dark); }

@@ -2335,18 +2335,26 @@ test('Results and Review recover from an initial attempt-load failure without a 
 
   await page.goto(`/results/${attemptId}`);
   await expect(page.getByRole('alert')).toHaveText('Synthetic results load failed');
+  const resultsDocument = await page.evaluate(() => performance.timeOrigin);
   allowLoad.results = true;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('alert')).toHaveText('Synthetic results load failed');
   await page.getByRole('button', { name: 'TRY AGAIN' }).click();
   await expect(page.getByRole('heading', { name: 'Verbal Reasoning #1' })).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/results/${attemptId}$`));
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(resultsDocument);
 
   destination = 'review';
   await page.goto(`/review/${attemptId}/1`);
   await expect(page.getByRole('alert')).toHaveText('Synthetic review load failed');
+  const reviewDocument = await page.evaluate(() => performance.timeOrigin);
   allowLoad.review = true;
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(page.getByRole('alert')).toHaveText('Synthetic review load failed');
   await page.getByRole('button', { name: 'TRY AGAIN' }).click();
   await expect(page.getByRole('heading', { name: /MedEntry QBank \(Verbal Reasoning #1\)/ })).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/review/${attemptId}/1$`));
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(reviewDocument);
   expect(failures.results).toBeGreaterThanOrEqual(1);
   expect(failures.review).toBeGreaterThanOrEqual(1);
 });
@@ -2369,6 +2377,42 @@ test('Results shows unavailable date and timing instead of rendering malformed a
   await expect(date.locator('strong')).toHaveText('Unavailable');
   await expect(timing.locator('strong')).toHaveText('Unavailable');
   await expect(page.locator('.attempt-summary')).not.toContainText('Invalid Date');
+});
+
+test.describe('Results in a time zone west of UTC', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' });
+
+  test('Results rejects damaged timestamps and unsafe seconds while preserving local days and offsets on reload', async ({ page, request }) => {
+    const attempt = await submittedQrPractice(request);
+    let metadata = { submittedAt: '2026-02-30T12:10:15Z', elapsedSeconds: Number.MAX_SAFE_INTEGER + 1 };
+    await page.route(`**/api/attempts/${attempt.id}`, route => route.fulfill({
+      json: { ...attempt, ...metadata, timingVersion: 1 },
+    }));
+    const details = page.locator('.attempt-summary > div');
+    const date = details.filter({ hasText: 'Date' }).locator('strong');
+    const time = details.filter({ hasText: 'Time Taken' }).locator('strong');
+    await page.goto(`/results/${attempt.id}`);
+    await expect(date).toHaveText('Unavailable');
+    await expect(time).toHaveText('Unavailable');
+
+    // The two valid clocks represent midnight on the 26th locally, then
+    // 00:20 in Melbourne (05:20 the previous day in Los Angeles).
+    const [local, offset] = await page.evaluate(() => [new Date(2026, 11, 26), new Date(2026, 11, 25, 5, 20)]
+      .map(d => d.toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })));
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const [submittedAt, elapsedSeconds, expectedDate, expectedTime] of [
+      ['2026-12-26', 0, local, '0 seconds'],
+      ['2026-12-26 (broken)', 61, 'Unavailable', '1 min, 1 second'],
+      ['2026-12-26 00:20:00+1100', 1.5, offset, 'Unavailable'],
+      ['0', 2, 'Unavailable', '2 seconds'],
+    ] as const) {
+      metadata = { submittedAt, elapsedSeconds };
+      await page.reload();
+      await expect(date).toHaveText(expectedDate);
+      await expect(time).toHaveText(expectedTime);
+      await expect(page.locator('.timing-chart a').first()).toHaveAttribute('href', `/review/${attempt.id}/1`);
+    }
+  });
 });
 
 test('Results opens the new retry while History is pending and keeps edits after a refresh failure', async ({ page, request }) => {

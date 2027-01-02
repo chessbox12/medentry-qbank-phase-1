@@ -1220,6 +1220,88 @@ test.describe('University Admissions', () => {
     await expect(page).toHaveURL('/ucat/qbank/practice/subtest');
   });
 
+  test('Admissions Guide keeps the search and three filters aligned through phone and desktop resizes', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/university-admission/new-guide');
+    const panel = page.locator('.teach-page');
+    const title = panel.getByRole('heading', { name: 'University Admissions Guide', exact: true });
+    const search = panel.locator('.admission-search');
+    const filters = panel.getByRole('combobox');
+    await expect(search.getByRole('searchbox', { name: 'Search', exact: true })).toBeVisible();
+    await expect(panel.getByText('Filter by:', { exact: true })).toBeVisible();
+    await expect(filters).toHaveCount(3);
+    // Introductory copy is local. Measure the controls relative to each other.
+    for (const width of [1280, 390, 320, 1280]) {
+      await page.setViewportSize({ width, height: width === 1280 ? 720 : 844 });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+      await expect(panel.getByRole('button', { name: 'Show Selected' })).toBeVisible();
+      if (width === 320) continue;
+      const desktop = width === 1280;
+      const bounds = desktop ? { x: 312, width: 912 } : { x: 40, width: 310 };
+      await expect.poll(() => title.boundingBox()).toEqual({ ...bounds, y: desktop ? 112 : 96, height: desktop ? 32 : 28 });
+      await expect(title).toHaveCSS('font-size', desktop ? '24px' : '20px');
+      await expect(title).toHaveCSS('line-height', desktop ? '32px' : '28px');
+      await expect(title).toHaveCSS('font-weight', '600');
+      await expect.poll(() => search.boundingBox()).toMatchObject({ ...bounds, height: 50 });
+      await expect(search).toHaveCSS('border-top-color', 'rgb(160, 160, 160)');
+      for (const filter of await filters.all()) {
+        await expect.poll(() => filter.boundingBox()).toMatchObject(desktop ? { height: 46 } : { ...bounds, height: 46 });
+        await expect(filter).toHaveCSS('font-size', '16px');
+        await expect(filter).toHaveCSS('padding', '10px 16px');
+        await expect(filter).toHaveCSS('border-top-color', 'rgb(160, 160, 160)');
+      }
+      await expect.poll(() => filters.evaluateAll(items => {
+        const positions = items.map(item => item.getBoundingClientRect().top);
+        return positions.map(y => y - positions[0]);
+      })).toEqual(desktop ? [0, 0, 0] : [0, 94, 188]);
+    }
+  });
+
+  test('Admissions Guide combines filters and restores a keyboard-selected shortlist after reload', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/university-admission/new-guide');
+    const panel = page.locator('.teach-page');
+    const search = panel.getByRole('searchbox', { name: 'Search', exact: true });
+    const schools = panel.locator('.admission-school');
+    const button = (name: string) => panel.getByRole('button', { name, exact: true });
+    const filters = ['All Courses', 'All States', 'All Entries'].map(name => panel.getByRole('combobox', { name, exact: true }));
+    await expect(schools).toHaveCount(7);
+    await search.fill('synthetic-no-match');
+    await expect(schools).toHaveCount(0);
+    await expect(panel.getByText(/No courses match these filters/)).toBeVisible();
+    await button('Reset filters').press('Enter');
+    await expect(search).toHaveValue('');
+    await expect(schools).toHaveCount(7);
+    await search.fill('Melbourne');
+    await expect(schools).toHaveCount(2);
+    for (const filter of filters) {
+      await page.keyboard.press('Tab');
+      await expect(filter).toBeFocused();
+    }
+    await filters[0].selectOption('Dentistry');
+    await filters[1].selectOption('VIC');
+    await filters[2].selectOption('School leaver');
+    await expect(schools).toHaveCount(0);
+    await filters[2].selectOption('Graduate');
+    await expect(schools).toHaveCount(1);
+    await expect(schools).toContainText('DDS');
+    await schools.getByRole('checkbox').press('Space');
+    await expect(schools.getByRole('checkbox')).toBeChecked();
+    await page.reload();
+    await button('Show Selected').press('Enter');
+    await expect(schools).toHaveCount(1);
+    await expect(schools).toContainText('DDS');
+    await expect(schools.getByRole('checkbox')).toBeChecked();
+    await button('Show All').press('Space');
+    await expect(schools).toHaveCount(7);
+    await button('Show Selected').press('Enter');
+    await schools.getByRole('checkbox').press('Space');
+    await expect(schools).toHaveCount(0);
+    await button('Reset filters').click();
+    await expect(schools).toHaveCount(7);
+    await expect(schools.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  });
+
   for (const { title, base, count } of admissionsReaders) {
     test(title + ' keeps every reading local through selection, reload and mobile navigation', async ({ page }) => {
       const external: string[] = [];

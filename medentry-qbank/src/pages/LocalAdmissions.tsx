@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Search } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { Shell } from '../components/Shell';
 import { admissionsBase, introductionPath, writtenPath } from '../admissions';
@@ -23,33 +24,68 @@ const courseIds = courses.map(c => c.join('|'));
 const selectionKey = 'ucat.admissions.selected.v1';
 const filters = ['All Courses', 'All States', 'All Entries'];
 
+// Missing storage starts empty. A failed read must never permit a replacement
+// write over an existing shortlist or a set of reflections.
+function readStrings(key: string, missing: string[] = []): string[] | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return missing;
+    const value: unknown = JSON.parse(raw);
+    if (Array.isArray(value) && value.every(item => typeof item === 'string')) return value;
+  } catch { /* Keep the current screen usable without overwriting storage. */ }
+  return null;
+}
+
+function selectedCourses(saved: string[], edits: Map<string, boolean>) {
+  const next = new Set(saved);
+  for (const [id, checked] of edits) {
+    if (checked) next.add(id);
+    else next.delete(id);
+  }
+  return [...next];
+}
+
 function Guide() {
   const [query, setQuery] = useState('');
   const [criteria, setCriteria] = useState(['', '', '']);
   const [onlySaved, setOnlySaved] = useState(false);
-  const [error, setError] = useState(false);
-  const [selection, setSelection] = useState<string[]>(() => {
-    try {
-      const saved: unknown = JSON.parse(localStorage.getItem(selectionKey) || '[]');
-      return Array.isArray(saved) ? courseIds.filter(id => saved.includes(id)) : [];
-    } catch { return []; }
-  });
+  const [saved, setSaved] = useState(() => readStrings(selectionKey));
+  const [error, setError] = useState(saved === null);
+  const edits = useRef(new Map<string, boolean>());
+  const selection = courseIds.filter(id => saved?.includes(id));
+  useEffect(() => {
+    const refresh = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== selectionKey) return;
+      const latest = readStrings(selectionKey);
+      if (latest) setSaved(selectedCourses(latest, edits.current));
+      setError(!latest || edits.current.size > 0);
+    };
+    window.addEventListener('storage', refresh);
+    return () => window.removeEventListener('storage', refresh);
+  }, []);
   const displayed = courses.filter(c => (!onlySaved || selection.includes(c.join('|')))
     && criteria.every((filter, i) => !filter || c[i + 1] === filter)
     && query.toLowerCase().trim().split(/\s+/).every(term => c.join(' ').toLowerCase().includes(term)));
-  function toggle(id: string) {
-    const next = selection.includes(id) ? selection.filter(x => x !== id) : [...selection, id];
-    setSelection(next);
+  function toggle(id: string, checked: boolean) {
+    edits.current.set(id, checked);
+    const latest = readStrings(selectionKey);
+    const next = selectedCourses(latest ?? saved ?? [], edits.current);
+    setSaved(next);
+    if (!latest) return setError(true);
     try {
       localStorage.setItem(selectionKey, JSON.stringify(next));
+      edits.current.clear();
       setError(false);
     } catch { setError(true); }
   }
   return <>
-    <h1>Admissions Guide</h1>
-    <div className="admission-study">
+    <h1 className="admission-guide-title">University Admissions Guide</h1>
+    <div className="admission-study admission-guide">
       <p>Build a shortlist from these planning examples. Check current entry pathways, dates and requirements with each university.</p>
-      <label>Search<input type="search" placeholder="Search" value={query} onChange={e => setQuery(e.target.value)} /></label>
+      <label className="admission-search"><Search size={24} aria-hidden="true" />
+        <input type="search" aria-label="Search" placeholder="Search" value={query} onChange={e => setQuery(e.target.value)} />
+      </label>
+      <p className="admission-filter-label">Filter by:</p>
       <div className="admission-grid admission-filter">
         {filters.map((name, i) => <label key={name}><span className="visually-hidden">{name}</span>
           <select value={criteria[i]} onChange={e => setCriteria(criteria.map((x, j) => j === i ? e.target.value : x))}>
@@ -57,14 +93,15 @@ function Guide() {
             {[...new Set(courses.map(c => c[i + 1]))].sort().map(option => <option key={option}>{option}</option>)}
           </select>
         </label>)}
+        <button className="text-button admission-toggle" onClick={() => setOnlySaved(value => !value)}>
+          {onlySaved ? 'Show All' : 'Show Selected'}
+        </button>
       </div>
       <div className="admission-actions">
-        <label className="admission-option"><input type="checkbox" checked={onlySaved}
-          onChange={e => setOnlySaved(e.target.checked)} /> Show Selected</label>
         <button className="text-button" onClick={() => { setCriteria(['','','']); setQuery(''); setOnlySaved(false); }}>Reset filters</button>
         <span role="status">{displayed.length} {displayed.length===1?'result':'results'} · {selection.length} selected</span>
       </div>
-      {error && <p role="alert">Your selection is available until you leave this page. Browser storage is unavailable.</p>}
+      {error && <p role="alert">Your shortlist could not be read or saved. New selections are only available on this page.</p>}
       {!displayed.length && <p>No courses match these filters. Try a different search or reset the filters.</p>}
     </div>
     <div className="admission-school-grid">
@@ -72,7 +109,7 @@ function Guide() {
         const [school, subject, state, entry, degree] = course;
         const id = course.join('|');
         return <article className="admission-log" key={id}>
-          <label className="admission-school"><input type="checkbox" checked={selection.includes(id)} onChange={() => toggle(id)}
+          <label className="admission-school"><input type="checkbox" checked={selection.includes(id)} onChange={event => toggle(id, event.target.checked)}
             aria-label={'Select ' + course.join(' ')} /> {school} - {degree}</label>
           <p>{subject} · {state} · {entry}</p>
           <details><summary>Application checklist</summary>
@@ -91,19 +128,54 @@ const work = [
   ['Community outreach', 'Attendance at a workshop keeps falling even though residents say they want the service. What questions should you ask before changing the programme?', 'Ask attendees and non-attendees about transport, timing, language and access. Compare their answers before selecting a change.'],
 ];
 
+const reflectionsKey = 'ucat.work.notes';
+const emptyNotes = work.map(() => '');
+const storageWarning = 'Could not access saved reflections. Copy your notes before leaving.';
+
+function readNotes() {
+  const values = readStrings(reflectionsKey, emptyNotes);
+  return values?.length === work.length && values.every(text => text.length <= 4000) ? values : null;
+}
+
 function WorkExperience() {
   const [step, setStep] = useState(-1);
-  const [notes, setNotes] = useState(['','','']);
+  const original = useRef<string[] | null>(null);
+  const [notes, setNotes] = useState(emptyNotes);
   const [saved, setSaved] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key === null || event.key === reflectionsKey) setSaved(false);
+    };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, []);
+  function saveNotes() {
+    setSaved(false);
+    const base = original.current;
+    const latest = readNotes();
+    if (!base || !latest) return setError(storageWarning);
+    // Preserve changes from other tabs to prompts the learner hasn't edited.
+    if (notes.some((text, i) => text !== base[i] && latest[i] !== base[i] && text !== latest[i])) {
+      return setError('Another tab changed the same reflection. Copy your edits before reloading. Nothing was overwritten.');
+    }
+    const next = notes.map((text, i) => text === base[i] ? latest[i] : text);
+    try {
+      localStorage.setItem(reflectionsKey, JSON.stringify(next));
+      original.current = next;
+      setNotes(next);
+      setError('');
+      setSaved(true);
+    } catch { setError('Could not save reflections. Copy your notes before leaving.'); }
+  }
   return <div className="admission-study">
     <h1>Virtual Work Experience</h1>
     <p>Explore three fictional workplace situations. These exercises are for reflection only and do not count as placement hours.</p>
     {step === -1 ? <button className="button primary" onClick={() => {
-      try {
-        const stored: unknown = JSON.parse(localStorage.getItem('ucat.work.notes') || 'null');
-        if (Array.isArray(stored) && stored.length === work.length && stored.every(x => typeof x === 'string')) setNotes(stored);
-      } catch { setError(true); }
+      const initial = readNotes();
+      original.current = initial;
+      if (initial) setNotes(initial);
+      else setError(storageWarning);
       setStep(0);
     }}>Virtual work experience</button> : <>
       <div className="admission-steps">{work.map(([name], i) => <button key={name} aria-current={step === i ? 'step' : undefined}
@@ -117,15 +189,12 @@ function WorkExperience() {
       </article>
       <div className="admission-actions">
         {step > 0 && <button className="button" onClick={() => setStep(step - 1)}>Previous</button>}
-        <button className="button primary" onClick={() => {
-          try { localStorage.setItem('ucat.work.notes', JSON.stringify(notes)); setSaved(true); setError(false); }
-          catch { setError(true); }
-        }}>Save reflections</button>
+        <button className="button primary" onClick={saveNotes}>Save reflections</button>
         {step + 1 < work.length ? <button className="button" onClick={() => setStep(step + 1)}>Next</button>
           : <Link to={journal}>Open Extra Experiences</Link>}
       </div>
       {saved && <p role="status">Reflections saved in this browser.</p>}
-      {error && <p role="alert">Storage unavailable. Copy your notes before leaving.</p>}
+      {error && <p role="alert">{error}</p>}
     </>}
   </div>;
 }

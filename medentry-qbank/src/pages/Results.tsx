@@ -4,6 +4,7 @@ import { Link, Outlet, useLocation, useNavigate, useNavigationType, useOutletCon
 import { api } from "../api";
 import { Shell, sectionNames } from "../components/Shell";
 import { useAppState } from "../context";
+import { parseHistoryDate } from "../historyDate";
 import { canPracticeAgain, continuationPath } from "../practiceContinuation";
 import { submittedQuestions } from "../reviewSnapshot";
 import { displayDuration, readDurations } from "../questionTiming";
@@ -200,6 +201,7 @@ export function Results() {
   const subtest = attempt.activityType === 'subtest';
   const retryReason = !score || !retryAvailable ? 'Retry is unavailable for this saved attempt.'
     : score.correct === score.possible ? 'All questions were correct. There are no questions to retry.' : '';
+  const submittedAt = parseHistoryDate(attempt.submittedAt);
   const legacyTiming = attempt.timingVersion !== 1;
   const times = readDurations(attempt.id);
   const percent = score?.possible
@@ -267,10 +269,10 @@ export function Results() {
               <span>
                 Date
                 <strong>
-                  {hasValidDate(attempt.submittedAt) ? new Date(attempt.submittedAt).toLocaleString("en-AU", {
+                  {submittedAt?.toLocaleString("en-AU", {
                     dateStyle: "medium",
                     timeStyle: "short",
-                  }) : "Unavailable"}
+                  }) ?? "Unavailable"}
                 </strong>
               </span>
             </div>
@@ -559,10 +561,6 @@ function formatDuration(seconds: number) {
   return `${mins ? `${mins} min${mins === 1 ? "" : "s"}, ` : ""}${rest} second${rest === 1 ? "" : "s"}`;
 }
 
-function hasValidDate(value: string | null | undefined): value is string {
-  return typeof value === "string" && value.trim().length > 0 && Number.isFinite(Date.parse(value));
-}
-
 function hasValidElapsedSeconds(value: number): boolean {
-  return Number.isInteger(value) && value >= 0;
+  return Number.isSafeInteger(value) && value >= 0;
 }
