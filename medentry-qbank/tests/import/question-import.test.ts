@@ -6,7 +6,7 @@ import { createQuestionSource } from '../../server/question-source.js';
 import type { SourceRecord, ValidationManifest } from '../../scripts/question-import/contract.js';
 import { parseImportJson } from '../../scripts/question-import/contract.js';
 import { importSource, resolveImportCliOutputs } from '../../scripts/question-import/import-bank.js';
-import { assertOutputWithin, auditSource, candidateManifest, recordsFromRoot, resolveAuditCliOutput } from '../../scripts/question-import/validate.js';
+import { assertOutputWithin, auditSource, candidateManifest, displayText, recordsFromRoot, resolveAuditCliOutput } from '../../scripts/question-import/validate.js';
 
 function cleanRecord(): SourceRecord {
   return {
@@ -764,6 +764,76 @@ describe('private question import boundary', () => {
     const statements = Array.from({ length: 5 }, (_, index) => ({ statement: `S${index}`, answer: 'Yes' }));
     const record = { ...cleanRecord(), format: 'five_yes_no', images: [], choices: {}, statements: [...statements, null] };
     expect(auditSource([record], 'DM')[0].reasons).toContain('incomplete-five-statement-answer');
+  });
+
+  it('compares line-break hints without changing visible units, punctuation or embedded joiners', () => {
+    expect(displayText(' \u200b\u200d\ufe0f\u2060 ')).toBe('');
+    expect(displayText(' A\u200b\u0301\u2060   mL! ')).toBe('Á mL!');
+    for (const text of ['10 µL', '−2.3%', 'می\u200cرود', '👩\u200d⚕\ufe0f']) expect(displayText(text)).toBe(text);
+  });
+
+  it('rejects invisible control-only prompts and repeated labels while retaining whitespace separators', () => {
+    const base = { ...cleanRecord(), images: [] };
+    for (const mark of ['\u00ad', '\u200e', '\u200f', '\u061c', '\u2066', '\u202e', '\u0007', '\u007f', '\u009f']) {
+      const duplicate = { ...base, choices: ['Alpha', 'Beta', 'Al' + mark + 'pha'] };
+      const sameId = { ...base, choices: { A: 'Alpha', B: 'Beta', ['A' + mark]: 'Gamma' } };
+      expect(auditSource([duplicate], 'DM')[0].reasons).toContain('duplicate-choice-text');
+      expect(auditSource([sameId], 'DM')[0].reasons).toContain('duplicate-choice-id');
+      expect(auditSource([{ ...base, prompt_or_combined_text: mark }], 'DM')[0].reasons).toContain('missing-prompt');
+    }
+    for (const space of ['\t', '\r\n', '\u0085']) {
+      const separated = 'A' + space + 'B';
+      expect(displayText(separated)).toBe('A B');
+      expect(auditSource([{ ...base, choices: ['AB', 'Beta', separated] }], 'DM')[0].eligible).toBe(true);
+    }
+  });
+
+  it.each(['DM', 'QR'] as const)('rejects invisible %s text and indistinguishable options even with fresh approval', section => {
+    const directory = mkdtempSync(join(tmpdir(), 'synthetic-display-'));
+    const output = join(directory, 'synthetic', 'private');
+    const base = { ...cleanRecord(), section, images: [] };
+    for (const [patch, reason] of [
+      [{ choices: ['Alpha', 'Beta', 'Al\u200bpha'] }, 'duplicate-choice-text'],
+      [{ choices: { A: 'Alpha', B: 'Beta', C: 'Be\u2060ta' } }, 'duplicate-choice-text'],
+      [{ choices: ['Alpha', 'Beta', '\u200b'] }, 'malformed-choice'],
+      [{ choices: { A: 'Alpha', B: 'Beta', 'A\u200b': 'Gamma' } }, 'duplicate-choice-id'],
+      [{ choices: { A: 'Alpha', B: 'Beta', '\u200b': 'Gamma' } }, 'malformed-choice'],
+      [{ prompt_or_combined_text: ' \u2060\n\u200b' }, 'missing-prompt'],
+      [{ explanation: '\u200b' }, 'missing-captured-explanation'],
+      [{ suggested_topics: ['\u200b'] }, 'malformed-category'],
+      [{ stimulus: '\u2060' }, 'malformed-stimulus'],
+      [{ tables: [{ location: 'question', rows: [['Measure'], ['\u200b']] }] }, 'incomplete-question-table'],
+    ] as const) {
+      const row = { ...base, ...patch };
+      const [audit] = auditSource([row], section);
+      expect(audit.reasons).toContain(reason);
+      expect(candidateManifest([audit], section).entries).toEqual({});
+      const manifest: ValidationManifest = { schemaVersion: 2, section, entries: {
+        [audit.sourceRef]: { validated: true, sourceDigest: audit.sourceDigest, assetReviews: {}, mediaReviewed: true },
+      } };
+      const bundle = importSource([row], section, manifest, directory, join(output, 'assets', section.toLowerCase()), output);
+      expect(bundle.questions).toHaveLength(0);
+      expect(bundle.summary.exclusionReasons[reason]).toBe(1);
+    }
+    expect(auditSource([{ ...base, choices: ['Al\u200bpha', 'Beta'] }], section)[0].eligible).toBe(true);
+    expect(auditSource([{ ...base, suggested_topics: ['  '], stimulus: '' }], section)[0].eligible).toBe(true);
+  });
+
+  it('rejects invisible VR passage text and blank or visually repeated DM statements', () => {
+    const vr = syntheticVrRoot();
+    vr.passages[0].passage = '\u200b';
+    expect(auditSource(vr, 'VR').every(row => !row.eligible && row.reasons.includes('missing-vr-stimulus'))).toBe(true);
+    const statements = Array.from({ length: 5 }, (_, i) => ({ statement: 'Claim ' + i, answer: 'Yes' }));
+    const row = { ...cleanRecord(), images: [], format: 'five_yes_no', choices: {}, correct_answer: null, statements };
+    expect(auditSource([row], 'DM')[0].eligible).toBe(true);
+    Object.assign(statements[1], { explanation: '\u200b' });
+    expect(auditSource([row], 'DM')[0].reasons).toContain('malformed-statement-explanation');
+    Object.assign(statements[1], { explanation: '' });
+    expect(auditSource([row], 'DM')[0].eligible).toBe(true);
+    statements[1].statement = 'Claim \u200b0';
+    expect(auditSource([row], 'DM')[0].reasons).toContain('duplicate-statement-text');
+    statements[1].statement = '\u2060';
+    expect(auditSource([row], 'DM')[0].reasons).toContain('incomplete-five-statement-answer');
   });
 
   it('imports synthetic VR passage groups and TFCT answers without exposing raw passage ids', () => {

@@ -31,7 +31,9 @@ function object(value: unknown): value is Record<string, unknown> {
 }
 
 function text(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
+  // Sealed exports also need visible content. Keep the original spelling
+  // and formatting for display, using the shared comparison only as a check.
+  return typeof value === 'string' && displayText(value) ? value.trim() : '';
 }
 
 function canonical(value: unknown): string {
@@ -161,6 +163,9 @@ function question(value: unknown, section: ImportSection, importedRoot: string, 
   }
   const groupId = text(value.groupId);
   const stimulus = text(value.stimulus);
+  if (section !== 'VR' && typeof value.stimulus === 'string' && value.stimulus.trim() && !stimulus) {
+    throw new Error('Imported question stimulus is invisible');
+  }
   if (section === 'VR') {
     if (!/^vrg-[a-f0-9]{24}$/.test(groupId) || !stimulus) throw new Error('Imported VR passage group is invalid');
   } else if (section === 'QR' && value.groupId !== undefined) {
@@ -206,7 +211,7 @@ function question(value: unknown, section: ImportSection, importedRoot: string, 
   } else {
     imported.options = options(value.options);
     const optionIds = imported.options.map((option) => option.id);
-    if (imported.options.length < 2 || new Set(optionIds.map(id => id.toUpperCase())).size !== optionIds.length
+    if (imported.options.length < 2 || new Set(optionIds.map(id => displayText(id.toUpperCase()))).size !== optionIds.length
       || new Set(imported.options.map(option => displayText(option.text))).size !== optionIds.length
       || typeof importedCorrect !== 'string' || !optionIds.includes(importedCorrect)) {
       throw new Error('Imported single-choice answer is invalid');

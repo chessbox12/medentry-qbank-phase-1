@@ -24,6 +24,33 @@ test.afterEach(async ({ request }) => {
   if (createdAttemptId) await removeAttempt(request, createdAttemptId);
 });
 
+test('Practice desktop switches stay aligned with single-line labels and keyboard-accessible help', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/practice/subtest');
+  for (const [name, y, iconX] of [['Power Up with AI', 358, 502], ['Retry incorrect', 430, 501]] as const) {
+    const control = page.getByRole('checkbox', { name, exact: true });
+    const text = page.locator('.switch-row > span').filter({ hasText: name });
+    const help = page.getByRole('button', { name: 'About ' + name });
+    await expect(control).toBeEnabled();
+    await expect.poll(() => roundedBox(control)).toEqual({ x: 312, y, width: 40, height: 24 });
+    await expect(text).toHaveCSS('font-size', '16px');
+    await expect(text).toHaveCSS('line-height', '20px');
+    await expect(text).toHaveCSS('font-weight', '400');
+    await expect.poll(() => roundedBox(text)).toMatchObject({ x: 368, y, height: 24 });
+    await expect.poll(() => roundedBox(help)).toMatchObject({ width: 36, height: 36 });
+    const icon = await roundedBox(help.locator('svg'));
+    expect(icon).toMatchObject({ y: y + 5, width: 14, height: 14 });
+    expect(Math.abs(icon.x - iconX)).toBeLessThanOrEqual(2);
+    await control.press('Tab');
+    await expect(help).toBeFocused();
+    await help.press('Enter');
+    await expect(help).toHaveAttribute('aria-expanded', 'true');
+    await help.press('Enter');
+    await expect(help).toHaveAttribute('aria-expanded', 'false');
+    await expect(control).not.toBeChecked();
+  }
+});
+
 test('Practice matches the retained unfinished banner, setup steps and switches as the rail changes', async ({ page, request }) => {
   // Retrying a four-question timed set requires four distinct prior misses.
   await submitUnanswered(request, 'VR', 4);

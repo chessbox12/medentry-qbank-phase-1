@@ -235,6 +235,14 @@ dialog.clear-attempt-dialog::backdrop { background: rgb(0 0 0 / 45%); }
 .switch-row input:focus-visible + i { outline: 2px solid #2e72a8; outline-offset: 3px; }
 .practice-page .switch-row input { width:40px; height:24px; margin:0; cursor:pointer; z-index:1; }
 .mobile-practice-options { display:none; }
+/* The wide rail has room for a single line in both Museo and fallback fonts.
+   Keep the help target at 36px while aligning its glyph beside the label. */
+@media (min-width: 1024px) {
+  .practice-page .switch-row { flex: 0 1 auto; min-width: 206px; }
+  .practice-page .switch-row > span { padding: 2px 0; line-height: 20px; }
+  .practice-switch > button { margin-right: 0; padding-inline: 0 8px; }
+  .practice-switch > button svg { width: 14px; height: 14px; }
+}
 @media (max-width:768px) {
   .practice-page .practice-heading { position:relative; }
   .mobile-practice-options {

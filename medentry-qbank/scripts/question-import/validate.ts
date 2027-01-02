@@ -296,10 +296,10 @@ export function questionTable(record: SourceRecord): ImportedQuestion['table'] |
   const rows = table.rows.map((row) => Array.isArray(row) ? row.map(tableCellText) : []);
   if (rows.length < 2) return undefined;
   const [columns, ...body] = rows;
-  if (!columns.length || columns.some((column) => !column)) return undefined;
-  if (!body.length || body.some((row) => row.length !== columns.length || row.some((cell) => !cell))) return undefined;
+  if (!columns.length || columns.some((column) => !displayText(column))) return undefined;
+  if (!body.length || body.some((row) => row.length !== columns.length || row.some((cell) => !displayText(cell)))) return undefined;
   const caption = text(table.caption) || text(table.title) || text(table.name) || text(record.prompt_or_combined_text);
-  if (!caption) return undefined;
+  if (!displayText(caption)) return undefined;
   return { caption, columns, rows: body };
 }
 
@@ -476,14 +476,17 @@ export function auditRecord(record: SourceRecord, section: ImportSection, index:
       if (Object.hasOwn(passage, 'renderer') && text(passage.renderer) !== renderer) reasons.push('conflicting-renderer');
     }
     if (!/^vrg-[a-f0-9]{24}$/.test(text(record.group_id))) reasons.push(text(record.group_id) ? 'invalid-vr-passage-group' : 'missing-vr-passage-group');
-    if (!text(record.stimulus)) reasons.push('missing-vr-stimulus');
+    if (!displayText(text(record.stimulus))) reasons.push('missing-vr-stimulus');
     if (record.__partialVrPassage) reasons.push('invalid-vr-passage-size');
     if (record.__conflictingVrPassage) reasons.push('inconsistent-passage-group');
     if (!agreesWithVrCapture(record)) reasons.push('conflicting-vr-capture');
     if (hasQuestionTable(record)) reasons.push('unsupported-vr-table');
   }
-  if (!prompt) reasons.push('missing-prompt');
-  if (!explanation || !object(record.explanation_read) || record.explanation_read.status !== 'captured') reasons.push('missing-captured-explanation');
+  if (!displayText(prompt)) reasons.push('missing-prompt');
+  const category = Array.isArray(record.suggested_topics) ? text(record.suggested_topics[0]) : '';
+  if (category && !displayText(category)) reasons.push('malformed-category');
+  if (section !== 'VR' && text(record.stimulus) && !displayText(text(record.stimulus))) reasons.push('malformed-stimulus');
+  if (!displayText(explanation) || !object(record.explanation_read) || record.explanation_read.status !== 'captured') reasons.push('missing-captured-explanation');
   // The record itself must always supply a check list. Nested lists are optional.
   if (!Object.hasOwn(record, 'check')) reasons.push('outstanding-source-checks');
   // Keep optional nested evidence under the same review rules as the record.
@@ -509,12 +512,13 @@ export function auditRecord(record: SourceRecord, section: ImportSection, index:
   if (explanationVisual && !images.length) reasons.push('explanation-visual-missing-render-asset');
   if (format === 'single_choice' || format === 'true_false_cant_tell') {
     const raw = record.choices;
-    if ((Array.isArray(raw) && raw.length !== choices.length)
+    if (choices.some(([id, value]) => !displayText(id) || !displayText(value))
+      || (Array.isArray(raw) && raw.length !== choices.length)
       || (object(raw) && Object.entries(raw).some(([key, value]) => !text(key) || key !== key.trim() || !text(value)))) {
       reasons.push('malformed-choice');
     }
     if (new Set(choices.map(([, value]) => displayText(value))).size !== choices.length) reasons.push('duplicate-choice-text');
-    if (new Set(choices.map(([id]) => id)).size !== choices.length) reasons.push('duplicate-choice-id');
+    if (new Set(choices.map(([id]) => displayText(id))).size !== choices.length) reasons.push('duplicate-choice-id');
     if (record.statements != null && (!Array.isArray(record.statements) || record.statements.length)) reasons.push('conflicting-answer-format');
   }
   let resolvedChoice: [string, string] | undefined;
@@ -529,9 +533,10 @@ export function auditRecord(record: SourceRecord, section: ImportSection, index:
       reasons.push('conflicting-answer-format');
     }
     const completeStatements = Array.isArray(record.statements) && record.statements.length === 5
-      && statements.length === 5 && statements.every((statement) => text(statement.statement) && ['yes', 'no'].includes(text(statement.answer).toLowerCase()));
+      && statements.length === 5 && statements.every((statement) => displayText(text(statement.statement)) && ['yes', 'no'].includes(text(statement.answer).toLowerCase()));
     if (!completeStatements) reasons.push('incomplete-five-statement-answer');
-    if (statements.some(statement => statement.explanation != null && typeof statement.explanation !== 'string')) {
+    if (statements.some(({ explanation }) => explanation != null
+      && (typeof explanation !== 'string' || (text(explanation) && !displayText(explanation))))) {
       reasons.push('malformed-statement-explanation');
     }
     const statementTexts = statements.map((statement) => displayText(text(statement.statement)));
@@ -577,7 +582,12 @@ export function auditRecord(record: SourceRecord, section: ImportSection, index:
 }
 
 export function displayText(value: string) {
-  return value.normalize('NFC').trim().replace(/\s+/g, ' ');
+  // Compare visible text without modifying the captured value or its review
+  // digest. Keep joiners and variation selectors in meaningful text.
+  const visible = value
+    .replace(/[\u00ad\u200b\u2060\ufeff\p{Bidi_Control}\p{Cc}]/gu, mark => /\p{White_Space}/u.test(mark) ? ' ' : '')
+    .normalize('NFC').trim().replace(/\s+/g, ' ');
+  return /[^\s\p{Default_Ignorable_Code_Point}]/u.test(visible) ? visible : '';
 }
 
 // Shared by source auditing and sealed bundle loading. A changed source ID
@@ -587,12 +597,12 @@ export function vrPassageIssues(rows: Array<{
 }>) {
   const reasons: string[] = [];
   if (rows.length !== 4) reasons.push('invalid-vr-passage-size');
-  if (rows.some(row => !text(row.prompt))) reasons.push('missing-prompt');
-  if (rows.some(row => !text(row.stimulus))) reasons.push('missing-vr-stimulus');
+  if (rows.some(row => !displayText(text(row.prompt)))) reasons.push('missing-prompt');
+  if (rows.some(row => !displayText(text(row.stimulus)))) reasons.push('missing-vr-stimulus');
   if (new Set(rows.map(row => row.stimulus)).size > 1) reasons.push('inconsistent-passage-group');
   if (new Set(rows.map(row => row.type)).size > 1) reasons.push('mixed-vr-question-types');
   if (rows.some(row => row.type === 'single' && (row.options.length !== 4
-    || row.options.some(([id, value], i) => id !== 'ABCD'[i] || !text(value))
+    || row.options.some(([id, value], i) => id !== 'ABCD'[i] || !displayText(text(value)))
     || new Set(row.options.map(([, value]) => displayText(value))).size !== 4))) reasons.push('invalid-vr-choice-options');
   if (rows.some(row => row.type === 'tfct' && (row.options.length !== 3
     || new Set(row.options.map(([id]) => id.toUpperCase())).size !== 3
@@ -610,7 +620,7 @@ export function qrUnitIssues(rows: Array<{
 }>) {
   const issues: string[] = [];
   if (rows.length !== 4) issues.push('invalid-qr-unit-size');
-  if (rows.some(row => !/^qrg-[a-f0-9]{24}$/.test(row.groupId) || !row.category || !(row.stimulus || row.table))) {
+  if (rows.some(row => !/^qrg-[a-f0-9]{24}$/.test(row.groupId) || !displayText(text(row.category)) || !(displayText(text(row.stimulus)) || row.table))) {
     issues.push('invalid-qr-stimulus');
   }
   if (new Set(rows.map(row => canonical([row.groupId, row.category, row.stimulus || '', row.table]))).size !== 1) {

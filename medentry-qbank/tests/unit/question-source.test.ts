@@ -424,6 +424,43 @@ describe('local imported question provider', () => {
       expect(() => load(seal(duplicate))).toThrow(/single-choice answer/);
     });
 
+    it.each(['DM', 'QR'] as const)('distinguishes an omitted %s stimulus from invisible content', section => {
+      const doc = bundle(section, 'optional-stimulus');
+      Object.assign(doc.questions[0], { stimulus: '  ' });
+      expect(load(seal(doc)).questionById('optional-stimulus')?.stimulus).toBeUndefined();
+      Object.assign(doc.questions[0], { stimulus: '\u200b\u2060' });
+      expect(() => load(seal(doc))).toThrow(/stimulus/);
+    });
+
+    it('rejects invisible required fields and duplicate visible choices in sealed questions', () => {
+      const blank = ' \u200b\u2060\u200b ';
+      for (const field of ['prompt', 'category', 'explanation'] as const) {
+        const doc = bundle('QR', 'invisible-' + field);
+        doc.questions[0][field] = blank;
+        expect(() => load(seal(doc)), field).toThrow(/missing required fields/);
+      }
+      const dm = bundle('DM', 'invisible-choice');
+      dm.questions[0].options[0].text = blank;
+      expect(() => load(seal(dm))).toThrow(/option is incomplete/);
+      dm.questions[0].options[0].text = 'Be\u200bta';
+      expect(() => load(seal(dm))).toThrow(/single-choice answer/);
+      for (const mark of ['\u00ad', '\u200e', '\u061c', '\u0007']) {
+        dm.questions[0].options[0].text = 'Be' + mark + 'ta';
+        expect(() => load(seal(dm))).toThrow(/single-choice answer/);
+      }
+      dm.questions[0].options[0] = { id: 'B\u2060', text: 'First choice' };
+      expect(() => load(seal(dm))).toThrow(/single-choice answer/);
+      dm.questions[0].options[0].id = 'B\u200e';
+      expect(() => load(seal(dm))).toThrow(/single-choice answer/);
+      const qr = bundle('QR', 'invisible-cell');
+      const table = { caption: 'Practice rates', columns: ['Day', 'Rate'], rows: [['Monday', blank]] };
+      Object.assign(qr.questions[0], { table });
+      expect(() => load(seal(qr))).toThrow(/table is incomplete/);
+      table.rows[0][1] = '0';
+      qr.questions[0].prompt = 'Compare\u200b the rates for 월요일.';
+      expect(load(seal(qr)).questionById('invisible-cell')?.prompt).toBe(qr.questions[0].prompt);
+    });
+
     function exclude(document: Sample, source: Sample['questions'][number]['source'], reasons: string[]) {
       const provenance: Record<string, unknown> = document.provenance;
       delete provenance.bundleContentDigest;
