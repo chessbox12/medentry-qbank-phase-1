@@ -83,6 +83,71 @@ for (const catalogue of [
   });
 }
 
+test('SJT first mock chart aligns with Continue and stays reachable on narrow screens', async ({ page }) => {
+  let creates = 0;
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/attempts') creates++;
+  });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/ucat/qbank/subtest-mocks/4');
+  const panel = page.locator('.first-mock-panel');
+  const launch = panel.getByRole('button', { name: /Launch Your First Mock \(P1SJT\)/i });
+  const label = panel.getByText('ISOLATED PHASE 1 REHEARSAL');
+  const filters = page.getByRole('tablist', { name: 'Mock filter' });
+  const tab = (name: string) => filters.getByRole('tab', { name, exact: true });
+  await expect(launch).toBeEnabled();
+  await expectBox(panel, { x: 538, y: 278, width: 686, height: 360 });
+  await expectBox(panel.locator('.first-mock-icon'), { x: 849, y: 343, width: 64, height: 64 });
+  await expectBox(panel.locator('svg'), { x: 857, y: 351, width: 48, height: 48 });
+  await expectBox(panel.getByRole('heading', { name: 'No Mocks Completed Yet' }), { y: 423, height: 28 });
+  await expectBox(panel.locator('p'), { x: 689, y: 459, width: 384, height: 40 });
+  await expectBox(launch, { x: 743, y: 523, width: 276, height: 50 });
+  await expectBox(tab('Continue'), { y: 654, height: 37 });
+  await expect(launch).toHaveCSS('text-transform', 'uppercase');
+  await expect(launch).toHaveCSS('letter-spacing', '1.2px');
+  await launch.hover();
+  await expect(launch).toHaveCSS('border-color', 'rgb(218, 64, 52)');
+  await expect(launch).toHaveCSS('transform', 'none');
+  await page.mouse.move(0, 0);
+  await expect(launch).toHaveCSS('border-color', 'rgb(242, 71, 58)');
+  await tab('All').press('Shift+ArrowRight');
+  await expect(tab('Continue')).toBeFocused();
+  const empty = page.getByRole('tabpanel', { name: 'Continue' }).getByRole('status');
+  await expect(empty).toContainText('No subtest mocks found');
+  await expect.poll(() => empty.locator('strong').evaluate(el => Math.round(el.getBoundingClientRect().y + window.scrollY))).toBe(820);
+
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(tab('Continue')).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(launch).toBeFocused();
+    await expect(label).toBeVisible();
+    for (const control of [panel, launch, label]) await expectInsideViewport(page, control);
+    await expect.poll(() => panel.evaluate(el => {
+      const button = el.querySelector('button')!.getBoundingClientRect();
+      const kicker = el.querySelector('.rehearsal-kicker')!.getBoundingClientRect();
+      return button.bottom < kicker.top && kicker.bottom <= el.getBoundingClientRect().bottom;
+    })).toBe(true);
+    await page.keyboard.press('Tab');
+    await expect(tab('Continue')).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(tab('Unattempted')).toBeFocused();
+    await expectInsideViewport(page, tab('Unattempted'));
+    await page.keyboard.press('Home');
+    await expect(tab('All')).toBeFocused();
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect(empty).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  }
+  await page.getByRole('button', { name: /^Decision Making/ }).click();
+  await expect(page).toHaveURL('/ucat/qbank/subtest-mocks/2');
+  await expect(tab('Continue')).toHaveAttribute('aria-selected', 'true');
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Decision Making' })).toBeVisible();
+  await expect(tab('All')).toHaveAttribute('aria-selected', 'true');
+  expect(creates).toBe(0);
+});
+
 test('SJT catalogue direct loads and reloads retain unavailable official actions on desktop and mobile', async ({ page }) => {
   const mutations: string[] = [];
   page.on('request', request => {

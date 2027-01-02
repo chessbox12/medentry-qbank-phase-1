@@ -531,7 +531,9 @@ function PerformancePanel({ section, attempts, nextMock, firstMock, busy, launch
       {scopes.map(value => <button key={value} aria-pressed={scope === value} className={scope === value ? 'selected' : ''} onClick={() => setScope(value)}>{value === 'Overall' ? value : sectionNames[value]}</button>)}
     </div>}
     {firstMock && nextMock ? <div className="first-mock-panel">
-      <ChartNoAxesColumnIncreasing size={44} strokeWidth={1.6} aria-hidden="true" />
+      <span className="first-mock-icon" aria-hidden="true">
+        <ChartNoAxesColumnIncreasing size={48} strokeWidth={1.6} />
+      </span>
       <h3>No Mocks Completed Yet</h3>
       <p>Complete your first mock exam to start tracking your performance over time</p>
       <button className="button primary" disabled={busy} onClick={launch}>Launch Your First Mock ({nextMock.reference.slice(1)})</button>

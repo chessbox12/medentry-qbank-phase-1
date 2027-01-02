@@ -356,16 +356,45 @@ dialog.mock-review-choice::backdrop { background: rgba(73, 73, 73, .8); }
   text-align: center;
   min-height: 360px;
   margin-top: 24px;
-  padding: 32px 16px;
-  border: 1px solid #eee;
+  padding: 64px 32px;
+  border: 1px solid #f2f2f2;
   border-radius: 8px;
+  background: #fff;
   box-shadow: 0 1px 4px rgb(0 0 0 / 5%);
 }
-.first-mock-panel > svg { color: #9ca3af; }
-.first-mock-panel h3 { margin: 24px 0 8px; font: inherit; font-size: 18px; font-weight: 600; line-height: 28px; }
-.first-mock-panel p { max-width: 350px; margin: 0 0 24px; font-size: 14px; line-height: 20px; color: #777; }
-.first-mock-panel button { width: min(278px, 100%); min-height: 50px; padding-inline: 8px; }
+.first-mock-icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 16px;
+  color: #9ca3af;
+}
+.first-mock-panel h3 { margin: 0 0 8px; font: inherit; font-size: 18px; font-weight: 600; line-height: 28px; color: #202020; }
+.first-mock-panel p { width: min(384px, 100%); margin: 0 0 24px; font-size: 14px; line-height: 20px; color: #a0a0a0; }
+.first-mock-panel .button {
+  width: min(276px, 100%);
+  min-height: 50px;
+  /* Allow for the longer rehearsal identifier and the Arial fallback. */
+  padding: 16px 8px;
+  line-height: 16px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  transition: background-color .15s, border-color .15s, box-shadow .15s;
+}
+.first-mock-panel .button,
+.first-mock-panel .button:hover:not(:disabled) {
+  box-shadow: 0 4px 6px -1px rgb(0 0 0 / 10%), 0 2px 4px -1px rgb(0 0 0 / 6%);
+}
+.first-mock-panel .button:hover:not(:disabled) {
+  background: #da4034;
+  border-color: #da4034;
+  transform: none;
+}
 .first-mock-panel .rehearsal-kicker { position: absolute; bottom: 10px; font-size: 10px; color: #666; }
+@media (max-width: 440px) {
+  .first-mock-panel { padding-inline: 16px; }
+}
 .mock-performance-grid {
   display: grid;
   grid-template-columns: 250px minmax(0, 1fr);
