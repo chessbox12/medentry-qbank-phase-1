@@ -329,12 +329,13 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
           const submissions = submissionsFor(definition);
           const completed = submissions[0];
           const restartRequired = Boolean(active && isStale(active));
+          const needsSetup = enabled && !hasLocal && definition.id === 'catalog-full-1';
           return <div className={`mock-row ${!definition.available ? 'disabled' : ''} ${definition.rehearsal ? 'rehearsal' : 'official'}`}
             id={definition.rehearsal ? 'mock-' + definition.id : undefined} tabIndex={definition.rehearsal ? -1 : undefined}
             key={definition.id}><div>
             <strong>{definition.label}</strong>
             <span className="mock-reference">Mock Ref. {definition.reference}
-              {definition.available && <button type="button" className="mock-info" aria-label={'About '+definition.label} aria-haspopup="dialog"
+              {(definition.available || needsSetup) && <button type="button" className="mock-info" aria-label={'About '+definition.label} aria-haspopup="dialog"
                 onClick={event=>{
                   instructionsTriggerRef.current=event.currentTarget;
                   setDetail(definition);
@@ -350,6 +351,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
                 setInstructionsOpen(true);
               }}>Rehearsal guide</button>}
           </div><div className="mock-actions">
+            {needsSetup ? <Link className="button outline p1-setup" to={localPath} aria-label="Set up this device for Full Mock 1">SET UP</Link> : <>
             {completed && <><span className="score-label">{hasValidScore(completed.score, completed) ? `Raw score: ${completed.score.earned}/${completed.score.possible}` : 'Raw score unavailable'}</span>
               <button className="text-button green" disabled={Boolean(busy)} aria-haspopup="dialog"
                 onClick={() => setReviewId(completed.id)}>REVIEW</button></>}
@@ -359,6 +361,7 @@ export function Mocks({ kind }: { kind: 'subtest' | 'full' }) {
                 setDetail(definition);
                 setInstructionsOpen(true);
               }}><Info size={14} aria-hidden="true"/>DETAILS</button>}
+            </>}
           </div></div>;
         })}
         {!hasLocal && !visibleDefinitions.length && <div className="mock-filter-empty" role="status">

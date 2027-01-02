@@ -464,6 +464,74 @@ function QuestionReview({a,i,result,visible,show,filter,times}) {
   </div>
 }
 
+function ReportTabs({label,items,value,select}) {
+  function onKey(e,index){
+    const next={ArrowLeft:(index+items.length-1)%items.length,ArrowRight:(index+1)%items.length,Home:0,End:items.length-1}[e.key]
+    if(next===undefined||e.altKey||e.ctrlKey||e.metaKey)return
+    e.preventDefault()
+    select(items[next])
+    e.currentTarget.parentElement.children[next].focus()
+  }
+  return <div className="p1-tabs" role="tablist" aria-label={label}>
+    {items.map((s,j)=><button key={s} role="tab" aria-selected={value===s} tabIndex={value===s?0:-1}
+      onKeyDown={e=>onKey(e,j)} onClick={()=>select(s)}>{s==='SJT'?'SJ':s}</button>)}
+  </div>
+}
+
+function Performance({result,times}) {
+  const [scope,select]=useState('Overall')
+  const [timing,choose]=useState('VR')
+  const [group,groupByUnit]=useState(false)
+  const [metric,change]=useState('YOUR SCORE')
+  const grade=scope==='Overall'?cognitive(result):result.by[scope]
+  const grouped=group&&timing!=='DM'
+  const data=rows.flatMap((row,i)=>row.section===timing?[{row,i,ms:times[row.id]}]:[])
+  const peak=Math.max(0,...data.map(d=>d.ms??0))
+  const units=[]
+  for(const d of data){
+    if(!grouped||!d.row.groupId||units.at(-1)?.id!==d.row.groupId)
+      units.push({id:d.row.groupId,members:[]})
+    units.at(-1).members.push(d)
+  }
+  return <>
+    <section className="p1-performance">
+      <h2>Performance</h2>
+      <ReportTabs label="Performance" items={['YOUR SCORE','PERCENTILE CHART']} value={metric} select={change}/>
+      <ReportTabs label="Grade by subtest" items={['Overall',...sections]} value={scope} select={select}/>
+      {metric==='YOUR SCORE'?<div className="p1-grade" aria-live="polite">
+        <span>Grade</span><strong>{grade.points} / {grade.max}</strong>
+        {scope==='Overall'&&<span>Based on cognitive subtests only (VR, DM &amp; QR)</span>}
+      </div>:<p role="status">Percentiles require comparison data that is unavailable for private attempts.</p>}
+    </section>
+    <section className="p1-performance">
+      <div className="p1-timing-head"><h2>Timing</h2>
+        {timing!=='DM'&&<div className="segmented result-segment" role="group" aria-label="Timing grouping">
+          <button aria-pressed={!group} className={!group?'selected':''} onClick={()=>groupByUnit(false)}>QUESTION</button>
+          <button aria-pressed={group} className={group?'selected':''} onClick={()=>groupByUnit(true)}>GROUP BY UNIT</button>
+        </div>}
+      </div>
+      <ReportTabs label="Timing by subtest" items={sections} value={timing} select={choose}/>
+      {peak?<div className="p1-times">
+        <span className="p1-axis">{displayDuration(peak)}</span>
+        <div className="p1-bars" aria-label={sectionNames[timing]+' time by question'} role="list" style={{minWidth:data.length*12}}>
+          {units.map(({members},u)=><div className={grouped?'p1-unit':''} key={u} style={{flex:members.length}}
+            role={grouped?'group':'presentation'} aria-label={grouped?'Unit '+(u+1):undefined}>
+            {members.map(({row,i,ms})=>{
+              const state=result.items[i].state
+              const title='Question '+row.sectionNumber+' · '+state+' · '+displayDuration(ms)
+              return <div role="listitem" key={i} className={'p1-bar '+state} aria-label={title} title={title}>
+                <span style={{height:(100*(ms??0)/peak)+'%'}}/>
+                {row.sectionNumber%2===1&&<small>{row.sectionNumber}</small>}
+              </div>
+            })}
+          </div>)}
+        </div>
+      </div>:<p role="status">Per-question timing is unavailable for this subtest.</p>}
+      {peak>0&&<div className="p1-legend"><span>Correct</span><span>Partially Correct</span><span>Incorrect</span><span>Unanswered</span></div>}
+    </section>
+  </>
+}
+
 function Results({a}) {
   const result=useMemo(()=>totals(rows,a.answers,oneHit),[a])
   const [params,setParams]=useSearchParams()
@@ -498,9 +566,9 @@ function Results({a}) {
           {sections.map(s=><th key={s} scope="col">{sectionNames[s]}</th>)}</tr></thead>
           <tbody><tr><th scope="row">Grade</th>{grades.map((g,j)=><td key={j}>{g.points} / {g.max}</td>)}</tr></tbody>
         </table></div>
-        <p>Overall is based on cognitive subtests only (VR, DM &amp; QR).</p>
         <p>{result.all.correct} correct · {result.all.partial} partial · {result.all.incorrect} incorrect · {result.all.unanswered} unanswered</p>
         <p>{policy}</p>
+        <Performance result={result} times={times}/>
       </div>
     </div>
     <label>Show <select value={filter} onChange={e=>select(e.target.value)}>{filters.map(k=><option key={k}>{k}</option>)}</select></label>
