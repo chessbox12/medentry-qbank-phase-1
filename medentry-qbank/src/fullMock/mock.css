@@ -14,6 +14,46 @@
 .p1-overview{max-width:1080px;margin:20px auto;background:white;padding:clamp(15px,3vw,44px);line-height:1.55;overflow-wrap:anywhere}
 .p1-overview h1{margin:15px 0;font-size:28px}
 .p1-overview h2{font-size:21px;font-weight:600}
+.p1-overview.p1-results{margin:0 auto;padding:24px;max-width:1680px;font-size:14px}
+.p1-results h1{font-size:24px;margin:12px 0 0}
+.p1-results h2{margin:0 0 16px;font-size:16px}
+.p1-summary{display:grid;grid-template-columns:223px minmax(0,1fr);gap:24px;margin:24px 0}
+.p1-summary aside{border-right:1px solid #e5e7eb;padding-right:24px}
+.p1-summary aside .button{width:100%;height:50px;margin:0 0 12px}
+.p1-summary aside .primary{background:#f2473a;color:white;font-size:12px;font-weight:600}
+.p1-grades{overflow-x:auto}
+.p1-grades table{width:100%;border-collapse:collapse;table-layout:fixed;min-width:540px;text-align:center}
+.p1-grades th,.p1-grades td{padding:10px 4px;border-bottom:1px solid #e5e7eb;font-weight:400}
+.p1-grades th:first-child,.p1-grades td:first-of-type{font-weight:600}
+.p1-grades thead{background:#f9f9f9}
+.p1-controls{display:flex;gap:8px;flex-wrap:wrap}
+.p1-controls>*{border:1px solid #aaa;background:white;font:inherit;color:#202020;font-size:14px;border-radius:6px;cursor:pointer;height:42px;padding:0 12px}
+.p1-controls button{width:135px}
+.p1-controls select{width:208px}
+.p1-controls select:last-child{width:176px}
+.p1-reading{overflow:auto;min-height:0;padding:16px 24px;overflow-wrap:anywhere}
+.p1-reading .p1-stem.review-content{display:block;height:auto;padding:0;overflow:visible;min-height:0}
+.p1-notes{margin:20px 0}
+.p1-notes textarea{width:100%;display:block;min-height:100px;margin:12px 0;resize:vertical;font:inherit}
+.p1-review .review-pagination button[aria-current]{color:white;background:#f2473a}
+.p1-review .review-questionbar button{cursor:pointer}
+@media(max-width:960px){
+ .review-screen.p1-review .review-main{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto}
+ .p1-review .review-heading{display:block;padding:12px}
+ .p1-review .review-heading h1{font-size:18px;margin:0 0 8px}
+ .p1-review .review-questionbar{display:flex;height:auto;flex-wrap:wrap;gap:8px;padding:8px 12px}
+ .p1-review .review-questionbar>div{display:flex;gap:8px;flex-wrap:wrap}
+ .p1-controls>*{flex:1 1 110px;min-width:0;font-size:13px;padding:0 4px}
+ .p1-reading{padding:12px}
+}
+@media(max-width:760px){
+ .p1-summary{grid-template-columns:minmax(0,1fr)}
+ .p1-summary aside{border-right:0;padding:0}
+ .p1-grades table{min-width:0}
+ .p1-grades thead tr,.p1-grades tbody tr{display:grid;grid-template-rows:repeat(6,48px)}
+ .p1-grades table{display:grid;grid-template-columns:2fr 1fr}
+ .p1-grades tr>*{display:flex;align-items:center;justify-content:center}
+}
 .p1-line,.p1-buttons,.p1-row.mock-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .p1-line,.p1-row.mock-row{justify-content:space-between;padding:18px 10px;border-bottom:1px solid #d4dce5}
 .p1-row.mock-row{height:auto;min-height:80px}

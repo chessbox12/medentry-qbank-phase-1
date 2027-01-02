@@ -1,7 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Info } from 'lucide-react'
-import { sectionNames, Shell } from '../components/Shell'
+import { Info, Calculator, ArrowLeft, ArrowRight } from 'lucide-react'
+import { sectionNames, Shell, ReviewHeader } from '../components/Shell'
+import { ReviewReport } from '../components/ReviewReport'
+import {
+  ShellAnalyticsIcon, ShellCalendarIcon, ShellChatIcon, ShellCommunityIcon,
+  ShellHomeIcon, ShellInterviewsIcon, ShellLearnIcon, ShellLiveTeachingIcon,
+  ShellQBankIcon, ShellSkillTrainersIcon, ShellUniversityIcon,
+} from '../components/ShellIcons';
 import { Brand } from '../components/Brand'
 import { CalculatorPanel } from '../components/CalculatorPanel'
 import { QuestionTiming, useQuestionTiming } from '../components/QuestionTiming'
@@ -63,13 +69,14 @@ export function PrivateRow({filter='all',history=false,empty=null}) {
   if ((filter==='continue'&&!current)||(filter==='attempted'&&!past.length)||(filter==='unattempted'&&list.length))
     return empty?<div className="mock-filter-empty" role="status">No exam mocks found</div>:null
   return visible.map(a=>{
-    const result=a?.end&&totals(rows,a.answers,oneHit).all
+    const result=a?.end&&totals(rows,a.answers,oneHit)
+    const grade=result&&cognitive(result)
     return <div key={a?.id??'fresh'} className="mock-row p1-row official">
       <div><strong>Full Mock 1</strong><span className="mock-reference">Mock Ref. #E15
         {!history&&<Link className="mock-info" to={route+'/new'} aria-label="Full Mock 1 instructions and untimed practice"><Info size={14} aria-hidden="true"/></Link>}
         {a?' · '+new Date(a.created).toLocaleString():''}</span></div>
       <div className="mock-actions">
-        {result&&<><span>Raw marks {result.points}/{result.max}</span><Link className="text-button green" to={route+'/'+a.id}>REVIEW</Link></>}
+        {result&&<><span>Overall {grade.points}/{grade.max} · SJ {result.by.SJT.points}/{result.by.SJT.max}</span><Link className="text-button green" to={route+'/'+a.id}>REVIEW</Link></>}
         {a&&!a.end?<Link className="button outline" to={route+'/'+a.id}>CONTINUE</Link>:
         !history&&!current&&<StartMock>{a?'RETAKE':'ATTEMPT'}</StartMock>}
         {!history&&past.length>0&&<Link className="text-button" to="/ucat/qbank/history/full-exam">History</Link>}
@@ -89,7 +96,7 @@ export function usePrivatePoints(enabled,scope) {
   const list=useAttempts()
   return useMemo(()=>!enabled||!list?[]:list.filter(a=>a.end).map(a=>{
     const result=totals(rows,a.answers,oneHit)
-    const s=scope==='Overall'?result.all:result.by[scope]
+    const s=scope==='Overall'?cognitive(result):result.by[scope]
     return {id:a.id,submitted:a.end,earned:s.points,possible:s.max}
   }),[list,enabled,scope])
 }
@@ -324,6 +331,139 @@ function Player({a,send}) {
 }
 
 const filters=['all','correct','partial','incorrect','unanswered','flagged']
+const reviewFilters={'over-time':'Over-Time',incorrect:'Incorrect',flagged:'Flagged','not-reviewed':'Not yet reviewed'}
+const historyPath='/ucat/qbank/history/full-exam'
+function cognitive({all,by}) {
+  return {points:all.points-by.SJT.points,max:all.max-by.SJT.max}
+}
+
+function ReviewNotes({storageKey}) {
+  const [saved,setSaved]=useState(()=>{
+    try {return localStorage.getItem(storageKey)??''} catch {return null}
+  })
+  const [note,edit]=useState(saved??'')
+  const [failed,fail]=useState(false)
+  const field=useRef(null)
+  useEffect(()=>{field.current?.focus()},[])
+  function save(event) {
+    event.preventDefault()
+    try {
+      if(note.trim())localStorage.setItem(storageKey,note)
+      else localStorage.removeItem(storageKey)
+      setSaved(note)
+      fail(false)
+    } catch {fail(true)}
+  }
+  return <form className="p1-notes" onSubmit={save}>
+    <label>My Notes<textarea ref={field} disabled={saved===null} value={note} onChange={e=>edit(e.target.value)}/></label>
+    <button className="button primary" disabled={saved===null||saved===note}>{saved?'SAVE NOTE':'ADD NOTE'}</button>
+    {failed||saved===null?<span role="alert">Cannot access notes on this device.</span>:saved===note&&saved&&<span role="status">Saved on this device</span>}
+  </form>
+}
+
+function QuestionReview({a,i,result,visible,show,filter,times}) {
+  const [hidden,hide]=useState(false)
+  const [report,openReport]=useState(false)
+  const [notes,openNotes]=useState(false)
+  const [calc,toggle]=useState(false)
+  const [mode,setMode]=useState('')
+  const [unseen,setUnseen]=useState([])
+  const pane=useRef(null), current=useRef(null)
+  const key='ucat.full-1.review.'+a.id+'.'
+  const q=rows[i]
+  function matches(k,next) {
+    if(next==='flagged')return a.flags.includes(k)
+    if(next==='incorrect')return result.items[k].state==='incorrect'
+    if(next==='not-reviewed')return unseen.includes(k)
+    if(next==='over-time'){
+      const s=sections.indexOf(rows[k].section)
+      return times[rows[k].id]>1000*limits[s]/sizes[s]
+    }
+    return true
+  }
+  const pool=visible.filter(k=>matches(k,mode))
+  const rail=pool.filter(k=>rows[k].section===q.section)
+  const at=pool.indexOf(i)
+  const move=delta=>{if(at!==-1&&pool[at+delta]!==undefined)show(pool[at+delta])}
+  function apply(next) {
+    // Freeze this queue so reading an item does not remove it mid-review.
+    let fresh=[]
+    if(next==='not-reviewed'){
+      fresh=visible.filter(k=>{
+        try {return !localStorage.getItem(key+k)}catch{return k!==i}
+      })
+      setUnseen(fresh)
+    }
+    setMode(next)
+    const candidates=next==='not-reviewed'?fresh:visible.filter(k=>matches(k,next))
+    const first=candidates.find(k=>rows[k].section===q.section)
+    if(first!==undefined&&!candidates.includes(i))show(first)
+  }
+  const empty=at===-1
+  useLayoutEffect(()=>{
+    if(empty)return
+    if(pane.current)pane.current.scrollTop=0
+    current.current?.scrollIntoView({block:'nearest',inline:'nearest'})
+    try {localStorage.setItem(key+i,'1')}catch{/* Review remains available without storage. */}
+  },[i,empty,key])
+  useEffect(()=>{
+    function shortcut(e){
+      if(report||e.defaultPrevented||!e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||e.target.closest?.('textarea,input,[contenteditable=true]'))return
+      const letter=e.key.toLowerCase()
+      if(!['n','p','c'].includes(letter))return
+      e.preventDefault()
+      if(letter==='c')toggle(v=>!v)
+      else move(letter==='n'?1:-1)
+    }
+    window.addEventListener('keydown',shortcut)
+    return ()=>window.removeEventListener('keydown',shortcut)
+  })
+  return <div className="review-screen p1-review">
+    <ReviewHeader/>
+    <aside className="review-icon-rail" aria-label="Compact navigation"><Link aria-label="Home" to="/"><ShellHomeIcon /></Link><Link aria-label="Calendar" to="/ucat/calendar"><ShellCalendarIcon /></Link><Link aria-label="Chat with Mai" to="/ucat/chatbot"><ShellChatIcon /></Link><Link aria-label="Live Teaching" to="/teaching/classes/bookings"><ShellLiveTeachingIcon /></Link><Link aria-label="Learn" to="/ucat/learn"><ShellLearnIcon /></Link><Link aria-label="QBank" to="/ucat/qbank/practice/subtest"><ShellQBankIcon className="active" /></Link><Link aria-label="Analytics" to="/ucat/analytics/performance"><ShellAnalyticsIcon /></Link><Link aria-label="Skill Trainers" to="/ucat/skill-trainers"><ShellSkillTrainersIcon /></Link><Link aria-label="Interviews" to="/interviews"><ShellInterviewsIcon /></Link><Link aria-label="University Admissions" to="/university-admission/new-guide"><ShellUniversityIcon /></Link><Link aria-label="Community" to="/community"><ShellCommunityIcon /></Link></aside>
+    <main className="review-main">
+      <div className="review-heading">
+        <div><div className="breadcrumb"><Link to={historyPath}>History</Link> / Exam Review</div>
+          <h1>Full Mock 1</h1></div>
+        <div className="p1-controls">
+          <button onClick={()=>hide(!hidden)}>{hidden?'Show Answers':'Hide Answers'}</button>
+          <select aria-label="Subtest" value={q.section} onChange={e=>{
+            const s=e.target.value
+            const first=pool.find(k=>rows[k].section===s)??visible.find(k=>rows[k].section===s)
+            if(first!==undefined)show(first)
+          }}>{sections.map(s=><option key={s} value={s} disabled={!visible.some(k=>rows[k].section===s)}>{sectionNames[s]}</option>)}</select>
+          <select aria-label="Review filters" value={mode} onChange={e=>apply(e.target.value)}>
+            <option value="">Filters (0)</option>
+            {Object.entries(reviewFilters).map(([k,label])=><option key={k} value={k}>{label} (1)</option>)}
+          </select>
+        </div>
+      </div>
+      <div className="review-questionbar">
+        <div>{!empty&&<><strong>Question {q.sectionNumber}{!hidden&&' · Time '+displayDuration(times[q.id])}{a.flags.includes(i)?' · Flagged':''}</strong>
+          <button aria-label="Open calculator" aria-keyshortcuts="Alt+C" onClick={()=>toggle(!calc)}><Calculator size={17}/></button></>}</div>
+        <div>{!empty&&<><button onClick={()=>openNotes(!notes)} aria-expanded={notes}>My Notes</button>
+          <button onClick={()=>openReport(true)}>Report</button></>}
+          <button onClick={()=>show(null)}>ALL RESULTS</button></div>
+      </div>
+      <div className="p1-reading" ref={pane}>
+        {filter!=='all'&&<p>Results filter · {filter}</p>}
+        {empty?<div role="status"><h2>No Questions Found</h2>No questions were found using the provided criteria.
+          <button className="text-button" onClick={()=>apply('')}>Clear filters</button></div>:
+          <><Content key={i} q={q} media={media} value={a.answers[i]} review oneHit={oneHit} hideAnswers={hidden}/>
+            {notes&&<ReviewNotes key={'note'+i} storageKey={key+i+'.note'}/>}</>}
+      </div>
+      <nav className="review-pagination scrollable" aria-label="Question navigation">
+        <button disabled={at<=0} aria-keyshortcuts="Alt+P" onClick={()=>move(-1)}><ArrowLeft size={16}/>PREV</button>
+        <div>{rail.map(k=><button key={k} onClick={()=>show(k)} ref={i===k?current:null}
+          aria-current={i===k?'step':undefined} className={(hidden?'':result.items[k].state)+(i===k?' selected':'')}>{rows[k].sectionNumber}</button>)}</div>
+        <button disabled={empty||at===pool.length-1} aria-keyshortcuts="Alt+N" onClick={()=>move(1)}>NEXT<ArrowRight size={16}/></button>
+      </nav>
+    </main>
+    {report&&<ReviewReport onClose={()=>openReport(false)}/>}
+    {calc&&<CalculatorPanel onClose={()=>toggle(false)}/>}
+  </div>
+}
+
 function Results({a}) {
   const result=useMemo(()=>totals(rows,a.answers,oneHit),[a])
   const [params,setParams]=useSearchParams()
@@ -335,29 +475,41 @@ function Results({a}) {
   const show=index=>setParams({...filter==='all'?{}:{filter},...index===null?{}:{review:String(index+1)}},{replace:true})
   const times=readDurations(a.id)
   const q=rows[i]
-  // Some browsers return a promise from scrollTo. React effect cleanup
-  // must be a function or undefined when a result opens or changes.
-  useLayoutEffect(()=>{ window.scrollTo(0,0) },[i])
-  return <Shell><main className="page-card p1-overview">
-    <Link to={home}>‹ Full Mocks</Link><h1>Full Mock 1 · {q?'Review':'Results'}</h1>
-    {q?<><div className="p1-buttons">
-      <button className="button outline" onClick={()=>show(null)}>ALL RESULTS</button>
-      <button className="button outline" disabled={visible.indexOf(i)<=0} onClick={()=>show(visible[visible.indexOf(i)-1])}>PREVIOUS</button>
-      <button className="button primary" disabled={visible.indexOf(i)>=visible.length-1} onClick={()=>show(visible[visible.indexOf(i)+1])}>NEXT</button>
-    </div><p>{sectionNames[q.section]} · Question {q.sectionNumber} · Time {displayDuration(times[q.id])}{a.flags.includes(i)?' · Flagged':''}</p>
-    <Content key={i} q={q} media={media} value={a.answers[i]} review oneHit={oneHit}/></>:<>
-      <h2>{result.all.points} / {result.all.max} raw marks</h2>
-      <p>{result.all.correct} correct · {result.all.partial} partial · {result.all.incorrect} incorrect · {result.all.unanswered} unanswered</p>
-      <p>{policy} Select a question to review your answer and explanation.</p>
-      <label>Show <select value={filter} onChange={e=>select(e.target.value)}>{filters.map(k=><option key={k}>{k}</option>)}</select></label>
-      {!visible.length&&<p>No questions match this filter.</p>}
-      {sections.map((s,n)=><section key={s}>
-        <div className="p1-line"><strong>{sectionNames[s]}</strong><span>{result.by[s].points} / {result.by[s].max} marks</span></div>
-        <div className="p1-grid">{visible.filter(k=>rows[k].section===s).map(k=><button key={k}
-          className={result.items[k].state} aria-label={s+' '+rows[k].sectionNumber+', '+result.items[k].state}
-          title={result.items[k].state} onClick={()=>show(k)}>{k-startAt[n]+1}{a.flags.includes(k)?' ⚑':''}</button>)}</div>
-      </section>)}
-      <StartMock>RETAKE</StartMock>
-    </>}
-  </main></Shell>
+  useLayoutEffect(()=>{window.scrollTo(0,0)},[i])
+  if(q)return <QuestionReview a={a} i={i} result={result} visible={visible} show={show} filter={filter} times={times}/>
+  const overall=cognitive(result)
+  const grades=[overall,...sections.map(s=>result.by[s])]
+  const duration=rows.reduce((sum,row)=>sum+(times[row.id]??0),0)
+  return <Shell><section className="page-card p1-overview p1-results">
+    <div className="breadcrumb"><Link to={historyPath}>History</Link> / Exam Review</div>
+    <h1>Full Mock 1</h1><div className="mock-reference">Mock Ref. #E15</div>
+    <div className="p1-summary">
+      <aside>
+        <h2>Attempt Details</h2>
+        <p>{new Date(a.created).toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}</p>
+        <p>Time Taken<br/><strong>{displayDuration(duration)}</strong></p>
+        <button className="button primary" onClick={()=>{setParams({review:'1'},{replace:true})}}>REVIEW QUESTIONS</button>
+        <StartMock>RETAKE</StartMock>
+        <Link to={home}>Full Mocks</Link>
+      </aside>
+      <div>
+        <h2>Results Overview</h2>
+        <div className="p1-grades"><table><thead><tr><th scope="col">Subtest</th><th scope="col">Overall</th>
+          {sections.map(s=><th key={s} scope="col">{sectionNames[s]}</th>)}</tr></thead>
+          <tbody><tr><th scope="row">Grade</th>{grades.map((g,j)=><td key={j}>{g.points} / {g.max}</td>)}</tr></tbody>
+        </table></div>
+        <p>Overall is based on cognitive subtests only (VR, DM &amp; QR).</p>
+        <p>{result.all.correct} correct · {result.all.partial} partial · {result.all.incorrect} incorrect · {result.all.unanswered} unanswered</p>
+        <p>{policy}</p>
+      </div>
+    </div>
+    <label>Show <select value={filter} onChange={e=>select(e.target.value)}>{filters.map(k=><option key={k}>{k}</option>)}</select></label>
+    {!visible.length&&<p>No questions match this filter.</p>}
+    {sections.map((s,n)=><section key={s}>
+      <div className="p1-line"><strong>{sectionNames[s]}</strong><span>{result.by[s].points} / {result.by[s].max} marks</span></div>
+      <div className="p1-grid">{visible.filter(k=>rows[k].section===s).map(k=><button key={k}
+        className={result.items[k].state} aria-label={s+' '+rows[k].sectionNumber+', '+result.items[k].state}
+        title={result.items[k].state} onClick={()=>show(k)}>{k-startAt[n]+1}{a.flags.includes(k)?' ⚑':''}</button>)}</div>
+    </section>)}
+  </section></Shell>
 }

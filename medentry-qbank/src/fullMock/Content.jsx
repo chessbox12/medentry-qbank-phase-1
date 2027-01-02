@@ -50,16 +50,16 @@ function Ranking({q,value={},change}) {
   </div>
 }
 
-function RankingReview({q,value}) {
+function RankingReview({q,value,hideAnswers}) {
   const position=(answers,action)=>q.statements.find(s=>answers?.[s.id]===action)?.text
   return <ol className="p1-actions-review">{q.statements[0].choices.map((action,i)=>
     <li key={i}>{action}
       <div>Your ranking · {position(value,action)||'Not selected'}</div>
-      <div>Correct ranking · {position(q.correct,action)||'Neither'}</div>
+      {!hideAnswers&&<div>Correct ranking · {position(q.correct,action)||'Neither'}</div>}
     </li>)}</ol>
 }
 
-export function Content({q,media,value,change,attemptId,review=false,oneHit}) {
+export function Content({q,media,value,change,attemptId,review=false,oneHit,hideAnswers=false}) {
   const rank=q.renderer==='sjt-statements'
   const custom=rank||q.assets.some(a=>a.role==='question')||review
   useEffect(()=>{
@@ -70,28 +70,29 @@ export function Content({q,media,value,change,attemptId,review=false,oneHit}) {
     return ()=>window.removeEventListener('keydown',keys)
   },[custom,review,q.id])
   if (!custom) return <QuestionView attemptId={attemptId} question={q} response={value} onChange={change}/>
-  const outcome=review?award(q,value,oneHit):null
+  const reveal=review&&!hideAnswers
+  const outcome=reveal?award(q,value,oneHit):null
   return <div className={review?'p1-detail':'question-layout p1-inline question-'+q.section.toLowerCase()}>
     <section className={review?'review-content p1-stem':'answer-pane'}>
       <div className="question-stem"><Paragraphs row={q} field="stimulus" media={media}/></div>
       {q.table&&<div className="question-table-wrap"><QuestionTable className="question-table" table={q.table}/></div>}
       <h2><QuestionText text={q.prompt}/></h2>
-      {review&&rank&&<RankingReview q={q} value={value}/>}
+      {review&&rank&&<RankingReview q={q} value={value} hideAnswers={hideAnswers}/>}
       {q.options?<div className="option-list">{q.options.map(o=>{
         const selected=o.id===value
         const assets=q.assets.filter(a=>a.optionId===o.id&&a.role==='question')
-        return <label className={'option-row '+(selected?'selected ':'')+(review&&q.correct===o.id?'p1-right':'')} key={o.id}>
+        return <label className={'option-row '+(selected?'selected ':'')+(reveal&&q.correct===o.id?'p1-right':'')} key={o.id}>
           {!review&&<input name={q.id} type="radio" checked={selected} aria-keyshortcuts={o.id} onChange={()=>change(o.id)}/>}
           <span className="option-letter">{o.id}.</span>
           <span><QuestionText text={o.text}/>{assets.map((a,j)=><Media asset={a} key={j} media={media} alt={'Option '+o.id}/>)}
-            {review&&<strong className="p1-tag">{selected?'Your choice   ':''}{o.id===q.correct?'Correct answer':q.optionCredit?.[o.id]===.5?'Half credit':''}</strong>}
+            {reveal&&<strong className="p1-tag">{selected?'Your choice   ':''}{o.id===q.correct?'Correct answer':q.optionCredit?.[o.id]===.5?'Half credit':''}</strong>}
           </span></label>
       })}</div>:review?q.statements.map(s=><div className="p1-statement" key={s.id}>
           <strong>{s.text}</strong><p>Your answer · {value?.[s.id]||'Unanswered'}</p>
-          <p>Correct answer · {q.correct[s.id]}</p>
-          <QuestionText block text={q.statementExplanations[s.id]}/>
+          {reveal&&<><p>Correct answer · {q.correct[s.id]}</p>
+          <QuestionText block text={q.statementExplanations[s.id]}/></>}
         </div>):<Ranking key={q.id} q={q} value={value} change={change}/>}
-      {review&&<section className="p1-explain">
+      {reveal&&<section className="p1-explain">
         <h3>{outcome.state.toUpperCase()} · {outcome.points} / {outcome.max}</h3>
         <Paragraphs row={q} field="explanation" media={media}/>
         {rank&&<p>Ranking credit requires both positions to be filled with different actions. One correct position earns {oneHit} out of 1.</p>}
