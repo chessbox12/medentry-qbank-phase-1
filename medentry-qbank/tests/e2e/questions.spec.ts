@@ -903,6 +903,54 @@ test('Practice uses the current question and only valid saved visits when loadin
   }
 });
 
+test('DM Prescore counts a partial answer until corrected and submits the five rows once', async ({ page, request }) => {
+  const root = 'http://127.0.0.1:4173/api/attempts';
+  const created = await request.post(root, {
+    data: { activityType: 'practice', section: 'DM', questionCount: 1, mode: 'untimed' },
+  });
+  expect(created.ok()).toBeTruthy();
+  const { id, questionIds } = await created.json() as Attempt;
+  const url = root + '/' + id;
+  const rows = page.locator('.yesno-target');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const end = page.getByRole('dialog', { name: 'End Review' });
+  let submissions = 0;
+  page.on('request', req => {
+    if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/attempts/' + id + '/submit') submissions++;
+  });
+  await page.goto('/attempt/' + id);
+  for (const [i, key] of ['y', 'n', 'n', 'n'].entries()) await rows.nth(i).press(key);
+  await button('Next').click();
+  await expect(page.locator('.prescore-section-toggle')).toContainText('1 Unseen/Incomplete');
+  await button('Review Incomplete').click();
+  await button('End Review').click();
+  await expect(end).toContainText('1 incomplete question.');
+  await end.getByRole('button', { name: 'No', exact: true }).click();
+  await expect(button('Review Incomplete')).toHaveAttribute('aria-pressed', 'true');
+  expect(submissions).toBe(0);
+  await button('Question 1').click();
+  await expect(rows).toHaveText(['Yes', 'No', 'No', 'No', '']);
+  await rows.nth(1).press('y');
+  await rows.last().press('y');
+  await button('Next').click();
+  await expect(page.locator('.prescore-section-toggle')).toContainText('0 Unseen/Incomplete');
+  await button('Review Incomplete').click();
+  await expect(page.locator('.prescore-empty')).toHaveText('No incomplete questions.');
+  await button('End Review').click();
+  await expect(end).toContainText('0 incomplete questions.');
+  await end.getByRole('button', { name: 'Yes', exact: true }).evaluate((yes: HTMLButtonElement) => {
+    yes.click();
+    yes.click();
+  });
+  await expect(page).toHaveURL('/results/' + id);
+  await expect(page.getByRole('heading', { name: 'Attempt Details' })).toBeVisible();
+  expect(submissions).toBe(1);
+  expect(await (await request.get(url)).json()).toMatchObject({
+    status: 'submitted', score: { correct: 1, unanswered: 0 },
+    responses: { [questionIds.DM[0]]: { s1: 'Yes', s2: 'Yes', s3: 'No', s4: 'No', s5: 'Yes' } },
+  });
+});
+
 test('DM Prescore retries a late correction independently of the previous five-row question', async ({ page, request }) => {
   const root = 'http://127.0.0.1:4173/api/attempts';
   const started = await request.post(root, {

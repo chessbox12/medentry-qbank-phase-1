@@ -1994,6 +1994,28 @@ test('Completed subtest review offers a responsive choice without creating an at
   await open.click();
   await expect(review).toBeFocused();
   expect(await dialog.boundingBox()).toEqual({ x: 290, y: 48, width: 700, height: 402 });
+  await expectBox(retry, { x: 350, y: 340, width: 93, height: 50 });
+  await expectBox(review, { x: 455, y: 340, width: 102, height: 50 });
+  for (const action of [retry, review]) {
+    await expect(action).toHaveCSS('border-radius', '6px');
+    await expect(action).toHaveCSS('line-height', '16px');
+    await expect(action).toHaveCSS('text-transform', 'uppercase');
+    await expect(action).toHaveCSS('transition-duration', '0s');
+  }
+  const checkHover = async () => {
+    await retry.hover();
+    await expect(retry).toHaveCSS('background-color', 'rgb(218, 64, 52)');
+    await expect(retry).toHaveCSS('border-top', '1px solid rgb(218, 64, 52)');
+    await expect(review).toHaveCSS('background-color', 'rgb(138, 195, 74)');
+    await review.hover();
+    await expect(review).toHaveCSS('background-color', 'rgb(83, 119, 46)');
+    await expect(review).toHaveCSS('border-top', '1px solid rgb(138, 195, 74)');
+    await expect(retry).toHaveCSS('background-color', 'rgb(242, 71, 58)');
+    await expect(retry).toHaveCSS('border-top', '1px solid rgb(242, 71, 58)');
+    await expect(review).toBeFocused();
+    expect(writes).toEqual([]);
+  };
+  await checkHover();
   const guide = dialog.getByRole('link', { name: 'guide' });
   await expect(guide).toHaveAttribute('href', '/ucat/learn/how-to-gain-the-most-from-your-practice-attempts/1');
   await expect(guide).not.toHaveAttribute('target', '_blank');
@@ -2006,6 +2028,7 @@ test('Completed subtest review offers a responsive choice without creating an at
   expect(await dialog.boundingBox()).toEqual({ x: 16, y: 64, width: 358, height: 576 });
   expect(await retry.boundingBox()).toEqual({ x: 40, y: 464, width: 294, height: 50 });
   expect(await review.boundingBox()).toEqual({ x: 136, y: 526, width: 102, height: 50 });
+  await checkHover();
   await page.setViewportSize({ width: 320, height: 480 });
   expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
   expect(writes).toEqual([]);
